@@ -138,6 +138,7 @@ final class Camera {
                 break;
         }
         if (h.y < ref) wantY = h.y; // 坠下去时镜头跟着
+        if (h.grounded) wantY += M.clamp(h.slope * h.vx * 0.46f, -460, 260); // 顺着坡跑得快时抢在前面，不然人会滑出画面
         if (h.state == Hero.LOTUS && h.t < 0.13f) { // 莲：先收后放
             wantZoom = 1.34f;
             zw = 16;
