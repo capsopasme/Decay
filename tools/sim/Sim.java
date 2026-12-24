@@ -420,6 +420,22 @@ public final class Sim {
         check(1000 - d.hp > ground + 30, "换影应当再打一次");
         run(game, 1f);
 
+        where = "崖下换影";
+        for (int drop = 60; drop <= 420; drop += 60) {
+            game = fresh(assets);
+            World.Platform p = game.world.next(game.hero.x);
+            game.hero.x = p.x0 - 60;
+            game.hero.y = p.top - drop;
+            game.hero.vy = -100;
+            game.hero.grounded = false;
+            game.hero.set(Hero.JUMP);
+            game.press(6);
+            run(game, 0.45f);
+            check(game.combat.hatOut() && game.combat.hatY >= game.world.rock(game.combat.hatX), "斗笠飞进山里了 drop=" + drop);
+            game.press(6);
+            check(game.hero.y >= game.world.rock(game.hero.x), "人被换进山里了 drop=" + drop);
+        }
+
         where = "掷笠未归就开大";
         game = fresh(assets);
         game.press(6);

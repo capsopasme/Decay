@@ -693,7 +693,7 @@ final class Hero {
     /** 换位：人消失，下一刻已在斗笠之下 */
     void blink(float nx, float ny) {
         x = nx;
-        y = Math.max(ny, world.groundBelow(nx, ny + 60));
+        y = Math.max(ny, Math.max(world.groundBelow(nx, ny + 60), world.rock(nx)));
         vx = SPEED * 0.4f;
         vy = 330;
         grounded = false;

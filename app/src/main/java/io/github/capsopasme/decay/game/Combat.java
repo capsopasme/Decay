@@ -246,7 +246,7 @@ final class Combat {
         hatX = hatFromX = hx + 20;
         hatY = hatFromY = hy + 142 * U;
         hatToX = hx + 640; // 人正往前跑，停稳时大约在身前四百
-        float ground = world.groundBelow(hatToX, hy + 260);
+        float ground = Math.max(world.groundBelow(hatToX, hy + 260), world.rock(hatToX)); // 人在崖下时也要越到崖顶上去
         hatToY = (ground > -9999 ? ground : hy) + 96;
         for (int i = 0; i < 8; i++) {
             hatPast[i * 2] = hatX;
