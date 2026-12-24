@@ -744,14 +744,13 @@ public final class Game implements Hero.Events, Combat.Hooks, Boss.Hooks {
         float q = boss.stage == 0 ? 1 : boss.stage == 1 ? 0.88f : 0.78f;
         boolean flee = false;
         for (Boss.Edge e : boss.edges) {
-            boolean soon = e.mode == Boss.Edge.AIM && e.t > Boss.AIM * q - 0.03f;
+            float ahead = (tx - e.x) * e.dir - Boss.HALF;
+            boolean soon = e.mode == Boss.Edge.AIM && e.t > Boss.AIM * q - (ahead < 220 ? 0.09f : 0.03f); // 贴得近，刃口一亮就得动
             if (soon || e.mode == Boss.Edge.FLY && e.t < 0.55f) {
-                float ahead = (tx - e.x) * e.dir - Boss.HALF;
                 if (ahead > -2 * Boss.HALF && ahead < 420) {
                     if (e.high && hero.grounded && hero.state != Hero.SLIDE) hero.down();
                     else if (!e.high && hero.grounded) hero.jump();
                     else if (!hero.grounded && ahead < 200 && Math.abs(hero.y + 70 - e.y) < 110 && hero.dashCd <= 0) hero.dash();
-                    if (e.high) steer = to;
                     return;
                 }
             }
@@ -872,6 +871,7 @@ public final class Game implements Hero.Events, Combat.Hooks, Boss.Hooks {
 
     private void act(int a) {
         if (a >= 5 && a <= 8 || a == 2) face();
+        if (a == 9 && boss.fighting() && combat.energy >= 1 && boss.x * world.side < hero.x && hero.turnable()) about(); // 结印时要正对着它
         switch (a) {
             case 0:
                 hero.jump();
@@ -1609,6 +1609,8 @@ public final class Game implements Hero.Events, Combat.Hooks, Boss.Hooks {
         scene.sunX = M.lerp(sx, ox + 16, k);
         scene.sunY = M.lerp(sy, bodyY, k);
         scene.sunSize = M.lerp(size, 1.55f, k);
+        // 日头还在「晦」眼里：颜色漫回来时黑轮就地收拢，别露出一轮红日来
+        if (boss.fighting() && combat.ultAge > Eclipse.FLOW) scene.sunSize *= Math.max(0.012f, M.smooth(Eclipse.FLOW + 0.42f, Eclipse.FLOW + 0.02f, combat.ultAge));
     }
 
     private void shadow(Gfx g) {
@@ -1640,7 +1642,7 @@ public final class Game implements Hero.Events, Combat.Hooks, Boss.Hooks {
             g.line(left + slide, 128, left + slide + 96 * M.smooth(0, 0.35f, moveAge), 126, 3, M.alpha(0xCC6E2BC8, a));
         }
         if (dark < 0.5f) {
-            if (boss.framed()) nemesis(g);
+            if (boss.fighting()) nemesis(g);
             else placard(g);
             for (int i = 0; i < ICON.length; i++) {
                 float wait = 0, seconds = 0;
@@ -1660,7 +1662,7 @@ public final class Game implements Hero.Events, Combat.Hooks, Boss.Hooks {
         }
         if (auto && dark < 0.3f) {
             float a = 0.55f + 0.3f * M.sin(time * 3);
-            g.text("轻触接管", boss.framed() ? safeLeft + 118 : width / 2, 696, 24, M.alpha(0xFFF2EEF6, a), Gfx.CENTER);
+            g.text("轻触接管", boss.fighting() ? safeLeft + 118 : width / 2, 696, 24, M.alpha(0xFFF2EEF6, a), Gfx.CENTER);
         } else if (hintAge < 9 && dark < 0.3f && !scripted) {
             float a = M.smooth(9, 7.5f, hintAge);
             g.text("左手拖动走动，往下拖是掠地、坠星 · 右侧空处：点是跳，按住御风，滑动瞬步", safeLeft + 40, 696, 22,
@@ -1763,6 +1765,7 @@ public final class Game implements Hero.Events, Combat.Hooks, Boss.Hooks {
     /** 直接和「晦」打到某一段；move 是它要出的下一招，负数为由它自己挑 */
     public void duel(int stage, int move) {
         boss.skip(world, Math.max(0, Math.min(2, stage)), move);
+        if (move < 0) combat.energy = 0; // 先看看平常怎么打
     }
 
     /** 从地图上某处开始（真实坐标），落在脚下最近的地面上 */
