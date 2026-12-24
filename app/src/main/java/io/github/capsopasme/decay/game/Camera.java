@@ -71,13 +71,14 @@ final class Camera {
      * @param ground 脚下的地面高度；悬空而且离地很远时，取人下方一段距离
      * @param wave   墨莲放出后的时间，没在放给一个大数
      */
-    void step(float dt, Hero h, float ground, float wave, float ultAge, float width, float anchor) {
+    void step(float dt, Hero h, float ground, float wave, float ultAge, float width, float anchor, int side) {
         ref = M.approach(ref, ground, h.grounded ? 7 : 4.5f, dt);
         float rise = Math.max(0, h.y - ref), pace = M.smooth(120, 600, Math.abs(h.vx));
         float wantZoom = M.lerp(Z0, 0.80f, M.smooth(130, 500, rise));
         float wantY = ref + Math.max(0, rise - 80) * 0.72f;
         // 跑起来把前方让出来，站住了人就往中间靠一靠
-        float wantOff = (1 - pace) * width * 0.09f, wantRoll = 0, zw = 4.6f, yw = 7.5f, ow = 2.6f, rw = 6;
+        // 朝左时右下角是一片按键，人再往中间收一点
+        float wantOff = (1 - pace) * width * 0.09f + (side < 0 ? width * 0.05f : 0), wantRoll = 0, zw = 4.6f, yw = 7.5f, ow = 2.6f, rw = 6;
         switch (h.state) {
             case Hero.RUN:
                 wantZoom -= 0.02f;

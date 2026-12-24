@@ -18,6 +18,7 @@ check() {
 }
 
 adb install "$APK"
+adb shell wm size 720x1600 # 模拟器没有显卡，画面小一点跑得动
 adb shell settings put secure immersive_mode_confirmations confirmed
 adb logcat -c
 adb shell am start -W -n "$PKG/.app.MainActivity"
@@ -69,7 +70,7 @@ sleep 1
 key 192 420; shot 11-lotus
 sleep 1
 key 72 458
-for i in 1 2 3 4 5 6 7; do sleep 9; shot "12-eclipse-$i"; done # 模拟器很慢，大招要放很久，隔一会儿拍一张
+for i in 1 2 3 4 5 6 7 8 9 10 11 12; do sleep 13; shot "12-eclipse-$i"; done # 模拟器很慢，大招要放很久，隔一会儿拍一张
 check "技能键"
 sleep 6
 adb shell input tap $((W - 226 * H / 720)) "$(at 46)"; sleep 3

@@ -51,6 +51,8 @@ public final class Game implements Hero.Events, Combat.Hooks {
     private float quake = -1, quakeX, quakeY;
     private float lamp;
     private float tapX, tapY;
+    /** 大招的黑日被石壁挡着，得画到石壁前面来 */
+    private boolean veiled;
     /** 出手点按体型缩放 */
     private static final float U = Rig.S / 0.84f;
     private int moveName;
@@ -455,7 +457,7 @@ public final class Game implements Hero.Events, Combat.Hooks {
         if (state == Hero.RUN || state == Hero.SOFT) moveName = 0; // 下次同一招照样报名字
         distance += Math.max(0, hero.vx) * dt;
         track(dt);
-        camera.step(dt, hero, footing, combat.lotusAge, combat.ultAge, width, anchor());
+        camera.step(dt, hero, footing, combat.lotusAge, combat.ultAge, width, anchor(), world.side);
         if (hero.y < world.bottom) rebirth();
     }
 
@@ -1040,6 +1042,12 @@ public final class Game implements Hero.Events, Combat.Hooks {
     @Override
     public void eclipsed() {
         rite = 0;
+        int hid = scene.gloom > 0.3f ? 9 : 0; // 背后有多大一片是石头：黑日会不会被挡住
+        for (int i = 0; i < 9; i++) {
+            float a = i * M.TAU / 8, r = i == 8 ? 0 : 150;
+            if (world.solid(hero.x + M.cos(a) * r, hero.y + 170 + M.sin(a) * r) != null) hid++;
+        }
+        veiled = hid > 3;
         surge(0.7f, -160, 520);
         fx.kickOff(hero.x, hero.y + 6);
         fx.ring(hero.x, hero.y, 200);
@@ -1114,7 +1122,7 @@ public final class Game implements Hero.Events, Combat.Hooks {
 
     @Override
     public boolean wounded(float x, float y) {
-        if (guard > 0 || hero.state == Hero.DASH || hero.state == Hero.DIVE || hero.state == Hero.VAULT || hero.state == Hero.IDLE) return false;
+        if (guard > 0 || hero.state == Hero.DASH || hero.state == Hero.DIVE || hero.state == Hero.VAULT) return false;
         guard = 1.1f;
         faint = 1;
         souls = Math.max(auto ? 1 : 0, souls - 1);
@@ -1214,6 +1222,12 @@ public final class Game implements Hero.Events, Combat.Hooks {
         scene.look(land, w, h, z, mid, oy);
         float tx = hero.x * side, tv = hero.vx * side;
         scene.ground(g, land, world, tx, hero.y, tv);
+        if (veiled && ult >= 0) {
+            g.save();
+            zoomTo(g, 1 / z, mid, oy); // 黑日按画面坐标画，先把世界的缩放抵消掉
+            eclipse.orb(g, ult, scene.sunX, scene.sunY, scene.sunSize);
+            g.restore();
+        }
         g.save();
         mirror(g);
         arts.lotus(g, view, combat, w, h);

@@ -178,6 +178,21 @@ final class Eclipse {
         batch.end();
     }
 
+    /** 背后是石壁或洞底时，黑轮画到石壁前面来：一圈紫冕、一轮纯黑，再套上日晷 */
+    void orb(Gfx g, float t, float sx, float sy, float size) {
+        float k = behind(t), r = 107 * size;
+        if (k <= 0.02f) return;
+        for (int i = 0; i < 3; i++) g.glow(sx, sy, r * (2.5f - 0.45f * i + 0.05f * M.sin(t * 5 + i)), M.alpha(0x6A6A34D8, k), true);
+        batch.begin(g, as.puff, true);
+        for (int i = 0; i < 18; i++) { // 翻涌的冕
+            float a = i * M.TAU / 18 + t * 0.35f, q = r * (1.02f + 0.16f * M.noise(i * 1.7f + t * 1.6f));
+            batch.sprite(sx + M.cos(a) * q, sy + M.sin(a) * q, r * 0.36f, r * 0.30f, a + t, M.alpha(0x808A50F0, k));
+        }
+        batch.end();
+        g.circle(sx, sy, r, M.alpha(0xFF05020B, k));
+        dial(g, t, sx, sy, size);
+    }
+
     private void arc(Gfx g, float x, float y, float r, float from, float sweep, float w, int color) {
         if (sweep < 0.02f) return;
         for (int part = 0; part < 2; part++) { // 一笔最多 48 点，分两段画
