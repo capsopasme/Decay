@@ -470,8 +470,9 @@ public final class Game implements Hero.Events, Combat.Hooks {
         }
         float room = hero.grounded ? world.room(hero.x, hero.y) : 0;
         spare -= dt;
+        if (planStep < 0) restless += dt; // 上一招演完多久了；等久了就不再挑时机
         if (wary(room)) return;
-        if (planStep < 0 && spare < 0 && hero.state == Hero.RUN && room > 200) { // 空档里顺手清一清
+        if (planStep < 0 && spare < 0 && restless < 0.8f && hero.state == Hero.RUN && room > 200) { // 空档里顺手清一清
             float d = combat.nearest(hero.x, hero.y);
             if (d > 180 && d < 640) {
                 spare = 1.3f;
@@ -492,17 +493,14 @@ public final class Game implements Hero.Events, Combat.Hooks {
                 autoWait = 0.25f;
                 waitClock = 0;
             }
+        } else if (restless > 1.2f && SCRIPT[plan][1] == 9 && hero.state == Hero.JUMP) { // 大招腾空也能放
+            begin();
         } else if (hero.grounded && hero.state == Hero.RUN) {
             autoWait -= dt;
-            if (autoWait <= 0 && room > RANGE[plan][2]) {
+            if (autoWait <= 0 && room > (restless > 1.8f ? 220 : RANGE[plan][2])) {
                 float d = combat.nearest(hero.x, hero.y);
                 waitClock += dt;
-                if (RANGE[plan][1] == 0 || d >= RANGE[plan][0] && d <= RANGE[plan][1] || waitClock > 0.7f) {
-                    planStep = 0;
-                    planClock = 0;
-                    combat.energy = 1;
-                    java.util.Arrays.fill(combat.cool, 0);
-                }
+                if (RANGE[plan][1] == 0 || d >= RANGE[plan][0] && d <= RANGE[plan][1] || waitClock > 0.7f || restless > 1.8f) begin();
             }
         }
         // 到崖边就跳；轮到“失足”那回就直接跑空，等够得着崖沿了再翻上去
@@ -520,7 +518,16 @@ public final class Game implements Hero.Events, Combat.Hooks {
         }
     }
 
-    private float spare;
+    private float spare, restless;
+
+    /** 开演下一招 */
+    private void begin() {
+        planStep = 0;
+        planClock = restless = 0;
+        combat.energy = 1;
+        java.util.Arrays.fill(combat.cool, 0);
+    }
+
     private boolean ducked;
 
     /** 演示时的他看得穿来招：怒菇砸下来就瞬步，拳头和俯冲轮流跳过去、滑过去 */
