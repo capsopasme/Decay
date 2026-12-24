@@ -20,7 +20,7 @@ final class Hero {
     /** 出刃之后再过这么久，下一刀就能接上 */
     private static final float CHAIN = 0.07f;
     private static final float[] CAST_TIME = {0.36f, 0.46f, 0.62f}, CAST_AT = {0.07f, 0.11f, 0.12f};
-    static final float ULT_TIME = 2.9f;
+    static final float ULT_TIME = 4.5f;
 
     /** 跃空又低又远，翻云直冲高处：一步约 130，再翻约 +370 */
     static final float SPEED = 720, GRAVITY = 2250, JUMP_V = 735, FLIP_V = 1240, DIVE_V = -2150, FLIP_TIME = 0.66f;
@@ -154,7 +154,7 @@ final class Hero {
         if (state == IDLE) set(RUN);
         if (locked()) return false;
         begin(ECLIPSE);
-        ultY = y + (grounded ? 150 : 40);
+        ultY = y + (grounded ? 128 : 30);
         grounded = false;
         vy = 0;
         high = true;
@@ -327,7 +327,7 @@ final class Hero {
             }
             case ECLIPSE:
                 targetVx = 0;
-                y = M.approach(y, ultY + 10 * M.sin(t * 4), 6, dt);
+                y = M.approach(y, ultY + 5 * M.sin(t * 1.9f), 4.2f, dt);
                 vy = 0;
                 if (t > ULT_TIME) {
                     set(JUMP);
@@ -518,9 +518,10 @@ final class Hero {
             new Clip(0f, Pose.CALL_WIND, 0.08f, Pose.CALL_WIND, 0.14f, Pose.CALL, 0.46f, Pose.CALL_END),
             new Clip(0f, Pose.LOTUS_GATHER, 0.10f, Pose.LOTUS_GATHER, 0.16f, Pose.LOTUS_BURST, 0.46f, Pose.LOTUS_BURST,
                     0.62f, Pose.LOTUS_END)};
-    static final Clip ULT_CLIP = new Clip(0f, Pose.ULT_GATHER, 0.62f, Pose.ULT_GATHER, 0.92f, Pose.ULT_SPREAD,
-            1.28f, Pose.ULT_SPREAD, 1.42f, Pose.ULT_RAISE, 1.66f, Pose.ULT_RAISE, 1.73f, Pose.ULT_CUT, 2.4f, Pose.ULT_CUT,
-            2.85f, Pose.DESCEND);
+    static final Clip ULT_CLIP = new Clip(0f, Pose.ULT_RISE, 0.28f, Pose.ULT_RISE, 0.35f, Pose.RITE_A, 0.55f, Pose.RITE_A,
+            0.61f, Pose.RITE_B, 0.81f, Pose.RITE_B, 0.87f, Pose.RITE_C, 1.10f, Pose.RITE_C, 1.18f, Pose.ULT_HALT, 1.78f, Pose.ULT_HALT,
+            2.10f, Pose.ULT_AIM, 2.24f, Pose.ULT_AIM, 2.32f, Pose.ULT_CUT, 3.20f, Pose.ULT_CUT, 3.40f, Pose.ULT_SHUT, 3.66f, Pose.ULT_SHUT,
+            3.90f, Pose.ULT_REST, 4.5f, Pose.ULT_REST);
 
     /** 斗笠飞回来时抬手接住；由 Game 置位 */
     float catching;
@@ -625,8 +626,8 @@ final class Hero {
                 break;
             case ECLIPSE:
                 ULT_CLIP.sample(t, aim);
-                aim[Pose.YAW] = t < 1.6f ? 16 : 0;
-                omega = t < 1.28f ? 12 : t < 1.62f ? 34 : 40;
+                omega = t < 0.28f ? 11 : t < 1.6f ? 44 : t < 2.24f ? 13 : t < 2.6f ? 46 : t < 3.34f ? 12 : 22;
+                aim[Pose.PY] += 1.2f * M.sin(time * 1.6f);
                 break;
             default:
                 break;
@@ -674,6 +675,17 @@ final class Hero {
             rig.p[i * 3] += dx;
             rig.p[i * 3 + 1] += dy;
         }
+    }
+
+    /** 踩着软东西弹起来：比平地起跳高，空中动作全部给足 */
+    void bounce() {
+        airborne();
+        grounded = false;
+        vy = 1020;
+        high = true;
+        mirror = false;
+        set(JUMP);
+        pose.snap(Pose.LEAP);
     }
 
     /** 换位：人消失，下一刻已在斗笠之下 */

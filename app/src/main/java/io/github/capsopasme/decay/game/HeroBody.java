@@ -34,10 +34,10 @@ final class HeroBody {
 
     HeroBody(Assets as) {
         this.as = as;
-        robe = new Mantle(404, 38, 126, 88, 0.4f, 330, 2.1f);
-        lining = new Mantle(330, 36, 96, 64, 3.9f, 360, 1.5f);
-        streamers[0] = new Streamer(96, 4.0f, 3.7f, 0xFF7E62C4); // 领后长绦
-        streamers[1] = new Streamer(104, 3.4f, 4.4f, 0xFF7C66B4); // 腰后绦带
+        robe = new Mantle(256, 1, 0.4f, 320);
+        lining = new Mantle(212, 0.88f, 3.9f, 350);
+        streamers[0] = new Streamer(88, 3.4f, 3.7f, 0xFF5E4890); // 领后长绦
+        streamers[1] = new Streamer(96, 3.0f, 4.4f, 0xFF5E4890); // 腰后绦带
         skirt = new Skirt();
         sleeveN = new Sleeve(Rig.SH_N);
         sleeveF = new Sleeve(Rig.SH_F);
@@ -245,6 +245,33 @@ final class HeroBody {
         soul.draw(g, as.noise, t, quadXy, quadUv, quadC, 4, QUAD, 6);
     }
 
+    /** 立绘上的挂点：靴筒和靴面都在踝，领巾在颈根；和骨架的比例尺 */
+    private static final float[] SHAFT = {25.2f, 111.3f, 0, -1}, FOOT = {25.9f, 14, 0, -1}, SHAWL = {52, 33, 0, -1};
+    private static final float BOOT = 0.349f, CLOTH = 0.472f;
+
+    /** 和 {@link #sprite} 一样钉在骨架上，但保留原画的颜色 */
+    private void painted(Gfx g, Tex t, float[] meta, float sx, float sy, float fx, float fy, float ux, float uy, float kw, float kl, int color) {
+        kw *= S;
+        kl *= S;
+        for (int i = 0; i < 4; i++) {
+            float cx = (i & 1) == 0 ? 0 : t.w, cy = i < 2 ? 0 : t.h, df = (cx - meta[0]) * kw, du = (meta[1] - cy) * kl;
+            quadXy[i * 2] = sx + fx * df + ux * du;
+            quadXy[i * 2 + 1] = sy + fy * df + uy * du;
+            quadUv[i * 2] = cx;
+            quadUv[i * 2 + 1] = cy;
+            quadC[i] = color;
+        }
+        soul.axes(fx, fy, -ux, -uy);
+        soul.paint(g, as.noise, t, soul.time, 0, quadXy, quadUv, quadC, 4, QUAD, 6);
+    }
+
+    /** 搭在肩上的领巾 */
+    private void shawl(Gfx g, View v, Rig rig, int color) {
+        project(rig, Rig.TORSO_F, 0.72f, fw);
+        project(rig, Rig.TORSO_U, 0.6f, up);
+        painted(g, as.shawl, SHAWL, px(v, rig, Rig.NECK), py(v, rig, Rig.NECK), fw[0], fw[1], up[0], up[1], CLOTH, CLOTH, color);
+    }
+
     private static final int TN = 5;
     private final float[] tubeXy = new float[TN * 4], tubeUv = new float[TN * 4];
     private final int[] tubeC = new int[TN * 4];
@@ -304,7 +331,7 @@ final class HeroBody {
         hy /= d;
         sprite(g, as.hand, ArtMeta.HAND, wx, wy, -hy, hx, hx, hy, 0.4f, 0.4f, color, layer);
         if (sleeve != null) {
-            sleeve.draw(g, v, as.noise, soul, stir, alpha);
+            sleeve.draw(g, v, as, soul, stir, alpha);
         }
     }
 
@@ -329,7 +356,12 @@ final class HeroBody {
         bx = bx * 0.72f - sx * 0.40f;
         by = by * 0.72f - sy * 0.40f;
         d = M.hypot(bx, by) + 1e-3f;
-        sprite(g, as.boot, ArtMeta.BOOT, ax, ay, fx, fy, bx / d, by / d, 0.4f, 0.4f, M.alpha(color, 0.80f), layer);
+        bx /= d;
+        by /= d;
+        // 靴筒顺着小腿，长度随透视伸缩；靴面压在上面盖住接口
+        float len = M.clamp(sd / S / Rig.SHIN, 0.45f, 1.05f);
+        painted(g, as.shaft, SHAFT, ax, ay, -sy, sx, -sx, -sy, BOOT, BOOT * len, color);
+        painted(g, as.foot, FOOT, ax, ay, fx, fy, bx, by, BOOT, BOOT, color);
     }
 
     private static final int TR = 6;
@@ -429,38 +461,42 @@ final class HeroBody {
             leg(g, v, rig, Rig.HIP_N, near, NEAR);
         }
         if (full) {
-            skirt.draw(g, v, as.noise, soul, stir, near);
+            skirt.draw(g, v, as, soul, stir, near);
             streamers[1].draw(g, v, as.soft);
         }
         torso(g, v, rig, near);
+        // 手垂着时领巾盖在肩上，抬起来的手则在脸前面
+        boolean raised = rig.y(Rig.HAND_N) > rig.y(Rig.NECK) - 6 * S;
+        if (full && nFront && !raised) arm(g, v, rig, Rig.SH_N, sn, near, NEAR, near);
+        shawl(g, v, rig, near);
         head(g, v, rig, near);
         if (full && fFront) arm(g, v, rig, Rig.SH_F, sf, near, MID, near);
-        if (full && nFront) arm(g, v, rig, Rig.SH_N, sn, near, NEAR, near);
+        if (full && nFront && raised) arm(g, v, rig, Rig.SH_N, sn, near, NEAR, near);
     }
 
     /** 身周一圈极淡的魂光，缓缓起伏 */
     private void halo(Gfx g, View v, Rig rig) {
-        float k = 0.85f + 0.15f * M.sin(v.time * 1.3f);
+        float k = 0.85f + 0.15f * M.sin(v.clock * 1.3f);
         g.glow(px(v, rig, Rig.CHEST), py(v, rig, Rig.CHEST), 104 * k, M.alpha(0x2E6A3CD8, 0.7f + 0.3f * stir), false);
         g.glow(px(v, rig, Rig.PELVIS), py(v, rig, Rig.PELVIS), 86 * k, 0x204A2CA0, false);
     }
 
     /** 只画本体（姿势放大表用） */
     void bare(Gfx g, View v, Rig rig) {
-        soul.time = v.time % 64;
+        soul.time = v.clock % 64;
         halo(g, v, rig);
         body(g, v, rig, true, 0xFFFFFFFF, 1);
         eye(g, v, rig);
     }
 
     void draw(Gfx g, View v, Rig rig) {
-        soul.time = v.time % 64;
+        soul.time = v.clock % 64;
         smoke.upload();
         drawSmoke(g, v, 0.72f);
         halo(g, v, rig);
-        lining.draw(g, v, as.noise, soul, 0xFFB4A8D0);
+        lining.draw(g, v, as, soul, 0xFF8C80AC);
         streamers[0].draw(g, v, as.soft); // 压在大氅底下，只在侧身时露一线
-        robe.draw(g, v, as.noise, soul, 0xFFFFFFFF);
+        robe.draw(g, v, as, soul, 0xFFFFFFFF);
         body(g, v, rig, true, 0xFFFFFFFF, 1);
         eye(g, v, rig);
     }
@@ -470,11 +506,11 @@ final class HeroBody {
         if (groundInk < 0.02f) return;
         Tex t = as.ink;
         float sx = v.sx(x, 0) + 22, sy = v.sy(y, 0) + 8;
-        float w = t.w * 0.74f, h = t.h * 0.42f * (1 + 0.1f * M.sin(v.time * 9));
+        float w = t.w * 0.74f, h = t.h * 0.42f * (1 + 0.1f * M.sin(v.clock * 9));
         for (int i = 0; i < 4; i++) {
             boolean left = (i & 1) == 0, top = i < 2;
-            quadXy[i * 2] = sx - (left ? w * (1.02f + 0.08f * M.sin(v.time * 7)) : 0);
-            quadXy[i * 2 + 1] = sy - (top ? h : 0) + (left ? 7 * M.sin(v.time * 11) : 0);
+            quadXy[i * 2] = sx - (left ? w * (1.02f + 0.08f * M.sin(v.clock * 7)) : 0);
+            quadXy[i * 2 + 1] = sy - (top ? h : 0) + (left ? 7 * M.sin(v.clock * 11) : 0);
             quadUv[i * 2] = left ? 0 : t.w;
             quadUv[i * 2 + 1] = top ? 0 : t.h;
             quadC[i] = M.alpha(0xFFFFFFFF, groundInk * (left ? 0.55f : 0.9f));
@@ -489,7 +525,7 @@ final class HeroBody {
         smokeU[0] = l;
         smokeU[1] = t;
         smokeU[2] = Smoke.CELL;
-        smokeU[3] = v.time % 64;
+        smokeU[3] = v.clock % 64;
         smokeU[4] = Smoke.W;
         smokeU[5] = Smoke.H;
         smokeU[6] = gain;
@@ -499,7 +535,7 @@ final class HeroBody {
     /** 笠檐下的一点紫瞳，只有光，不拖尾 */
     private void eye(Gfx g, View v, Rig rig) {
         float[] e = eyePos(rig);
-        float x = v.sx(e[0], 0), y = v.sy(e[1], 0), pulse = 0.88f + 0.12f * M.sin(v.time * 5);
+        float x = v.sx(e[0], 0), y = v.sy(e[1], 0), pulse = 0.88f + 0.12f * M.sin(v.clock * 5);
         g.glow(x, y, 9 * pulse, 0x9A8A30FF, true);
         g.glow(x, y, 3.2f, 0xFFF0DCFF, true);
     }
@@ -522,7 +558,7 @@ final class HeroBody {
     }
 
     void drawGhost(Gfx g, View v, Ghost ghost, float alpha) {
-        robe.mesh(g, v, as.noise, soul, ghost.cape, M.alpha(ghost.tint, alpha), 1);
+        robe.mesh(g, v, as, soul, ghost.cape, M.alpha(ghost.tint, alpha), 1);
         float melt = soul.melt;
         soul.melt = 0.55f;
         body(g, v, ghost.rig, false, ghost.tint, alpha);

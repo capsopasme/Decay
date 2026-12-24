@@ -36,7 +36,6 @@ final class Camera {
     }
 
     private float whip;
-    private int shot;
 
     /** 让世界高度 worldY 落在画面高度 screenY 处，镜头该升到多高 */
     private static float frame(float worldY, float screenY, float z) {
@@ -134,41 +133,18 @@ final class Camera {
             whip -= dt;
             ow = 11;
         }
-        int now = shotOf(ultAge);
-        if (now > 0) {
-            float u = ultAge - SHOTS[now - 1], at = 0.5f;
-            zw = ow = yw = 3;
-            if (now == 1) { // 特写：笠檐下的眼
-                wantZoom = 5.4f + 1.2f * u;
-                wantY = frame(h.y + 158, 350, wantZoom);
-                wantRoll = -3;
-                at = 0.40f;
-            } else if (now == 2) { // 全景：人悬在日轮前
-                wantZoom = 0.94f + 0.16f * M.smooth(0, 0.8f, u);
-                wantY = frame(h.y + 92, 322, wantZoom);
-                wantRoll = 2.2f - 5 * M.smooth(0, 0.8f, u);
-            } else if (now == 3) { // 特写：抬起的那一指
-                wantZoom = 2.7f + 0.6f * u;
-                wantY = frame(h.y + 196, 300, wantZoom);
-                wantRoll = 4;
-            } else { // 大全景：一笔落下
-                wantZoom = 0.84f + 0.05f * u;
-                wantY = frame(h.y + 80, 300, wantZoom);
-                wantRoll = -1.6f + 2 * u;
-                at = 0.36f;
-            }
-            wantOff = width * at - anchor;
-            if (now != shot) { // 硬切
-                roll = wantRoll * M.DEG;
-                rollV = kx = ky = kvx = kvy = 0;
-            }
-            // 分镜里构图锁死在人身上，不受弹簧迟滞
-            zoom = wantZoom;
-            y = wantY;
-            off = wantOff;
-            zoomV = yV = offV = 0;
+        if (Eclipse.showing(ultAge)) { // 蚀日：一镜到底，沿着关键点平滑推拉
+            int k = 0;
+            while (k + 2 < PATH.length && ultAge > PATH[k + 1][0]) k++;
+            float[] a = PATH[k], b = PATH[k + 1];
+            float u = M.smooth(a[0], b[0], ultAge);
+            wantZoom = M.lerp(a[1], b[1], u);
+            wantOff = width * M.lerp(a[2], b[2], u) - anchor;
+            wantY = frame(h.y + M.lerp(a[3], b[3], u), M.lerp(a[4], b[4], u), wantZoom);
+            wantRoll = M.lerp(a[5], b[5], u);
+            zw = ow = yw = 9;
+            rw = 6;
         }
-        shot = now;
         offV += accel(off, offV, wantOff, ow) * dt;
         off += offV * dt;
         yV += accel(y, yV, wantY, yw) * dt;
@@ -185,22 +161,12 @@ final class Camera {
         punch = M.approach(punch, 0, 7, dt);
     }
 
-    /** 蚀日的四个镜头从何时切起 */
-    static final float[] SHOTS = {0.14f, 0.64f, 1.40f, 1.665f, 2.55f};
-
-    /** 0 表示不在分镜里 */
-    static int shotOf(float ultAge) {
-        for (int i = SHOTS.length - 1; i >= 0; i--) {
-            if (ultAge >= SHOTS[i]) return i == SHOTS.length - 1 ? 0 : i + 1;
-        }
-        return 0;
-    }
-
-    /** 正在给特写：第一、第三个镜头 */
-    static boolean close(float ultAge) {
-        int shot = shotOf(ultAge);
-        return shot == 1 || shot == 3;
-    }
+    /** 蚀日的镜头路线：{时刻, 倍数, 人在画面横向几分之几, 对准人身上多高, 那一点落在画面多高, 倾斜} */
+    private static final float[][] PATH = {
+            {0, 1.02f, 0.33f, 74, 380, 0}, {0.40f, 1.42f, 0.42f, 96, 352, -1.2f}, {1.12f, 2.05f, 0.47f, 104, 356, -2.4f}, // 随着三印越推越近
+            {1.95f, 0.92f, 0.33f, 84, 372, 0.4f}, // 掌心一推，随球面一起拉开，看见整片冻住的战场
+            {2.30f, 0.98f, 0.33f, 84, 372, 0.8f}, {2.95f, 0.95f, 0.35f, 84, 380, -1.0f}, {3.45f, 1.02f, 0.36f, 84, 376, -0.6f},
+            {3.95f, 0.96f, 0.34f, 78, 384, 0}, {4.5f, 1.0f, 0.31f, 70, 400, 0}};
 
     /** 把镜头写进 view，返回本帧的倾斜角 */
     float place(View view, float heroX, float anchor, float time) {

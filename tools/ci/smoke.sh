@@ -69,9 +69,8 @@ key 208 540; shot 10-ghost
 sleep 1
 key 96 476; shot 11-lotus
 sleep 1
-key 62 360; sleep 1
-shot 12-eclipse
-sleep 3
+key 62 360
+for i in 1 2 3 4 5 6; do sleep 9; shot "12-eclipse-$i"; done # 模拟器很慢，大招要放很久，隔一会儿拍一张
 check "技能键"
 
 adb shell dumpsys gfxinfo "$PKG" | sed -n '1,30p' > shots/gfxinfo.txt || true

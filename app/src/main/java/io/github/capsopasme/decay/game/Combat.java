@@ -1,6 +1,6 @@
 package io.github.capsopasme.decay.game;
 
-/** 招式的判定与在场物：练招纸偶、掷出去的影刃、斗笠、鬼面、墨莲、蚀日、纸屑 */
+/** 招式的判定与在场物：小怪、掷出去的影刃、斗笠、鬼面、墨莲、蚀日、碎屑 */
 final class Combat {
     interface Hooks {
         /** 打中一下；kill 为真表示打散了；weight 1..3 越大越重 */
@@ -17,27 +17,33 @@ final class Combat {
 
         void hatCaught();
 
-        /** 蚀日那一笔落下 */
+        /** 蚀日：时间重新流动，断了的东西这才断开 */
         void cleaved();
+
+        /** 主角挨了一下；返回 false 表示这一下不算数（无敌、闪避中） */
+        boolean wounded(float x, float y);
+
+        /** 踩着怒菇的伞弹起来 */
+        void bounced(float x, float y);
+
+        /** 怒菇落地，孢子喷开 */
+        void spored(float x, float y);
     }
 
-    /** 纸偶：只挨打、不还手的练招靶子 */
-    static final class Dummy {
-        float x, y, vx, vy, base, hover, hurt, age, phase, tilt;
-        /** 血量与血条正在追的旧值，满血 {@link #HP} */
-        float hp, shown;
-        boolean alive, thrown;
-    }
-
-    static final int DUMMIES = 14, BLADES = 30, SHREDS = 160;
-    static final float HP = 100;
+    static final int FOES = 12, BLADES = 30, SHREDS = 200, SPORES = 4;
     static final float[] COOLDOWN = {4f, 5f, 7f};
-    static final float DEVOUR_TIME = 0.85f, LOTUS_TIME = 0.86f, CLEAVE_AT = 1.72f;
+    static final float DEVOUR_TIME = 0.85f, LOTUS_TIME = 0.86f;
     /** 墨莲：正中心和最外缘的伤害、波前走完全程的时间 */
     private static final float LOTUS_CORE = 165, LOTUS_RIM = 24, LOTUS_SPREAD = 0.52f;
-    private static final int PAPER = 0xFFF1EBDF, RED = 0xFFB8352C, INK = 0xFF1A1424, VIOLET = 0xFF9A55EE;
+    /** 三种小怪崩出来的碎屑颜色 */
+    private static final int[][] CHIPS = {{0xFFF0E4CC, 0xFF7C4C9C, 0xFFC9A878, 0xFF50306E},
+            {0xFFE8FBFF, 0xFF8ED4E4, 0xFF4A9CC0, 0xFFC4F0F4}, {0xFF9CD08C, 0xFF4E9A68, 0xFFDCE8B0, 0xFF2C5A40}};
 
-    final Dummy[] dummies = new Dummy[DUMMIES];
+    final Foe[] foes = new Foe[FOES];
+    /** 怒菇留下的孢子团 */
+    final float[] sporeX = new float[SPORES], sporeY = new float[SPORES], sporeAge = {9, 9, 9, 9};
+    static final float SPORE_TIME = 1.5f;
+    private int nextSpore, spawned;
     final float[] cool = new float[3];
     float energy = 1;
 
@@ -48,7 +54,7 @@ final class Combat {
         boolean needle;
         /** wait 是还要悬多久才发出去；fuse 是扎住后还有多久自己炸 */
         float x, y, vx, age, wait, fuse, fromX, ox, oy, tilt, spin;
-        Dummy target;
+        Foe target;
     }
 
     final Blade[] blades = new Blade[BLADES];
@@ -86,10 +92,13 @@ final class Combat {
     Combat(long seed, Hooks hooks) {
         this.hooks = hooks;
         rng = new Rng(seed * 7 + 3);
-        for (int i = 0; i < DUMMIES; i++) dummies[i] = new Dummy();
+        for (int i = 0; i < FOES; i++) foes[i] = new Foe();
         for (int i = 0; i < BLADES; i++) blades[i] = new Blade();
         nextSpawn = 950;
     }
+
+    /** 出手点按体型缩放 */
+    private static final float U = Rig.S / 0.84f;
 
     // ---------------------------------------------------------------- 起手
 
@@ -104,8 +113,8 @@ final class Combat {
     /** 前方上下错开不多的目标，发射高度就迁就一下，仍然是平射 */
     private float level(float hx, float y, float give) {
         float best = 900, pick = y;
-        for (Dummy d : dummies) {
-            float dx = d.x - hx, dy = d.y + 52 - y;
+        for (Foe d : foes) {
+            float dx = d.x - hx, dy = d.y + d.mid() - y;
             if (d.alive && dx > 20 && dx < best && Math.abs(dy) < 190) {
                 best = dx;
                 pick = y + M.clamp(dy, -give, give);
@@ -132,14 +141,14 @@ final class Combat {
 
     /** 第一段：一枚苦无，一条线 */
     void single(float hx, float hy) {
-        blade(hx + 66, level(hx, hy + 104, 60), false, 0);
+        blade(hx + 66 * U, level(hx, hy + 104 * U, 60), false, 0);
     }
 
     /** 第二段：一把千本，上下错开、前后参差地平铺出去 */
     void volley(float hx, float hy) {
-        float mid = level(hx, hy + 92, 50);
+        float mid = level(hx, hy + 92 * U, 50);
         for (int i = 0; i < 9; i++) {
-            blade(hx + 60 - Math.abs(i - 4) * 9, mid + (i - 4) * 15 + rng.range(-4, 4), true, 0.001f + 0.010f * ((i * 5) % 9));
+            blade(hx + 60 * U - Math.abs(i - 4) * 9, mid + (i - 4) * 15 + rng.range(-4, 4), true, 0.001f + 0.010f * ((i * 5) % 9));
         }
     }
 
@@ -148,8 +157,8 @@ final class Combat {
         for (int i = 0; i < 6; i++) {
             float a = (18 + i * 26) * M.DEG;
             Blade b = blade(0, 0, false, hold + 0.022f * ((i * 5) % 6));
-            b.ox = 22 - 88 * M.sin(a);
-            b.oy = 96 + 92 * M.cos(a);
+            b.ox = (22 - 88 * M.sin(a)) * U;
+            b.oy = (96 + 92 * M.cos(a)) * U;
             b.age = -0.030f * i;
             b.x = b.fromX = hx + b.ox;
             b.y = hy + b.oy;
@@ -183,9 +192,9 @@ final class Combat {
             } else if (b.phase == Blade.FLY) {
                 float px = b.x;
                 b.x += b.vx * dt;
-                Dummy hit = null;
-                for (Dummy d : dummies) {
-                    if (!d.alive || Math.abs(d.y + 50 - b.y) > 66) continue;
+                Foe hit = null;
+                for (Foe d : foes) {
+                    if (!d.alive || Math.abs(d.y + d.mid() - b.y) > 70) continue;
                     if (d.x + 16 > px && d.x - 16 < b.x && (hit == null || d.x < hit.x)) hit = d;
                 }
                 if (hit != null) {
@@ -194,7 +203,7 @@ final class Combat {
                     b.age = 0;
                     b.fuse = 1.1f;
                     b.ox = rng.range(-9, 5);
-                    b.oy = M.clamp(b.y - hit.y, 14, 92);
+                    b.oy = M.clamp(b.y - hit.y, 14, 100);
                     b.tilt = rng.range(-0.22f, 0.22f);
                     hooks.pierced(hit.x + b.ox, hit.y + b.oy);
                     damage(hit, b.needle ? 5 : 20, b.needle ? 0 : 1, b.needle ? 26 : 120, 0);
@@ -209,8 +218,8 @@ final class Combat {
                     b.phase = Blade.NONE;
                     hooks.burst(b.x, b.y, !b.needle);
                     float r = b.needle ? 40 : 95;
-                    for (Dummy d : dummies) {
-                        if (d.alive && M.hypot(d.x - b.x, d.y + 50 - b.y) < r) {
+                    for (Foe d : foes) {
+                        if (d.alive && M.hypot(d.x - b.x, d.y + d.mid() - b.y) < r) {
                             damage(d, b.needle ? 6 : 22, b.needle ? 0 : 2, (d.x - b.x) * 1.5f + 40, b.needle ? 0 : 150);
                         }
                     }
@@ -221,7 +230,7 @@ final class Combat {
 
     /** 坠星砸地：两侧一小片都震起来 */
     void slam(float hx, float hy) {
-        for (Dummy d : dummies) {
+        for (Foe d : foes) {
             float dx = d.x - hx;
             if (d.alive && Math.abs(dx) < 230 && Math.abs(d.y - hy) < 150) {
                 damage(d, 70 - 40 * Math.abs(dx) / 230, 2, Math.signum(dx) * 260, 460);
@@ -235,7 +244,7 @@ final class Combat {
         hatMask = 0;
         hatOpen = 0;
         hatX = hatFromX = hx + 20;
-        hatY = hatFromY = hy + 142;
+        hatY = hatFromY = hy + 142 * U;
         hatToX = hx + 640; // 人正往前跑，停稳时大约在身前四百
         float ground = world.groundBelow(hatToX, hy + 260);
         hatToY = (ground > -9999 ? ground : hy) + 96;
@@ -247,8 +256,8 @@ final class Combat {
 
     /** 换位：人闪到斗笠那里，原地绞杀的力道一次放尽 */
     void burstHat() {
-        for (Dummy d : dummies) {
-            float dx = d.x - hatX, dy = d.y + 50 - hatY, r = M.hypot(dx, dy);
+        for (Foe d : foes) {
+            float dx = d.x - hatX, dy = d.y + d.mid() - hatY, r = M.hypot(dx, dy);
             if (d.alive && r < 270) damage(d, 70 - 30 * r / 270, 3, dx * 1.6f, 380);
         }
         hatPhase = HOME;
@@ -259,7 +268,7 @@ final class Combat {
         devourAge = 0;
         devourMask = 0;
         devourX = hx + 40;
-        devourY = hy + 104;
+        devourY = hy + 104 * U;
     }
 
     /** @param radius 半个屏幕宽：以人为心，前后上下都波及 */
@@ -287,52 +296,31 @@ final class Combat {
     void eclipse() {
         ultAge = 0;
         cleft = false;
-        hatPhase = HOME; // 斗笠先回到头上，特写里不能光着
+        hatPhase = HOME; // 斗笠先回到头上
         energy = 0;
     }
 
     // ---------------------------------------------------------------- 更新
 
-    void step(float dt, World world, float hx, float hy, float viewRight) {
+    /** @param flow 天地间时间的流速：时停时为 0，只有蚀日自己的钟照走 */
+    void step(float real, float flow, World world, Hero hero, float viewRight) {
+        float dt = real * flow, hx = hero.x, hy = hero.y;
         for (int i = 0; i < 3; i++) cool[i] -= dt;
         if (ultAge < 0) energy = Math.min(1, energy + dt * 0.05f);
         populate(world, viewRight);
-        for (Dummy d : dummies) {
-            if (!d.alive) continue;
-            d.age += dt;
-            d.hurt -= dt;
-            if (d.hurt < 0.05f) d.shown = M.approach(d.shown, d.hp, 9, dt);
-            d.x += d.vx * dt;
-            d.vx = M.approach(d.vx, 0, 5, dt);
-            d.tilt = M.approach(d.tilt, 0, 6, dt);
-            float rest = d.base + d.hover + (d.hover > 0 ? 9 * M.sin(d.age * 2.2f + d.phase) : 0);
-            if (d.thrown) {
-                d.vy -= 1100 * dt;
-                d.y += d.vy * dt;
-                if (d.vy < 0 && d.y <= rest) {
-                    d.thrown = false;
-                    d.vy = 0;
-                }
-            } else {
-                d.y = M.approach(d.y, rest, 8, dt);
-            }
-            if (d.x < hx - 950) d.alive = false;
+        for (Foe d : foes) d.step(dt, world, hero, this);
+        for (int i = 0; i < SPORES; i++) {
+            if (sporeAge[i] >= SPORE_TIME) continue;
+            sporeAge[i] += dt;
+            if (sporeAge[i] > 0.12f && sporeAge[i] < SPORE_TIME * 0.7f && Math.abs(hx - sporeX[i]) < 58 && hy < sporeY[i] + 46 && hy > sporeY[i] - 40) wound(sporeX[i], sporeY[i] + 30);
         }
-        stepBlades(dt, hx, hy);
-        stepHat(dt, hx, hy);
-        stepDevour(dt, hx);
-        stepLotus(dt);
-        if (ultAge >= 0) {
-            ultAge += dt;
-            if (!cleft && ultAge >= CLEAVE_AT) {
-                cleft = true;
-                for (Dummy d : dummies) {
-                    if (d.alive && d.x > hx - 500 && d.x < hx + 1300) damage(d, 999, 3, 240, 420);
-                }
-                hooks.cleaved();
-            }
-            if (ultAge > Hero.ULT_TIME + 0.3f) ultAge = -1;
+        if (flow > 0) {
+            stepBlades(dt, hx, hy);
+            stepHat(dt, hx, hy);
+            stepDevour(dt, hx);
+            stepLotus(dt);
         }
+        if (ultAge >= 0) stepEclipse(real, hx, hy);
         for (int i = 0; i < SHREDS; i++) {
             if (slife[i] <= 0) continue;
             slife[i] -= dt;
@@ -343,6 +331,48 @@ final class Combat {
             sy[i] += svy[i] * dt;
             srot[i] += dt * (6 + (i % 5) * 2);
         }
+    }
+
+    /** 时间重新流动后，离得近的先断，像一声闷响往外传 */
+    private void stepEclipse(float dt, float hx, float hy) {
+        ultAge += dt;
+        if (ultAge >= Eclipse.FLOW) {
+            if (!cleft) {
+                cleft = true;
+                hooks.cleaved();
+            }
+            float front = (ultAge - Eclipse.FLOW) * 2600;
+            for (Foe d : foes) {
+                if (d.alive && d.x > hx - 700 && d.x < hx + 1500 && Math.abs(d.x - hx) < front) damage(d, 999, 1, 160, 300);
+            }
+        }
+        if (ultAge > Hero.ULT_TIME + 0.3f) ultAge = -1;
+    }
+
+    // ---------------------------------------------------------------- 小怪找上门来
+
+    boolean wound(float x, float y) {
+        return ultAge < 0 && hooks.wounded(x, y);
+    }
+
+    void spore(float x, float y) {
+        sporeX[nextSpore] = x;
+        sporeY[nextSpore] = y;
+        sporeAge[nextSpore] = 0;
+        nextSpore = (nextSpore + 1) % SPORES;
+        hooks.spored(x, y);
+    }
+
+    void bounce(Foe d, Hero h) {
+        h.bounce();
+        hooks.bounced(d.x, d.y + 100);
+        damage(d, 30, 1, 0, 0);
+    }
+
+    /** 被主角一路撞开：掀到身后去 */
+    void bump(Foe d, Hero h) {
+        boolean rush = h.state == Hero.DASH || h.state == Hero.SLIDE;
+        damage(d, rush ? 45 : 14, rush ? 2 : 1, rush ? 420 : -60, d.kind == Foe.FROST ? 60 : 360);
     }
 
     private void stepHat(float dt, float hx, float hy) {
@@ -364,15 +394,15 @@ final class Combat {
         } else if (hatPhase == DWELL) {
             // 停在半空张开三重轮刃：四周的东西被吸过来，一圈圈绞
             hatOpen = M.approach(hatOpen, 1, 14, dt);
-            for (Dummy d : dummies) {
+            for (Foe d : foes) {
                 float dx = hatX - d.x;
-                if (d.alive && Math.abs(dx) < 420 && Math.abs(d.y + 50 - hatY) < 220) d.vx += M.clamp(dx, -140, 140) * 26 * dt;
+                if (d.alive && Math.abs(dx) < 420 && Math.abs(d.y + d.mid() - hatY) < 220) d.vx += M.clamp(dx, -140, 140) * 26 * dt;
             }
             hatTick -= dt;
             if (hatTick <= 0) {
                 hatTick = 0.10f;
-                for (Dummy d : dummies) {
-                    if (d.alive && M.hypot(d.x - hatX, (d.y + 50 - hatY) * 1.2f) < HAT_REACH) damage(d, 11, 1, 0, 0);
+                for (Foe d : foes) {
+                    if (d.alive && M.hypot(d.x - hatX, (d.y + d.mid() - hatY) * 1.2f) < HAT_REACH) damage(d, 11, 1, 0, 0);
                 }
             }
             if (hatAge > HAT_DWELL) {
@@ -382,7 +412,7 @@ final class Combat {
             }
         } else {
             hatOpen = M.approach(hatOpen, 0, 9, dt);
-            float tx = hx + 6, ty = hy + 142, dx = tx - hatX, dy = ty - hatY, r = M.hypot(dx, dy) + 1;
+            float tx = hx + 6, ty = hy + 142 * U, dx = tx - hatX, dy = ty - hatY, r = M.hypot(dx, dy) + 1;
             float go = Math.min(r, (700 + 5200 * hatAge) * dt);
             hatX += dx / r * go;
             hatY += dy / r * go;
@@ -396,9 +426,9 @@ final class Combat {
 
     /** 飞行途中擦过的都割一次 */
     private void slice(float knock) {
-        for (int i = 0; i < DUMMIES; i++) {
-            Dummy d = dummies[i];
-            if (d.alive && (hatMask & 1 << i) == 0 && Math.abs(d.x - hatX) < 74 && Math.abs(d.y + 48 - hatY) < 100) {
+        for (int i = 0; i < FOES; i++) {
+            Foe d = foes[i];
+            if (d.alive && (hatMask & 1 << i) == 0 && Math.abs(d.x - hatX) < 74 && Math.abs(d.y + d.mid() - hatY) < 100) {
                 hatMask |= 1 << i;
                 damage(d, 40, 2, knock, 0);
             }
@@ -412,9 +442,9 @@ final class Combat {
         devourX = hx + 40 + 940 * (1 - (1 - u) * (1 - u));
         devourY += M.sin(devourAge * 16) * 46 * dt;
         float reach = 70 + 70 * M.smooth(0, 0.35f, u);
-        for (int i = 0; i < DUMMIES; i++) {
-            Dummy d = dummies[i];
-            if (d.alive && (devourMask & 1 << i) == 0 && Math.abs(d.x - devourX) < reach && Math.abs(d.y + 48 - devourY) < reach + 40) {
+        for (int i = 0; i < FOES; i++) {
+            Foe d = foes[i];
+            if (d.alive && (devourMask & 1 << i) == 0 && Math.abs(d.x - devourX) < reach && Math.abs(d.y + d.mid() - devourY) < reach + 40) {
                 devourMask |= 1 << i;
                 damage(d, 95, 3, 520, 260);
             }
@@ -426,10 +456,10 @@ final class Combat {
         lotusAge += dt;
         if (lotusAge > LOTUS_SPREAD + 0.05f) return;
         float front = lotusFront();
-        for (int i = 0; i < DUMMIES; i++) {
-            Dummy d = dummies[i];
+        for (int i = 0; i < FOES; i++) {
+            Foe d = foes[i];
             if (!d.alive || (lotusMask & 1 << i) != 0) continue;
-            float dx = d.x - lotusX, dy = d.y + 48 - lotusY, dist = M.hypot(dx, dy);
+            float dx = d.x - lotusX, dy = d.y + d.mid() - lotusY, dist = M.hypot(dx, dy);
             if (dist > front) continue; // 波前还没到
             lotusMask |= 1 << i;
             float amount = lotusDamage(dist), k = amount / LOTUS_CORE, away = dx / (dist + 1);
@@ -437,27 +467,29 @@ final class Combat {
         }
     }
 
-    private void damage(Dummy d, float amount, int weight, float knock, float lift) {
+    private void damage(Foe d, float amount, int weight, float knock, float lift) {
         d.hp -= amount;
         d.hurt = 0.2f;
         d.vx += knock;
-        d.tilt = knock > 0 ? 0.45f : -0.45f;
+        d.tilt = knock > 0 ? 0.32f : -0.32f;
+        d.squish(-1.2f - 1.6f * weight);
         if (lift > 0) {
             d.thrown = true;
-            d.vy = lift;
+            d.vy = d.kind == Foe.SHROOM ? lift : lift * 0.7f;
         }
         energy = Math.min(1, energy + (ultAge < 0 ? 0.0011f * Math.min(60, amount) : 0));
         boolean dead = d.hp <= 0;
         if (dead) {
             d.alive = false;
-            burst(d.x, d.y + 50, 30);
+            d.gone = 0;
+            burst(d.kind, d.x, d.y + d.mid(), 26);
         } else {
-            burst(d.x, d.y + 56, 5);
+            burst(d.kind, d.x, d.y + d.mid(), 5);
         }
-        hooks.hit(d.x, d.y + 56, dead, weight);
+        hooks.hit(d.x, d.y + d.mid(), dead, weight);
     }
 
-    private void burst(float x, float y, int count) {
+    private void burst(int kind, float x, float y, int count) {
         for (int i = 0; i < count; i++) {
             int k = nextShred;
             nextShred = (nextShred + 1) % SHREDS;
@@ -468,9 +500,8 @@ final class Combat {
             svy[k] = M.sin(a) * s + 120;
             srot[k] = rng.range(0, M.TAU);
             slife[k] = rng.range(0.45f, 1.1f);
-            ssize[k] = rng.range(4, 11);
-            float c = rng.next();
-            scol[k] = c < 0.55f ? PAPER : c < 0.68f ? RED : c < 0.86f ? INK : VIOLET;
+            ssize[k] = (kind == Foe.FROST ? 1 : -1) * rng.range(3, kind == Foe.FROST ? 11 : 7); // 负数画成圆点
+            scol[k] = CHIPS[kind][rng.below(4)];
         }
     }
 
@@ -478,36 +509,30 @@ final class Combat {
         while (nextSpawn < viewRight + 420) {
             float ground = world.groundBelow(nextSpawn, 400);
             if (ground > -9999) {
-                spawn(nextSpawn, ground, rng.next() < 0.3f ? rng.range(55, 110) : 0);
-                if (rng.next() < 0.4f && world.groundBelow(nextSpawn + 105, 400) > -9999) {
-                    spawn(nextSpawn + 105, world.groundBelow(nextSpawn + 105, 400), rng.next() < 0.5f ? rng.range(70, 140) : 0);
-                }
+                // 开头三只依次亮相，之后随缘；怒菇最多，偶尔结伴
+                float r = rng.next();
+                int kind = spawned < 3 ? spawned : r < 0.46f ? Foe.SHROOM : r < 0.70f ? Foe.FROST : Foe.DRAKE;
+                spawn(kind, nextSpawn, ground);
+                float mate = nextSpawn + 118, g = world.groundBelow(mate, 400);
+                if (spawned > 3 && g > -9999 && rng.next() < 0.36f) spawn(kind == Foe.SHROOM ? (rng.next() < 0.5f ? Foe.DRAKE : Foe.SHROOM) : Foe.SHROOM, mate, g);
             }
-            nextSpawn += rng.range(380, 720);
+            nextSpawn += rng.range(430, 780);
         }
     }
 
-    private void spawn(float x, float ground, float hover) {
-        for (Dummy d : dummies) {
-            if (d.alive) continue;
-            d.alive = true;
-            d.x = x;
-            d.base = ground;
-            d.hover = hover;
-            d.y = ground + hover;
-            d.vx = d.vy = d.hurt = d.tilt = 0;
-            d.thrown = false;
-            d.age = rng.range(0, 5);
-            d.phase = rng.range(0, M.TAU);
-            d.hp = d.shown = HP;
+    private void spawn(int kind, float x, float ground) {
+        for (Foe d : foes) {
+            if (!d.spare()) continue;
+            d.spawn(kind, x, ground, rng.range(0, 5), rng.range(0, M.TAU));
+            spawned++;
             return;
         }
     }
 
-    /** 前方最近的纸偶有多远；没有返回一个很大的数 */
+    /** 前方最近的小怪有多远；没有返回一个很大的数 */
     float nearest(float hx, float hy) {
         float best = 100000;
-        for (Dummy d : dummies) {
+        for (Foe d : foes) {
             if (d.alive && d.x > hx - 20 && Math.abs(d.y - hy) < 170) best = Math.min(best, d.x - hx);
         }
         return best;
@@ -519,11 +544,13 @@ final class Combat {
         for (Blade b : blades) b.phase = Blade.NONE;
         devourAge = lotusAge = 9;
         ultAge = -1;
+        java.util.Arrays.fill(sporeAge, 9);
         nextSpawn = Math.max(nextSpawn, hx + 700);
     }
 
     void shift(float dx) {
-        for (Dummy d : dummies) d.x += dx;
+        for (Foe d : foes) d.shift(dx);
+        for (int i = 0; i < SPORES; i++) sporeX[i] += dx;
         for (int i = 0; i < SHREDS; i++) sx[i] += dx;
         hatX += dx;
         hatFromX += dx;

@@ -218,11 +218,14 @@ final class RecordGfx implements Gfx {
         op(20);
     }
 
-    public void closeLayer(float blur, float[] lens) {
+    public void closeLayer(float blur, int lens, float[] u, Tex noise) {
+        int nid = noise == null ? 0 : tex(noise);
         op(21);
         f(blur);
-        i(lens == null ? 0 : lens.length);
-        if (lens != null) floats(lens, lens.length);
+        i(lens);
+        i(nid);
+        i(u == null ? 0 : u.length);
+        if (u != null) floats(u, u.length);
     }
 
     public void text(String s, float x, float y, float size, int color, int align) {

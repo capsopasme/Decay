@@ -57,9 +57,11 @@ public interface Gfx {
      * 收尾并落到画面上。
      *
      * @param blur 高斯模糊半径，0 为不模糊
-     * @param lens {@link Shaders#LENS} 的参数，null 为不用；前三格由后端填像素比例和原点
+     * @param lens  整层过一遍的着色器：{@link Shaders#LENS} 或 {@link Shaders#HALT}
+     * @param u     它的参数，null 为不用；前三格由后端填像素比例和原点
+     * @param noise 着色器要噪声时给，否则 null
      */
-    void closeLayer(float blur, float[] lens);
+    void closeLayer(float blur, int lens, float[] u, Tex noise);
 
     void text(String s, float x, float y, float size, int color, int align);
 }

@@ -34,21 +34,18 @@ final class Soul {
         out[o + 8] = warm;
     }
 
-    /** 大氅着色器里的虚拟贴图尺寸；织物的 uv 都按它给 */
-    static final float CLOTH_W = 512, CLOTH_H = 128;
-    private final float[] cloth = new float[15];
+    private final float[] cloth = new float[14];
 
-    /** 和大氅同一种材质的布：x 顺着垂下去的方向，y 横过去 */
-    void drape(Gfx g, Tex noise, float flow, float seed, float loose, float tongues, float alongX, float alongY,
-               float acrossX, float acrossY, float[] xy, float[] uv, int[] colors, int verts, short[] idx, int count) {
-        light(cloth, 6, alongX, alongY, acrossX, acrossY);
-        cloth[0] = CLOTH_W;
-        cloth[1] = CLOTH_H;
+    /** 立绘上的布和皮子：保留原画的颜色和笔触，再打光。朝向先用 {@link #axes} 给好 */
+    void paint(Gfx g, Tex noise, Tex tex, float flow, float stir, float[] xy, float[] uv, int[] colors, int verts,
+               short[] idx, int count) {
+        cloth[0] = tex.w;
+        cloth[1] = tex.h;
         cloth[2] = flow % 256;
-        cloth[3] = seed;
-        cloth[4] = loose;
-        cloth[5] = tongues;
-        g.shaded(Shaders.MANTLE, cloth, noise, null, null, xy, uv, colors, verts, idx, count, false);
+        cloth[3] = stir;
+        System.arraycopy(u, 4, cloth, 4, 9);
+        cloth[13] = melt;
+        g.shaded(Shaders.CLOTH, cloth, noise, tex, tex.vol, xy, uv, colors, verts, idx, count, false);
     }
 
     void draw(Gfx g, Tex noise, Tex tex, float[] xy, float[] uv, int[] colors, int verts, short[] idx, int count) {

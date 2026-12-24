@@ -271,6 +271,7 @@ def work():
                 canvas.translate(-crop[0], -crop[1])
         elif op == 21:
             blur = r.f()
+            lens, nid = r.i(), r.i()
             u = r.floats(r.i()).tolist()
             canvas, sheet = layers.pop()
             if drawing:
@@ -282,7 +283,9 @@ def work():
                 p = skia.Paint()
                 if u:
                     u[0], u[1], u[2] = scale, (pad - crop[0]) * scale, (pad - crop[1]) * scale
-                    builder, _ = build(8, u)
+                    builder, children = build(lens, u)
+                    if "noise" in children:
+                        builder.setChild("noise", shaders[nid])
                     builder.setChild("content", image.makeShader(skia.TileMode.kClamp, skia.TileMode.kClamp, FLAT))
                     p.setShader(builder.makeShader())
                     canvas.drawRect(skia.Rect(0, 0, lw, lh), p)

@@ -19,7 +19,8 @@ ART = os.path.join(os.path.dirname(os.path.dirname(HERE)), "app/src/main/assets/
 # 部件: (鼓的程度, 褶皱起伏的强度, 贴图边界算不算轮廓, 上下各多少像素接着别的部件)
 PARTS = {
     "hat": (0.80, 0.9, True), "head": (0.9, 0.8, True), "torso": (1.0, 1.1, True), "forearm": (1.0, 0.8, True, 20),
-    "hand": (1.0, 0.9, True), "boot": (1.0, 0.8, True), "limb": (1.0, 0.8, False, 16),
+    "hand": (1.0, 0.9, True), "limb": (1.0, 0.8, False, 16),
+    "cape": (0.22, 0.9, True), "shawl": (0.7, 0.9, True), "shaft": (0.9, 0.7, True), "foot": (0.9, 0.7, True),
 }
 
 

@@ -4,7 +4,7 @@ package io.github.capsopasme.decay.game;
 final class Scene {
     private static final int RIDGE = 110;
     private final Assets as;
-    private final float[] skyU = new float[9];
+    private final float[] skyU = new float[8];
     /** 镜头会倾斜，四边都要多画一圈 */
     private static final float PAD = 90;
     private final float[] ridge = new float[(RIDGE + 3) * 2];
@@ -16,8 +16,6 @@ final class Scene {
 
     /** 残日（蚀日时是黑轮）在画面上的位置和大小 */
     float sunX, sunY, sunSize = 1;
-    /** 蚀日的黑轮翻成惨白的程度 */
-    float sunLit;
 
     void sky(Gfx g, View v, float w, float h, float eclipse) {
         skyU[0] = w;
@@ -28,7 +26,6 @@ final class Scene {
         skyU[5] = sunY;
         skyU[6] = eclipse;
         skyU[7] = sunSize;
-        skyU[8] = sunLit;
         g.effect(Shaders.SKY, -PAD, -PAD, w + PAD, h + PAD, skyU, as.noise, null);
         night = eclipse;
         mountains(g, v, w, h, 0.08f, 356, 190, 300, dusk(0xFFB9B4C4, 0xFF2A2338), dusk(0x00C9C6D0, 0x00342C44), 3);
@@ -50,7 +47,7 @@ final class Scene {
         float off = v.camX * par;
         float step = (w + PAD * 2 + 20) / RIDGE;
         float first = (float) Math.floor(off / step) * step;
-        float lift = v.camY * par * 0.6f + 380 * par * sunLit; // 日轮点燃时群山沉下去，把整轮月让给人
+        float lift = v.camY * par * 0.6f;
         float min = h;
         for (int i = 0; i <= RIDGE; i++) {
             float wx = first + i * step;

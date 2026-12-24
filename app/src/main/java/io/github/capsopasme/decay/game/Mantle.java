@@ -1,37 +1,35 @@
 package io.github.capsopasme.decay.game;
 
 /**
- * 大氅：一整幅凝成实体的死气。质点网格给出走势，着色器给出褶皱、光泽和梢头的化气。
+ * 大氅：立绘上那件破边披风。质点网格给出走势，每个格点直接到画上对应的位置取色（{@link CloakArt}），
+ * 所以怎么飘都还是画里的褶子和破口。
  *
- * 动静全看 {@link #stir}：平息时只有一道道缓慢的长波，收得窄、边缘干净；出手的一瞬猛然铺开、
- * 边缘化气，随后自己慢慢敛回去。所有波动用累加的时钟推进，快慢切换时不会跳。
+ * 动静全看 {@link #stir}：平息时只有一道道缓慢的长波，收得窄；出手的一瞬猛然铺开、破边烧起紫焰，
+ * 随后自己慢慢敛回去。所有波动用累加的时钟推进，快慢切换时不会跳。
  */
 final class Mantle {
-    static final int N = 22, ROWS = 5;
+    static final int N = CloakArt.N, ROWS = CloakArt.ROWS;
     private static final int MID = ROWS / 2;
 
     final Verlet v = new Verlet(N * ROWS);
     private final float[] width = new float[N];
-    private final float seg, phase, turb, tongues;
-    private final float[] xy = new float[N * ROWS * 2], uv = new float[N * ROWS * 2];
+    private final float seg, phase, turb;
+    private final float[] xy = new float[N * ROWS * 2];
     private final int[] colors = new int[N * ROWS];
     private final short[] idx = new short[(N - 1) * (ROWS - 1) * 6];
 
     /** 0 平息，1 激荡 */
     float stir;
-    /** 横向张开的程度，1 为版型本来的宽度 */
+    /** 横向张开的程度，1 为画上的宽度 */
     float open = 0.8f;
     private float slow, quick, flow;
 
-    Mantle(float length, float w0, float w1, float w2, float phase, float turb, float tongues) {
+    /** length 是从领口到梢的长度，宽度按画上的比例跟着走，再乘 spread */
+    Mantle(float length, float spread, float phase, float turb) {
         this.phase = phase;
         this.turb = turb;
-        this.tongues = tongues;
         seg = length / (N - 1);
-        for (int i = 0; i < N; i++) {
-            float t = i / (N - 1f);
-            width[i] = t < 0.6f ? M.lerp(w0, w1, M.smooth(0, 0.6f, t)) : M.lerp(w1, w2, M.smooth(0.6f, 1, t));
-        }
+        for (int i = 0; i < N; i++) width[i] = CloakArt.WIDTH[i] * length / CloakArt.LENGTH * spread;
         for (int i = 0, n = 0; i + 1 < N; i++) {
             for (int r = 0; r + 1 < ROWS; r++) {
                 int a = i * ROWS + r, c = a + ROWS;
@@ -43,11 +41,9 @@ final class Mantle {
         for (int i = 0; i < N; i++) {
             for (int r = 0; r < ROWS; r++) {
                 int k = i * ROWS + r;
-                uv[k * 2] = i / (N - 1f) * Soul.CLOTH_W;
-                uv[k * 2 + 1] = r / (ROWS - 1f) * Soul.CLOTH_H;
                 if (i + 1 < N) v.link(k, k + ROWS, seg, 1, false);
                 if (i + 2 < N) v.link(k, k + 2 * ROWS, seg * 2, 0.34f, false); // 抗弯：急转时也是一道弧
-                if (i + 4 < N) v.link(k, k + 4 * ROWS, seg * 4, 0.05f, false);
+                if (i + 5 < N) v.link(k, k + 5 * ROWS, seg * 5, 0.07f, false);
                 if (r + 1 < ROWS) {
                     v.link(k, k + 1, width[i] * 1.3f / (ROWS - 1), 0.25f, true);
                     if (i + 1 < N) {
@@ -129,8 +125,8 @@ final class Mantle {
                 p[o] += (p[mid] + nx * full * side - p[o]) * k;
                 p[o + 1] += (p[mid + 1] + ny * full * side - p[o + 1]) * k;
             }
-            if (i < 6) {
-                float g = 0.12f * (6 - i) / 5 * (1 - 0.8f * swirl);
+            if (i < 7) {
+                float g = 0.12f * (7 - i) / 6 * (1 - 0.8f * swirl);
                 for (int r = 0; r < ROWS; r++) {
                     int o = (i * ROWS + r) * 3, b = r * 3;
                     p[o] += (p[b] + dirX * seg * i - p[o]) * g;
@@ -173,12 +169,12 @@ final class Mantle {
         }
     }
 
-    void draw(Gfx g, View view, Tex noise, Soul soul, int tint) {
-        mesh(g, view, noise, soul, v.p, tint, stir);
+    void draw(Gfx g, View view, Assets as, Soul soul, int tint) {
+        mesh(g, view, as, soul, v.p, tint, stir);
     }
 
     /** 用给定的质点坐标画（残影复用同一套网格） */
-    void mesh(Gfx g, View view, Tex noise, Soul soul, float[] p, int tint, float loose) {
+    void mesh(Gfx g, View view, Assets as, Soul soul, float[] p, int tint, float loose) {
         for (int i = 0; i < N; i++) {
             midX[i] = p[(i * ROWS + MID) * 3];
             midY[i] = p[(i * ROWS + MID) * 3 + 1];
@@ -193,21 +189,31 @@ final class Mantle {
             float squeeze = M.clamp(d / (seg * (b - a)) * 1.25f - 0.15f, 0.35f, 1);
             // 这一段布面朝哪：由上下两缘的前后错位看出来，迎光亮、背光沉
             int top = i * ROWS * 3, low = (i * ROWS + ROWS - 1) * 3;
-            float az = (p[top + 2] - p[low + 2]) / (width[i] + 1), face = M.clamp(0.80f + 0.42f * (nx * 0.55f + ny * 0.62f) + az * 0.8f, 0.5f, 1.12f);
+            float az = (p[top + 2] - p[low + 2]) / (width[i] + 1), face = M.clamp(0.84f + 0.34f * (nx * 0.55f + ny * 0.62f) + az * 0.7f, 0.58f, 1);
             for (int r = 0; r < ROWS; r++) {
                 int k = i * ROWS + r, o = k * 3;
-                float side = 0.5f - r / (ROWS - 1f), full = width[i] * 1.28f * squeeze;
+                float side = 0.5f - r / (ROWS - 1f), full = width[i] * 1.12f * squeeze;
                 float across = (p[o] - midX[i]) * nx + (p[o + 1] - midY[i]) * ny;
-                across = side == 0 ? 0 : side > 0 ? M.clamp(across * 1.28f, full * side * 0.5f, full * side * 1.35f)
-                        : M.clamp(across * 1.28f, full * side * 1.35f, full * side * 0.5f);
+                across = side == 0 ? 0 : side > 0 ? M.clamp(across * 1.12f, full * side * 0.5f, full * side * 1.35f)
+                        : M.clamp(across * 1.12f, full * side * 1.35f, full * side * 0.5f);
                 float z = p[o + 2];
                 xy[k * 2] = view.sx(midX[i] + nx * across, z);
                 xy[k * 2 + 1] = view.sy(midY[i] + ny * across, z);
-                colors[k] = M.mix(0xFF000000, tint, Math.min(1, face)) & 0xFFFFFF | tint & 0xFF000000;
+                colors[k] = M.mix(0xFF000000, tint, face) & 0xFFFFFF | tint & 0xFF000000;
             }
         }
         int q = (N * 2 / 3 * ROWS + MID) * 2, w = MID * 2, t0 = N / 2 * ROWS * 2, t1 = (N / 2 * ROWS + ROWS - 1) * 2;
-        soul.drape(g, noise, flow, phase, loose, tongues, xy[q] - xy[w], xy[q + 1] - xy[w + 1],
-                xy[t1] - xy[t0], xy[t1 + 1] - xy[t0 + 1], xy, uv, colors, N * ROWS, idx, idx.length);
+        soul.axes(xy[w] - xy[q], xy[w + 1] - xy[q + 1], xy[t1] - xy[t0], xy[t1 + 1] - xy[t0 + 1]); // 画上往右是领口，往下是下缘
+        soul.paint(g, as.noise, as.cape, flow, loose, xy, CloakArt.UV, colors, N * ROWS, idx, idx.length);
+    }
+
+    /** 从披风上借一块料子（下摆、广袖用）：along 0 领口 1 梢，across 0 上缘 1 下缘，写出画上的像素位置 */
+    static void swatch(float along, float across, float[] out, int o) {
+        float x = M.clamp(along, 0, 1) * (N - 1), y = M.clamp(across, 0, 1) * (ROWS - 1);
+        int i = Math.min(N - 2, (int) x), r = Math.min(ROWS - 2, (int) y), a = (i * ROWS + r) * 2, b = a + ROWS * 2;
+        float[] t = CloakArt.UV;
+        for (int k = 0; k < 2; k++) {
+            out[o + k] = M.lerp(M.lerp(t[a + k], t[b + k], x - i), M.lerp(t[a + 2 + k], t[b + 2 + k], x - i), y - r);
+        }
     }
 }

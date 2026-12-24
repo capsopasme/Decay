@@ -117,14 +117,14 @@ final class CanvasGfx implements Gfx {
     }
 
     @Override
-    public void closeLayer(float blur, float[] lens) {
+    public void closeLayer(float blur, int lens, float[] u, Tex noise) {
         RenderNode n = open[--depth];
         n.endRecording();
         RenderEffect effect = null;
-        if (lens != null) {
-            lens[0] = scale;
-            lens[1] = lens[2] = pad();
-            effect = RenderEffect.createRuntimeShaderEffect(prepare(Shaders.LENS, lens, null, null, null), "content");
+        if (u != null) {
+            u[0] = scale;
+            u[1] = u[2] = pad();
+            effect = RenderEffect.createRuntimeShaderEffect(prepare(lens, u, noise, null, null), "content");
         } else if (blur > 0) {
             effect = RenderEffect.createBlurEffect(blur * scale, blur * scale, Shader.TileMode.CLAMP);
         }
@@ -273,7 +273,10 @@ final class CanvasGfx implements Gfx {
             }
         }
         String[] children = Shaders.CHILDREN[id];
-        for (int i = 0; id != Shaders.LENS && i < children.length; i++) s.setInputShader(children[i], holder(i == 0 ? t0 : i == 1 ? t1 : t2).shader);
+        for (int i = 0; i < children.length; i++) {
+            if (children[i].equals("content")) continue; // 那一层画面由 RenderEffect 自己接上
+            s.setInputShader(children[i], holder(i == 0 ? t0 : i == 1 ? t1 : t2).shader);
+        }
         return s;
     }
 

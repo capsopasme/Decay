@@ -16,7 +16,7 @@ public final class Rig {
 
     public static final float PELVIS_H = 112, UPPER_ARM = 36, FOREARM = 34, HAND = 17, THIGH = 56, SHIN = 58, FOOT = 17;
     /** 角色体型：骨架单位到世界单位 */
-    public static final float S = 0.84f;
+    public static final float S = 0.76f;
     /** 斜投影系数：近侧的点在屏幕上偏左、偏下 */
     public static final float OBL_X = 0.34f, OBL_Y = 0.13f;
 

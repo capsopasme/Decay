@@ -6,7 +6,11 @@ public final class Assets {
         Tex load(String name);
     }
 
-    public final Tex hat, head, torso, forearm, hand, boot, limb;
+    public final Tex hat, head, torso, forearm, hand, limb;
+    /** 立绘上的披风、领巾、靴筒、靴面 */
+    public final Tex cape, shawl, shaft, foot;
+    /** 三种小怪的图集，部件见 {@link FoeArt} */
+    public final Tex shroom, frost, drake;
     public final Tex face, ink, brush, noise;
     /** 运行时生成：soft 是两侧柔边的条带（一切细线、光带），dry 是低分辨率的枯笔（细笔触用，大图缩太小会起锯齿），puff 是一团洇开的淡墨 */
     public final Tex soft, dry, puff;
@@ -17,8 +21,14 @@ public final class Assets {
         torso = solid(l, "torso");
         forearm = solid(l, "forearm");
         hand = solid(l, "hand");
-        boot = solid(l, "boot");
         limb = solid(l, "limb");
+        cape = solid(l, "cape");
+        shawl = solid(l, "shawl");
+        shaft = solid(l, "shaft");
+        foot = solid(l, "foot");
+        shroom = l.load("shroom");
+        frost = l.load("frost");
+        drake = l.load("drake");
         face = l.load("face");
         ink = l.load("ink");
         brush = l.load("brush");

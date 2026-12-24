@@ -6,3 +6,4 @@ local.properties
 *.apk
 __pycache__/
 tools/art/*.jpeg
+tools/art/cloak.png

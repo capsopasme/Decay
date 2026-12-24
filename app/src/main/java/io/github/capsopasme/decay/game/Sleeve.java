@@ -3,7 +3,7 @@ package io.github.capsopasme.decay.game;
 /** 广袖：上沿贴着手臂，下沿是几个垂着的质点，挥臂和下坠时慢半拍地飘起来 */
 final class Sleeve {
     private static final int N = 5;
-    private static final float[] DROP = {6, 16, 29, 35, 20};
+    private static final float[] DROP = {5, 14, 26, 32, 18};
 
     final Verlet v = new Verlet(N);
     private final float[] top = new float[N * 3];
@@ -22,9 +22,8 @@ final class Sleeve {
             System.arraycopy(q, 0, idx, i * 6, 6);
         }
         for (int i = 0; i < N; i++) { // 袖褶顺着垂下去的方向：u 从手臂到袖摆，v 从肩到腕
-            uv[i * 4] = 40;
-            uv[i * 4 + 2] = Soul.CLOTH_W;
-            uv[i * 4 + 1] = uv[i * 4 + 3] = i / (N - 1f) * Soul.CLOTH_H;
+            Mantle.swatch(0.50f, 0.36f + 0.24f * i / (N - 1f), uv, i * 4);
+            Mantle.swatch(0.97f, 0.36f + 0.24f * i / (N - 1f), uv, i * 4 + 2);
         }
     }
 
@@ -65,7 +64,7 @@ final class Sleeve {
         v.solve(2);
     }
 
-    void draw(Gfx g, View view, Tex noise, Soul soul, float stir, int tint) {
+    void draw(Gfx g, View view, Assets as, Soul soul, float stir, int tint) {
         for (int i = 0; i < N; i++) {
             float z = top[i * 3 + 2];
             xy[i * 4] = view.sx(top[i * 3], z);
@@ -75,8 +74,7 @@ final class Sleeve {
             colors[i * 2] = colors[i * 2 + 1] = tint;
         }
         int e = (N - 1) * 4, m = N / 2 * 4;
-        soul.drape(g, noise, view.time * (0.6f + 1.6f * stir), shoulder * 1.7f, 0.2f + 0.4f * stir, 1.6f,
-                xy[m + 2] - xy[m], xy[m + 3] - xy[m + 1], xy[e] - xy[0], xy[e + 1] - xy[1],
-                xy, uv, colors, N * 2, idx, idx.length);
+        soul.axes(xy[m] - xy[m + 2], xy[m + 1] - xy[m + 3], xy[e] - xy[0], xy[e + 1] - xy[1]);
+        soul.paint(g, as.noise, as.cape, view.clock * (0.6f + 1.6f * stir), 0.6f * stir, xy, uv, colors, N * 2, idx, idx.length);
     }
 }

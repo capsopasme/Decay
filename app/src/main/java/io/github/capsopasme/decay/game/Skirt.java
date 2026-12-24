@@ -20,8 +20,7 @@ final class Skirt {
         for (int c = 0; c < C; c++) {
             for (int r = 0; r < R; r++) {
                 int k = c * R + r;
-                uv[k * 2] = r / (R - 1f) * Soul.CLOTH_W;
-                uv[k * 2 + 1] = c / (C - 1f) * Soul.CLOTH_H;
+                Mantle.swatch(0.26f + 0.50f * r / (R - 1f), 0.40f + 0.42f * c / (C - 1f), uv, k * 2);
                 if (r + 1 < R) v.link(k, k + 1, seg * 1.06f, 0.9f, true);
                 if (r + 2 < R) v.link(k, k + 2, seg * 2, 0.08f, false);
                 if (c + 1 < C && r + 1 < R) {
@@ -133,7 +132,7 @@ final class Skirt {
         v.solve(2);
     }
 
-    void draw(Gfx g, View view, Tex noise, Soul soul, float stir, int tint) {
+    void draw(Gfx g, View view, Assets as, Soul soul, float stir, int tint) {
         float[] p = v.p;
         for (int k = 0; k < C * R; k++) {
             float z = p[k * 3 + 2];
@@ -142,8 +141,8 @@ final class Skirt {
         }
         java.util.Arrays.fill(colors, tint);
         int back = 3, front = (C - 1) * R + 3, hem = C / 2 * R + R - 1, belt = C / 2 * R;
-        soul.drape(g, noise, view.time * (0.6f + 1.6f * stir), 2.6f, 0.10f + 0.5f * stir, 1.35f,
-                xy[hem * 2] - xy[belt * 2], xy[hem * 2 + 1] - xy[belt * 2 + 1],
-                xy[front * 2] - xy[back * 2], xy[front * 2 + 1] - xy[back * 2 + 1], xy, uv, colors, C * R, idx, idx.length);
+        soul.axes(xy[belt * 2] - xy[hem * 2], xy[belt * 2 + 1] - xy[hem * 2 + 1],
+                xy[front * 2] - xy[back * 2], xy[front * 2 + 1] - xy[back * 2 + 1]);
+        soul.paint(g, as.noise, as.cape, view.clock * (0.6f + 1.6f * stir), 0.55f * stir, xy, uv, colors, C * R, idx, idx.length);
     }
 }
