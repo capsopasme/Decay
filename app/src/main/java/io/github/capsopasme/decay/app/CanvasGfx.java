@@ -15,24 +15,19 @@ import io.github.capsopasme.decay.game.Tex;
 /** {@link Gfx} 在手机上的实现：硬件加速 Canvas + AGSL */
 final class CanvasGfx implements Gfx {
     private Canvas canvas;
-    private int silhouette;
 
     private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint stroke = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint glow = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint grad = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint image = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     private final Paint mesh = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     private final Paint effect = new Paint();
     private final Paint text = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Path path = new Path();
     private final Matrix matrix = new Matrix();
     private final float[] values = new float[9];
-    private final RectF box = new RectF();
 
     private final HashMap<Integer, RadialGradient> glows = new HashMap<>();
-    private final HashMap<Integer, ColorFilter> modulates = new HashMap<>();
-    private final HashMap<Integer, ColorFilter> silhouettes = new HashMap<>();
     private final HashMap<Integer, ColorFilter> lifts = new HashMap<>();
     private final RuntimeShader[] shaders = new RuntimeShader[Shaders.COUNT];
 
@@ -90,7 +85,6 @@ final class CanvasGfx implements Gfx {
 
     void begin(Canvas c) {
         canvas = c;
-        silhouette = 0;
     }
 
     @Override
@@ -181,53 +175,37 @@ final class CanvasGfx implements Gfx {
         canvas.drawPath(trace(xy, n), grad);
     }
 
-    private static ColorFilter filter(HashMap<Integer, ColorFilter> cache, int color, BlendMode mode) {
-        ColorFilter f = cache.get(color);
-        if (f == null) {
-            if (cache.size() > 256) cache.clear();
-            f = new BlendModeColorFilter(color, mode);
-            cache.put(color, f);
-        }
-        return f;
-    }
-
-    @Override
-    public void image(Tex t, float l, float top, float r, float b, int color) {
-        ColorFilter f = null;
-        if (silhouette != 0) f = filter(silhouettes, silhouette, BlendMode.SRC_IN);
-        else if (color != 0xFFFFFFFF) f = filter(modulates, color, BlendMode.MODULATE);
-        image.setColorFilter(f);
-        box.set(l, top, r, b);
-        canvas.drawBitmap(holder(t).bitmap, null, box, image);
-    }
-
     @Override
     public void tris(Tex t, float[] xy, float[] uv, int[] colors, int verts, short[] idx, int count, int lift, boolean add) {
         ColorFilter f = null;
-        if (silhouette != 0) {
-            f = filter(silhouettes, silhouette, BlendMode.SRC_IN);
-        } else if (lift != 0) {
+        if (lift != 0) {
             f = lifts.get(lift);
             if (f == null) {
                 f = new LightingColorFilter(0xFFFFFF, lift);
                 lifts.put(lift, f);
             }
         }
-        mesh.setColor(0xFFFFFFFF);
         mesh.setShader(t == null ? null : holder(t).shader);
         mesh.setColorFilter(f);
+        draw(xy, t == null ? null : uv, colors, verts, idx, count, add);
+    }
+
+    @Override
+    public void shaded(int id, float[] u, Tex noise, Tex tex, float[] xy, float[] uv, int[] colors, int verts,
+                       short[] idx, int count, boolean add) {
+        mesh.setShader(prepare(id, u, noise, tex));
+        mesh.setColorFilter(null);
+        draw(xy, uv, colors, verts, idx, count, add);
+    }
+
+    private void draw(float[] xy, float[] uv, int[] colors, int verts, short[] idx, int count, boolean add) {
+        mesh.setColor(0xFFFFFFFF);
         mesh.setBlendMode(add ? BlendMode.PLUS : null);
-        canvas.drawVertices(Canvas.VertexMode.TRIANGLES, verts * 2, xy, 0, t == null ? null : uv, 0,
-                colors, 0, idx, 0, count, mesh);
+        canvas.drawVertices(Canvas.VertexMode.TRIANGLES, verts * 2, xy, 0, uv, 0, colors, 0, idx, 0, count, mesh);
     }
 
-    @Override
-    public void silhouette(int color) {
-        silhouette = color;
-    }
-
-    @Override
-    public void effect(int id, float l, float t, float r, float b, float[] u, Tex t0, Tex t1) {
+    /** 给着色器填好参数。绘制指令在记录时会快照参数，所以同一帧可以反复用同一个对象 */
+    private RuntimeShader prepare(int id, float[] u, Tex t0, Tex t1) {
         RuntimeShader s = shaders[id];
         int k = 0;
         for (String spec : Shaders.FLOATS[id]) {
@@ -243,7 +221,12 @@ final class CanvasGfx implements Gfx {
         }
         String[] children = Shaders.CHILDREN[id];
         for (int i = 0; i < children.length; i++) s.setInputShader(children[i], holder(i == 0 ? t0 : t1).shader);
-        effect.setShader(s);
+        return s;
+    }
+
+    @Override
+    public void effect(int id, float l, float t, float r, float b, float[] u, Tex t0, Tex t1) {
+        effect.setShader(prepare(id, u, t0, t1));
         canvas.drawRect(l, t, r, b, effect);
     }
 

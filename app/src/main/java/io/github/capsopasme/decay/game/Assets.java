@@ -6,19 +6,27 @@ public final class Assets {
         Tex load(String name);
     }
 
-    public final Tex head, torso, hand, boot, capeA, capeB, capeC, skirt, ribbon, cloth, noise;
+    public final Tex hat, head, torso, forearm, hand, boot, sleeve, skirt, cloth, limb;
+    public final Tex capeA, capeB, capeC, ribbon, face, ink, brush, noise;
 
     public Assets(Loader l) {
+        hat = l.load("hat");
         head = l.load("head");
         torso = l.load("torso");
+        forearm = l.load("forearm");
         hand = l.load("hand");
         boot = l.load("boot");
+        sleeve = l.load("sleeve");
+        skirt = l.load("skirt");
+        cloth = l.load("cloth");
+        limb = l.load("limb");
         capeA = l.load("cape_a");
         capeB = l.load("cape_b");
         capeC = l.load("cape_c");
-        skirt = l.load("skirt");
         ribbon = l.load("ribbon");
-        cloth = l.load("cloth");
+        face = l.load("face");
+        ink = l.load("ink");
+        brush = l.load("brush");
         noise = makeNoise(256);
     }
 

@@ -32,17 +32,17 @@ final class World {
     }
 
     void update(float camX, float viewW) {
-        while (end < camX + viewW + 900) {
+        while (end < camX + viewW + 1300) {
             made++;
-            float gap = rng.range(120, 250);
+            float gap = rng.range(150, 310);
             float delta = rng.range(-85, 70);
             float top = M.clamp(lastTop + delta, -110, 130);
-            float len = rng.range(560, 1150);
+            float len = rng.range(820, 1600);
             float x0 = end + gap;
             add(x0, x0 + len, top, false);
             if (made % 3 == 2) {
-                float lx = x0 + rng.range(150, len * 0.5f);
-                add(lx, lx + rng.range(190, 290), top + rng.range(150, 175), true);
+                float lx = x0 + rng.range(220, len * 0.5f);
+                add(lx, lx + rng.range(260, 400), top + rng.range(150, 175), true);
             }
             end = x0 + len;
             lastTop = top;

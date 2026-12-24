@@ -4,7 +4,7 @@ package io.github.capsopasme.decay.game;
 final class Scene {
     private static final int RIDGE = 110;
     private final Assets as;
-    private final float[] skyU = new float[6];
+    private final float[] skyU = new float[7];
     private final float[] ridge = new float[(RIDGE + 3) * 2];
     private final float[] rock = new float[128];
 
@@ -12,13 +12,14 @@ final class Scene {
         this.as = as;
     }
 
-    void sky(Gfx g, View v, float w, float h) {
+    void sky(Gfx g, View v, float w, float h, float eclipse) {
         skyU[0] = w;
         skyU[1] = h;
         skyU[2] = v.time % 256;
         skyU[3] = v.camX % 40000;
         skyU[4] = w * 0.70f;
         skyU[5] = 196 + v.camY * 0.04f;
+        skyU[6] = eclipse;
         g.effect(Shaders.SKY, 0, 0, w, h, skyU, as.noise, null);
         mountains(g, v, w, h, 0.08f, 356, 190, 300, 0xFFB9B4C4, 0x00C9C6D0, 3);
         mountains(g, v, w, h, 0.17f, 436, 150, 230, 0xFF8A839C, 0x00B4B0BE, 11);

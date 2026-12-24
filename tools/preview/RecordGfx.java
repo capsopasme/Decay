@@ -166,14 +166,6 @@ final class RecordGfx implements Gfx {
         i(c1);
     }
 
-    public void image(Tex t, float l, float top, float r, float b, int color) {
-        int id = tex(t);
-        op(11);
-        i(id);
-        f(l, top, r, b);
-        i(color);
-    }
-
     public void tris(Tex t, float[] xy, float[] uv, int[] colors, int verts, short[] idx, int count, int lift, boolean add) {
         int id = tex(t);
         op(12);
@@ -190,9 +182,24 @@ final class RecordGfx implements Gfx {
         i(add ? 1 : 0);
     }
 
-    public void silhouette(int color) {
-        op(13);
-        i(color);
+    public void shaded(int shader, float[] u, Tex noise, Tex tex, float[] xy, float[] uv, int[] colors, int verts,
+                       short[] idx, int count, boolean add) {
+        int a = tex(noise), c = tex(tex);
+        op(16);
+        i(shader);
+        i(u.length);
+        floats(u, u.length);
+        i(a);
+        i(c);
+        i(verts);
+        floats(xy, verts * 2);
+        floats(uv, verts * 2);
+        ints(colors, verts);
+        i(count);
+        ByteBuffer b = ByteBuffer.allocate(count * 2);
+        b.asShortBuffer().put(idx, 0, count);
+        raw(b.array());
+        i(add ? 1 : 0);
     }
 
     public void effect(int shader, float l, float t, float r, float b, float[] u, Tex t0, Tex t1) {

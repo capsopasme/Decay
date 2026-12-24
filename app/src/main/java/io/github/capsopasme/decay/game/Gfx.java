@@ -31,17 +31,18 @@ public interface Gfx {
     /** 竖直渐变填充的多边形 */
     void polyGrad(float[] xy, int n, float y0, int c0, float y1, int c1);
 
-    /** 整张贴图按当前变换画在 (l,t)-(r,b)，color 相乘 */
-    void image(Tex t, float l, float top, float r, float b, int color);
-
     /**
      * 三角形网格。tex 为 null 时只用顶点色；uv 为贴图像素坐标；colors 与贴图相乘。
      * lift 是在结果上加的颜色（做里衬提亮、残影用），0 表示不加。
      */
     void tris(Tex t, float[] xy, float[] uv, int[] colors, int verts, short[] idx, int count, int lift, boolean add);
 
-    /** 之后画的贴图只保留形状、整体染成 color（残影）；0 关闭 */
-    void silhouette(int color);
+    /**
+     * 套着色器的三角形网格（{@link Shaders#GAS}、{@link Shaders#INK}）：着色器的子贴图固定叫 noise 和 tex，
+     * uv 是 tex 的像素坐标，colors 与着色结果相乘。
+     */
+    void shaded(int shader, float[] u, Tex noise, Tex tex, float[] xy, float[] uv, int[] colors, int verts,
+                short[] idx, int count, boolean add);
 
     /** 用 {@link Shaders} 里的着色器填一个矩形 */
     void effect(int shader, float l, float t, float r, float b, float[] u, Tex t0, Tex t1);

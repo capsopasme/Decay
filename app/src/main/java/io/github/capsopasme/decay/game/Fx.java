@@ -2,7 +2,7 @@ package io.github.capsopasme.decay.game;
 
 /** 动作特效：残影、弧光、流星尾、速度线、冲击波、墨点 */
 final class Fx {
-    private static final int GHOSTS = 8, TRAIL = 24, DROPS = 140, RINGS = 4;
+    private static final int GHOSTS = 12, TRAIL = 24, DROPS = 140, RINGS = 4;
 
     private final HeroBody.Ghost[] ghosts = new HeroBody.Ghost[GHOSTS];
     private int nextGhost;
@@ -22,11 +22,25 @@ final class Fx {
     private final float[] rx = new float[RINGS], ry = new float[RINGS], rage = new float[RINGS], rsize = new float[RINGS];
     private int nextRing;
 
+    private static final int INK_N = 20, MARKS = 14;
+    private final float[][] ink = new float[4][INK_N * 2];
+    private final float[] inkAge = new float[INK_N];
+    private float inkClock;
+    private final Brush brush = new Brush();
+
+    private float ensoAge = 9, ensoRoll, ensoX, ensoY;
+
+    private final float[] mx = new float[MARKS], my = new float[MARKS], mage = new float[MARKS];
+    private int nextMark;
+
     private final float[] shape = new float[64];
     private final Rng rng = new Rng(9);
     float shake, flash, speedLines;
 
-    Fx() {
+    private final Assets as;
+
+    Fx(Assets as) {
+        this.as = as;
         for (int i = 0; i < GHOSTS; i++) ghosts[i] = new HeroBody.Ghost();
         for (int i = 0; i + 1 < TRAIL; i++) {
             int a = i * 2;
@@ -35,9 +49,47 @@ final class Fx {
         }
         java.util.Arrays.fill(arcAge, 9);
         java.util.Arrays.fill(rage, 9);
+        java.util.Arrays.fill(inkAge, 9);
+        java.util.Arrays.fill(mage, 9);
     }
 
-    void ghost(HeroBody body, Rig rig, int tint) {
+    private static final int[] INK_JOINTS = {Rig.HAND_F, Rig.TOE_F, Rig.HAND_N, Rig.TOE_N};
+
+    /** 腾空时手足划过的地方留下墨迹 */
+    void inkTrail(Rig rig, boolean active, float dt) {
+        inkClock += dt;
+        boolean push = inkClock >= 1f / 80;
+        if (push) {
+            inkClock = 0;
+            for (float[] a : ink) System.arraycopy(a, 0, a, 2, (INK_N - 1) * 2);
+            System.arraycopy(inkAge, 0, inkAge, 1, INK_N - 1);
+        }
+        for (int i = 0; i < 4; i++) {
+            ink[i][0] = rig.x(INK_JOINTS[i]) - Rig.OBL_X * rig.z(INK_JOINTS[i]);
+            ink[i][1] = rig.y(INK_JOINTS[i]);
+        }
+        if (push) inkAge[0] = active ? 0 : 9;
+    }
+
+    /** 空翻时绕身的一笔圆相；roll 是翻过的角度 */
+    void enso(float cx, float cy, float roll) {
+        ensoX = cx;
+        ensoY = cy;
+        ensoRoll = roll;
+        ensoAge = 0;
+    }
+
+    /** 足尖点地的一撇 */
+    void mark(float x, float y) {
+        mx[nextMark] = x;
+        my[nextMark] = y;
+        mage[nextMark] = 0;
+        nextMark = (nextMark + 1) % MARKS;
+    }
+
+    void ghost(HeroBody body, Rig rig, int tint, float life, float strength) {
+        ghosts[nextGhost].life = life;
+        ghosts[nextGhost].strength = strength;
         body.capture(ghosts[nextGhost], rig, tint);
         nextGhost = (nextGhost + 1) % GHOSTS;
     }
@@ -82,6 +134,9 @@ final class Fx {
         for (HeroBody.Ghost gh : ghosts) gh.age += dt;
         for (int i = 0; i < TRAIL; i++) arcAge[i] += dt;
         for (int i = 0; i < RINGS; i++) rage[i] += dt;
+        for (int i = 0; i < INK_N; i++) inkAge[i] += dt;
+        for (int i = 0; i < MARKS; i++) mage[i] += dt;
+        ensoAge += dt;
         for (int k = 0; k < DROPS; k++) {
             if (life[k] <= 0) continue;
             life[k] -= dt;
@@ -98,6 +153,12 @@ final class Fx {
     void shift(float x, float y) {
         for (HeroBody.Ghost gh : ghosts) gh.age = 1e9f;
         java.util.Arrays.fill(arcAge, 9);
+        java.util.Arrays.fill(inkAge, 9);
+        ensoAge = 9;
+        for (int i = 0; i < MARKS; i++) {
+            mx[i] += x;
+            my[i] += y;
+        }
         for (int k = 0; k < DROPS; k++) {
             dx[k] += x;
             dy[k] += y;
@@ -109,12 +170,72 @@ final class Fx {
     }
 
     void behind(Gfx g, View v, HeroBody body) {
+        marks(g, v);
         for (int i = 0; i < GHOSTS; i++) {
             HeroBody.Ghost gh = ghosts[(nextGhost + i) % GHOSTS];
-            if (gh.age < 0.3f) body.drawGhost(g, v, gh, 0.55f * (1 - gh.age / 0.3f));
+            if (gh.age < gh.life) body.drawGhost(g, v, gh, gh.strength * (1 - gh.age / gh.life));
         }
+        drawEnso(g, v);
+        inkTrails(g, v);
         for (int i = 0; i < RINGS; i++) {
             if (rage[i] < 0.55f) drawRing(g, v, i);
+        }
+    }
+
+    private void marks(Gfx g, View v) {
+        for (int i = 0; i < MARKS; i++) {
+            float u = mage[i] / 0.55f;
+            if (u >= 1) continue;
+            float x = v.sx(mx[i], 0), y = v.sy(my[i], 0) + 1;
+            brush.begin();
+            for (int p = 0; p < 8; p++) {
+                float s = p / 7f;
+                brush.add(x + 20 - s * (46 + 40 * u), y - s * s * 7 * u, (1.5f + 6 * s * (1 - s * 0.6f)) * (1 - u * 0.5f),
+                        M.alpha(0xD0140C20, 1 - u));
+            }
+            brush.draw(g, as.brush, false);
+        }
+    }
+
+    private void inkTrails(Gfx g, View v) {
+        for (int i = 2; i < 4; i++) { // 只留近手、近脚两道，多了会把身形搅乱
+            float[] a = ink[i];
+            boolean hand = i % 2 == 0;
+            for (int layer = 0; layer < 3; layer++) {
+                if (layer == 2 && !hand) continue;
+                brush.begin();
+                boolean any = false;
+                for (int p = 0; p < INK_N; p++) {
+                    float live = M.clamp(1 - inkAge[p] / 0.2f, 0, 1), s = p / (INK_N - 1f);
+                    if (live <= 0 && p > 0) break;
+                    any |= live > 0;
+                    float w = (layer == 0 ? 14 : layer == 1 ? 7 : 2.2f) * live * (0.35f + 0.65f * M.sin(M.PI * (0.12f + 0.8f * s)));
+                    int col = layer == 0 ? 0x48483868 : layer == 1 ? 0xD0120A20 : 0xC0A868F8;
+                    brush.add(v.sx(a[p * 2], 0), v.sy(a[p * 2 + 1], 0) + (layer == 2 ? -10 : 0), w, M.alpha(col, live));
+                }
+                if (any) brush.draw(g, as.brush, false);
+            }
+        }
+    }
+
+    private void drawEnso(Gfx g, View v) {
+        if (ensoAge >= 0.3f) return;
+        float fade = 1 - ensoAge / 0.3f;
+        float cx = v.sx(ensoX, 0), cy = v.sy(ensoY, 0);
+        float head = -M.PI / 2 + ensoRoll; // 屏幕上顺时针
+        float span = Math.min(ensoRoll + 0.3f, 4.7f);
+        for (int layer = 0; layer < 3; layer++) {
+            float r = layer == 0 ? 136 : layer == 1 ? 130 : 143;
+            float half = layer == 0 ? 24 : layer == 1 ? 9 : 2.4f;
+            int color = layer == 0 ? 0x3C483864 : layer == 1 ? 0xB8120A20 : 0xB0A660F4;
+            brush.begin();
+            for (int p = 0; p < 40; p++) {
+                float s = p / 39f, a = head - s * span;
+                float wob = 1 + (M.noise(a * 3 + layer * 7) - 0.5f) * 0.12f;
+                brush.add(cx + M.cos(a) * r * wob, cy + M.sin(a) * r * wob * 0.96f,
+                        half * (s < 0.08f ? 0.4f + s * 7.5f : 1 - 0.75f * s) * (0.5f + 0.5f * fade), M.alpha(color, fade));
+            }
+            brush.draw(g, as.brush, false);
         }
     }
 

@@ -56,6 +56,23 @@ shot 6-hold
 sleep 3
 check "手势"
 
+# 右下角的技能键：普攻三连、三个小招、大招（坐标按 720 高的游戏画面换算）
+read -r W H < <(adb exec-out screencap -p | python3 -c 'import sys,struct; d=sys.stdin.buffer.read(24); print(*struct.unpack(">II", d[16:24]))')
+key() { adb shell input tap $((W - (26 + $1) * H / 720)) $(($2 * H / 720)); }
+key 84 612; key 84 612; key 84 612
+shot 8-combo
+sleep 2
+key 232 650; shot 9-hat
+sleep 1
+key 208 540; shot 10-ghost
+sleep 1
+key 96 476; shot 11-lotus
+sleep 1
+key 62 360; sleep 1
+shot 12-eclipse
+sleep 3
+check "技能键"
+
 adb shell dumpsys gfxinfo "$PKG" | sed -n '1,30p' > shots/gfxinfo.txt || true
 
 # 切到后台再回来

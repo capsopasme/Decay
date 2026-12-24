@@ -37,15 +37,31 @@ public final class Pose {
     static final float[] DASH = of(52, 6, -38, -14, -98, 20, 6, -78, 24, 8, 62, 6, 86, 10, -54, 8, 14, 44);
     static final float[] SLIDE = of(-34, 26, 34, -58, -58, 44, 16, 52, 34, 40, 84, 10, 4, 6, 44, 14, 118, 30);
 
-    /** 踏云步：长步幅、慢节奏，大部分时间足尖离地，双手后拂 */
+    // ---- 招式：先蓄后发，靠弹簧的余势带出拂袖
+    static final float[] CUT1_WIND = of(12, 46, -6, -12, -46, 72, 62, 44, 30, 62, 28, 8, 62, 6, -26, 8, 40, 30);
+    static final float[] CUT1 = of(30, -36, -14, -16, 96, 16, 2, -76, 42, 8, 44, 8, 58, 0, -30, 9, 24, 40);
+    static final float[] CUT2_WIND = of(38, -36, -20, -22, -6, 8, 50, -46, 40, 30, 46, 8, 80, 6, -20, 8, 56, 24);
+    static final float[] CUT2 = of(-8, 40, 4, -6, 156, 40, 4, -58, 56, 14, 30, 8, 38, 10, -28, 9, 20, 40);
+    static final float[] SPIN_WIND = of(26, 44, -12, -18, 58, 88, 56, -54, 86, 44, 34, 10, 72, 6, -20, 10, 60, 24);
+    static final float[] SPIN = of(8, 0, -4, -6, 88, 88, 0, -88, 88, 0, 34, 12, 66, 30, -12, 8, 14, 46);
+    static final float[] HAT_WIND = of(-6, 44, 8, -8, 136, 46, 112, -28, 36, 40, 22, 8, 44, 4, -24, 8, 30, 30);
+    static final float[] HAT_THROW = of(26, -30, -14, -16, 94, 26, 2, -84, 40, 6, 42, 8, 56, 0, -30, 9, 24, 40);
+    static final float[] CALL_WIND = of(-8, 8, 0, -12, -24, 34, 96, -34, 36, 92, 26, 12, 56, 4, -24, 12, 44, 28);
+    static final float[] CALL = of(24, 4, -10, -20, 94, 10, 2, 76, 22, 12, 46, 14, 68, 0, -34, 14, 26, 40);
+    static final float[] LOTUS_RAISE = of(-12, 14, 14, 2, 172, 20, 26, 150, 34, 30, 34, 8, 90, 30, -8, 8, 46, 44);
+    static final float[] LOTUS_PLANT = of(42, 14, -26, -48, 34, 24, 4, -96, 62, 10, 94, 14, 112, 0, -26, 12, 106, 44);
+    static final float[] ULT_RISE = of(-6, 16, 16, 4, 44, 72, 22, -42, 74, 16, 16, 8, 34, 42, -10, 8, 44, 48);
+    static final float[] ULT_SPREAD = of(-14, 10, 22, 4, 152, 64, 8, -142, 66, 8, 20, 10, 44, 46, -14, 10, 30, 52);
+    static final float[] ULT_CUT = of(32, -38, -10, 0, 104, 18, 0, -108, 44, 6, 52, 10, 74, 30, -38, 10, 34, 50);
+
+    /** 碎疾步：身子前倾、重心压低，步子小而密；上身几乎不晃，两袖拖在身后 */
     static void run(float phase, float[] out) {
         float s = M.sin(phase), c = M.cos(phase);
-        float nKnee = 16 + 74 * M.smooth(0, 1, c), fKnee = 16 + 74 * M.smooth(0, 1, -c);
-        float hover = M.sin(phase * 2 - 0.5f);
-        float[] p = of(19 + 2 * M.sin(phase * 2), 14 + 6 * s, -13, 3 * hover,
-                -4 + 11 * s, 24, 30 + 7 * c, -62 - 9 * s, 34, 10,
-                8 + 44 * s, 5, nKnee, 8 + 20 * Math.max(0, -s),
-                8 - 44 * s, 5, fKnee, 8 + 20 * Math.max(0, s));
+        float nKnee = 32 + 62 * M.smooth(-0.15f, 1, c), fKnee = 32 + 62 * M.smooth(-0.15f, 1, -c);
+        float[] p = of(37 + 1.2f * M.sin(phase * 2), 12 + 4 * s, -24, -15 + 1.6f * Math.abs(s),
+                -56 + 5 * s, 26, 18 + 4 * c, -68 - 5 * s, 34, 8,
+                22 + 32 * s, 5, nKnee, 14 + 16 * Math.max(0, -s),
+                22 - 32 * s, 5, fKnee, 14 + 16 * Math.max(0, s));
         System.arraycopy(p, 0, out, 0, COUNT);
     }
 
@@ -54,11 +70,11 @@ public final class Pose {
         java.util.Arrays.fill(vel, 0);
     }
 
-    /** omega 越大过渡越快 */
-    void follow(float[] target, float omega, float dt) {
+    /** omega 越大过渡越快；腿单独给，碎步频率高，慢了就跟不上 */
+    void follow(float[] target, float omega, float legOmega, float dt) {
         for (int i = 0; i < COUNT; i++) {
             // 手比躯干慢半拍，做出拂袖的余势
-            float w = i >= N_SH && i <= F_EL ? omega * 0.82f : omega;
+            float w = i >= N_HIP ? legOmega : i >= N_SH ? omega * 0.82f : omega;
             vel[i] += (w * w * (target[i] - v[i]) - 2 * w * vel[i]) * dt;
             v[i] += vel[i] * dt;
         }

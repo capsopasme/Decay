@@ -53,7 +53,6 @@ def face():
     return skia.Typeface("serif")
 
 
-SAMPLING = skia.SamplingOptions(skia.FilterMode.kLinear, skia.MipmapMode.kLinear)
 FLAT = skia.SamplingOptions(skia.FilterMode.kLinear)
 
 
@@ -76,7 +75,6 @@ def main():
     r = Reader(path)
     images, shaders, effects = {}, {}, {}
     typeface = face()
-    silhouette = [0]
     frame = 0
 
     def paint(color=0xFFFFFFFF):
@@ -100,10 +98,28 @@ def main():
         p.close()
         return p
 
-    def filtered(p):
-        if silhouette[0]:
-            p.setColorFilter(skia.ColorFilters.Blend(silhouette[0], skia.BlendMode.kSrcIn))
-        return p
+    def build(sid, u):
+        effect, floats, children = effects[sid]
+        builder = skia.RuntimeShaderBuilder(effect)
+        k = 0
+        for spec in floats:
+            name, n = spec.split(":")
+            n = int(n)
+            builder.setUniform(name, float(u[k]) if n == 1 else skia.V2(u[k], u[k + 1]))
+            k += n
+        return builder, children
+
+    def mesh(textured):
+        verts = r.i()
+        xy = r.floats(verts * 2).reshape(-1, 2).tolist()
+        uv = r.floats(verts * 2).reshape(-1, 2).tolist() if textured else None
+        colors = np.frombuffer(r.take(verts * 4), ">u4").astype(np.uint32).tolist()
+        count = r.i()
+        idx = np.frombuffer(r.take(count * 2), ">i2").tolist()
+        vertices = skia.Vertices.MakeCopy(
+            skia.Vertices.kTriangles_VertexMode, [skia.Point(*q) for q in xy],
+            [skia.Point(*q) for q in uv] if uv else None, colors, idx)
+        return vertices
 
     while r.p < len(r.d):
         op = r.u8()
@@ -151,22 +167,9 @@ def main():
             p = paint()
             p.setShader(skia.GradientShader.MakeLinear([(0, y0), (0, max(y1, y0 + 0.1))], [c0, c1]))
             canvas.drawPath(path_of(xy), p)
-        elif op == 11:
-            tid = r.i()
-            l, t, rr, b = r.f(4)
-            color = r.c()
-            p = paint()
-            if color != 0xFFFFFFFF:
-                p.setColorFilter(skia.ColorFilters.Blend(color, skia.BlendMode.kModulate))
-            filtered(p)
-            canvas.drawImageRect(images[tid], skia.Rect(l, t, rr, b), SAMPLING, p)
         elif op == 12:
-            tid, verts = r.i(), r.i()
-            xy = r.floats(verts * 2).reshape(-1, 2).tolist()
-            uv = r.floats(verts * 2).reshape(-1, 2).tolist() if tid >= 0 else None
-            colors = np.frombuffer(r.take(verts * 4), ">u4").astype(np.uint32).tolist()
-            count = r.i()
-            idx = np.frombuffer(r.take(count * 2), ">i2").tolist()
+            tid = r.i()
+            vertices = mesh(tid >= 0)
             lift, add = r.c(), r.i()
             p = skia.Paint(AntiAlias=True, Color=0xFFFFFFFF)
             if tid >= 0:
@@ -177,28 +180,28 @@ def main():
                     0, 1, 0, 0, (lift >> 8 & 255) / 255,
                     0, 0, 1, 0, (lift & 255) / 255,
                     0, 0, 0, 1, 0]))
-            filtered(p)
             if add:
                 p.setBlendMode(skia.BlendMode.kPlus)
-            vertices = skia.Vertices.MakeCopy(
-                skia.Vertices.kTriangles_VertexMode, [skia.Point(*q) for q in xy],
-                [skia.Point(*q) for q in uv] if uv else None, colors, idx)
             canvas.drawVertices(vertices, p, skia.BlendMode.kModulate if tid >= 0 else skia.BlendMode.kDst)
-        elif op == 13:
-            silhouette[0] = r.c()
+        elif op == 16:
+            sid = r.i()
+            u = r.floats(r.i()).tolist()
+            tids = [r.i(), r.i()]
+            builder, children = build(sid, u)
+            for name, tid in zip(children, tids):
+                builder.setChild(name, shaders[tid])
+            vertices = mesh(True)
+            p = skia.Paint(AntiAlias=True, Color=0xFFFFFFFF)
+            p.setShader(builder.makeShader())
+            if r.i():
+                p.setBlendMode(skia.BlendMode.kPlus)
+            canvas.drawVertices(vertices, p, skia.BlendMode.kModulate)
         elif op == 14:
             sid = r.i()
             l, t, rr, b = r.f(4)
             u = r.floats(r.i()).tolist()
             tids = [r.i(), r.i()]
-            effect, floats, children = effects[sid]
-            builder = skia.RuntimeShaderBuilder(effect)
-            k = 0
-            for spec in floats:
-                name, n = spec.split(":")
-                n = int(n)
-                builder.setUniform(name, float(u[k]) if n == 1 else skia.V2(u[k], u[k + 1]))
-                k += n
+            builder, children = build(sid, u)
             for name, tid in zip(children, tids):
                 builder.setChild(name, shaders[tid])
             p = skia.Paint()
@@ -233,10 +236,9 @@ def main():
             else:
                 image = skia.Image.open(os.path.join(art, name + ".webp"))
                 assert (image.width(), image.height()) == (tw, th), name
-                image = image.withDefaultMipmaps()
             images[tid] = image
             mode = skia.TileMode.kRepeat if repeat else skia.TileMode.kClamp
-            shaders[tid] = image.makeShader(mode, mode, FLAT if tw == 128 or repeat else SAMPLING)
+            shaders[tid] = image.makeShader(mode, mode, FLAT)
         elif op == 19:
             sid = r.i()
             src = r.s()

@@ -48,7 +48,11 @@ final class Streamer {
         v.solve(2);
     }
 
-    void draw(Gfx g, View view) {
+    private final float[] gas = new float[7]; // 末位 puff=0：飘带保持细丝
+    /** 0..1，腾空时飘带收淡，让水墨的身形露出来 */
+    float thin;
+
+    void draw(Gfx g, View view, Tex noise) {
         float[] p = v.p;
         for (int i = 0; i < N; i++) {
             int a = Math.max(0, i - 1), b = Math.min(N - 1, i + 1);
@@ -57,13 +61,19 @@ final class Streamer {
             float d = M.hypot(tx, ty) + 1e-4f;
             float t = i / (N - 1f);
             float w = width * (0.35f + 0.65f * M.sin(M.PI * (0.15f + 0.85f * t))) * (0.8f + 0.2f * M.sin(i * 1.1f - view.time * 6 + phase));
-            float nx = -ty / d * w, ny = tx / d * w;
+            float nx = -ty / d * w * 1.6f, ny = tx / d * w * 1.6f; // 贴图带了一圈气晕
             xy[i * 4] = x + nx;
             xy[i * 4 + 1] = y + ny;
             xy[i * 4 + 2] = x - nx;
             xy[i * 4 + 3] = y - ny;
             colors[i * 2] = colors[i * 2 + 1] = color;
         }
-        g.tris(tex, xy, uv, colors, N * 2, idx, idx.length, 0, false);
+        gas[0] = tex.w;
+        gas[1] = tex.h;
+        gas[2] = view.time % 64;
+        gas[3] = phase;
+        gas[4] = 0.95f - 0.4f * thin;
+        gas[5] = 0.8f;
+        g.shaded(Shaders.GAS, gas, noise, tex, xy, uv, colors, N * 2, idx, idx.length, false);
     }
 }

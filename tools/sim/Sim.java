@@ -62,10 +62,6 @@ public final class Sim {
             poly(xy, n, c0);
         }
 
-        public void image(Tex t, float l, float top, float r, float b, int color) {
-            finite(l, top, r, b);
-        }
-
         public void tris(Tex t, float[] xy, float[] uv, int[] colors, int verts, short[] idx, int count, int lift, boolean add) {
             check(xy.length >= verts * 2 && colors.length >= verts, "顶点数组太短");
             check(uv == null || uv.length >= verts * 2, "uv 数组太短");
@@ -73,7 +69,17 @@ public final class Sim {
             for (int i = 0; i < count; i++) check(idx[i] >= 0 && idx[i] < verts, "索引越界");
         }
 
-        public void silhouette(int color) {
+        public void shaded(int shader, float[] u, Tex noise, Tex tex, float[] xy, float[] uv, int[] colors, int verts,
+                           short[] idx, int count, boolean add) {
+            finite(u);
+            check(u.length >= floatsOf(shader), "着色器参数太少");
+            tris(tex, xy, uv, colors, verts, idx, count, 0, add);
+        }
+
+        private static int floatsOf(int shader) {
+            int n = 0;
+            for (String s : Shaders.FLOATS[shader]) n += s.charAt(s.length() - 1) - '0';
+            return n;
         }
 
         public void effect(int shader, float l, float t, float r, float b, float[] u, Tex t0, Tex t1) {
@@ -126,16 +132,74 @@ public final class Sim {
         swipe(game, 0, 90);
         expect(game, Hero.WINDUP, "空中下滑");
         run(game, 1.6f);
+        game.hero.x = 0; // 回到开局那块长地上，免得跑进沟里
         swipe(game, 0, 90);
         expect(game, Hero.SLIDE, "地面下滑");
         run(game, 1.2f);
+        game.hero.x = 0;
         swipe(game, 120, 0);
         expect(game, Hero.DASH, "右滑");
         run(game, 1.0f);
+        game.hero.x = 0;
+        run(game, 0.2f);
         game.down(600, 400);
         run(game, 0.75f);
         expect(game, Hero.GLIDE, "按住");
         game.up();
+        arts(assets);
+    }
+
+    private static void press(Game game, int button) {
+        // 技能键摆在右下角，位置和 Game 里的一致
+        float[] x = {84, 232, 208, 96, 62}, y = {612, 650, 540, 476, 360};
+        game.down(9, 1600 - 26 - x[button], y[button]);
+        game.up(9);
+    }
+
+    /** 五个技能键各出各的招，普攻能接三段，靶子打得着 */
+    private static void arts(Assets assets) {
+        where = "招式";
+        int[] hits = {0};
+        Game game = new Game(s -> hits[0]++, 4, assets);
+        game.resize(1600, 0, 0);
+        game.setAuto(false);
+        run(game, 0.6f);
+        press(game, 0);
+        expect(game, Hero.CUT, "斩");
+        press(game, 0);
+        run(game, 0.22f);
+        check(game.hero.state == Hero.CUT && game.hero.combo == 1, "连按应接第二段");
+        press(game, 0);
+        run(game, 0.24f);
+        check(game.hero.state == Hero.CUT && game.hero.combo == 2, "连按应接第三段");
+        run(game, 0.8f);
+        game.hero.x = 0;
+        press(game, 1);
+        expect(game, Hero.HAT, "笠");
+        run(game, 0.3f);
+        check(game.combat.hatOut, "斗笠应已脱手");
+        run(game, 1.2f);
+        check(!game.combat.hatOut, "斗笠应已飞回");
+        check(!game.combat.ready(0), "笠刃应在冷却");
+        game.hero.x = 0;
+        press(game, 2);
+        expect(game, Hero.DEVOUR, "噬");
+        run(game, 1.0f);
+        game.hero.x = 0;
+        press(game, 3);
+        expect(game, Hero.LOTUS, "莲");
+        run(game, 1.0f);
+        game.hero.x = 0;
+        float ahead = game.combat.nearest(0, 0);
+        check(ahead < 100000, "前方应该有靶子");
+        press(game, 4);
+        expect(game, Hero.ECLIPSE, "蚀");
+        run(game, 2.0f);
+        check(game.combat.energy < 1, "蚀日应耗掉蓄力");
+        for (Combat.Dummy d : game.combat.dummies) check(!d.alive || d.x > 1000, "蚀日应扫清身前的靶子");
+        run(game, 1.5f);
+        check(game.hero.state != Hero.ECLIPSE, "蚀日应当收招");
+        check(hits[0] > 0, "应当有震动反馈");
     }
 
     public static void main(String[] args) {
@@ -154,7 +218,8 @@ public final class Sim {
             float far = 0;
             for (int f = 0; f < 60 * 90; f++) {
                 where = "seed=" + seed + " frame=" + f;
-                if (!demo && r.nextInt(14) == 0) game.press(r.nextInt(5));
+                if (!demo && r.nextInt(14) == 0) game.press(r.nextInt(10));
+                if (!demo && r.nextInt(900) == 0) game.combat.energy = 1;
                 if (!demo && r.nextInt(400) == 0) { // 手势路径也走一走
                     game.down(400, 400);
                     game.move(400 + r.nextInt(200) - 100, 400 + r.nextInt(200) - 100);
@@ -174,7 +239,7 @@ public final class Sim {
             }
             check(!demo || far > 1000, "演示局没有前进 distance=" + far);
         }
-        int moves = ((1 << Hero.NAMES.length) - 1) & ~(1 << Hero.IDLE); // 一开局就在跑，站立不算
+        int moves = ((1 << Hero.NAMES.length) - 1) & ~(1 << Hero.IDLE); // 一开局就在跑，站立不算（含出招）
         check((seen & moves) == moves, "有招式从没出现过 mask=" + Integer.toBinaryString(seen));
         System.out.println("通过：" + games + " 局 × 90 秒");
     }

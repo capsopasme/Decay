@@ -3,7 +3,7 @@ package io.github.capsopasme.decay.game;
 /** 广袖：上沿贴着手臂，下沿是几个垂着的质点，挥臂和下坠时慢半拍地飘起来 */
 final class Sleeve {
     private static final int N = 5;
-    private static final float[] DROP = {5, 15, 27, 34, 21};
+    private static final float[] DROP = {7, 19, 34, 42, 24};
 
     private final Verlet v = new Verlet(N);
     private final float[] top = new float[N * 3];
@@ -24,10 +24,10 @@ final class Sleeve {
             System.arraycopy(q, 0, idx, i * 6, 6);
         }
         for (int i = 0; i < N; i++) {
-            float u = 0.08f + i / (N - 1f) * 0.62f;
-            uv[i * 4] = u * tex.w;
-            uv[i * 4 + 1] = tex.h * 0.42f;
-            uv[i * 4 + 2] = u * tex.w;
+            float u = 1 + i / (N - 1f) * (tex.w - 2);
+            uv[i * 4] = u;
+            uv[i * 4 + 1] = 2;
+            uv[i * 4 + 2] = u;
             uv[i * 4 + 3] = tex.h - 2;
         }
     }
@@ -69,15 +69,17 @@ final class Sleeve {
         v.solve(2);
     }
 
-    void draw(Gfx g, View view, float shade) {
+    void draw(Gfx g, View view, Tex noise, float[] ink, int tint) {
         for (int i = 0; i < N; i++) {
             float z = top[i * 3 + 2];
             xy[i * 4] = view.sx(top[i * 3], z);
             xy[i * 4 + 1] = view.sy(top[i * 3 + 1], z);
             xy[i * 4 + 2] = view.sx(v.p[i * 3], v.p[i * 3 + 2]);
             xy[i * 4 + 3] = view.sy(v.p[i * 3 + 1], v.p[i * 3 + 2]);
-            colors[i * 2] = colors[i * 2 + 1] = M.gray(shade, 1);
+            colors[i * 2] = colors[i * 2 + 1] = tint;
         }
-        g.tris(tex, xy, uv, colors, N * 2, idx, idx.length, 0, false);
+        ink[0] = tex.w;
+        ink[1] = tex.h;
+        g.shaded(Shaders.INK, ink, noise, tex, xy, uv, colors, N * 2, idx, idx.length, false);
     }
 }

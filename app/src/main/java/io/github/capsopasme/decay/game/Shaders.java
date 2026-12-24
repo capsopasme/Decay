@@ -2,11 +2,14 @@ package io.github.capsopasme.decay.game;
 
 /** AGSL 着色器源码。电脑预览用同一份（SkSL 兼容）。 */
 public final class Shaders {
-    public static final int SKY = 0, SMOKE = 1;
-    public static final int COUNT = 2;
+    public static final int SKY = 0, SMOKE = 1, GAS = 2, INK = 3;
+    public static final int COUNT = 4;
     /** 每个着色器的浮点参数名与长度、贴图参数名 */
-    public static final String[][] FLOATS = {{"res:2", "time:1", "scroll:1", "sun:2"}, {"origin:2", "cell:1", "time:1", "size:2", "gain:1"}};
-    public static final String[][] CHILDREN = {{"noise"}, {"noise", "dens"}};
+    public static final String[][] FLOATS = {{"res:2", "time:1", "scroll:1", "sun:2", "eclipse:1"},
+            {"origin:2", "cell:1", "time:1", "size:2", "gain:1"},
+            {"size:2", "time:1", "phase:1", "density:1", "erode:1", "puff:1"},
+            {"size:2", "time:1", "ink:1", "layer:1", "bleed:1"}};
+    public static final String[][] CHILDREN = {{"noise"}, {"noise", "dens"}, {"noise", "tex"}, {"noise", "tex"}};
 
     public static final String[] SRC = {
             // ---- 宣纸天色：朱砂残日、淡墨流云、地平线的雾
@@ -15,6 +18,7 @@ public final class Shaders {
                     + "uniform float time;\n"
                     + "uniform float scroll;\n"
                     + "uniform float2 sun;\n"
+                    + "uniform float eclipse;\n"
                     + "half4 main(float2 p) {\n"
                     + "  float h = p.y / res.y;\n"
                     + "  float3 col = mix(float3(0.925,0.912,0.892), float3(0.962,0.955,0.930), smoothstep(0.0,0.55,h));\n"
@@ -33,6 +37,17 @@ public final class Shaders {
                     + "  float band = noise.eval(float2(p.x*0.16 + scroll*0.05 + time*4.0, p.y*0.9)).r;\n"
                     + "  float cloud = smoothstep(0.50,0.78,band) * (1.0 - smoothstep(14.0, 52.0, abs(p.y - sun.y - 34.0)));\n"
                     + "  col = mix(col, float3(0.955,0.945,0.920), cloud * 0.92);\n"
+                    // 蚀日：天地入墨，残日变黑轮，边缘翻涌紫冕
+                    + "  if (eclipse > 0.001) {\n"
+                    + "    float3 night = mix(float3(0.055,0.035,0.090), float3(0.20,0.13,0.30), smoothstep(0.2,1.0,h));\n"
+                    + "    night += (noise.eval(q*float2(0.3,0.9) + float2(time*9.0, 0.0)).g - 0.5) * 0.10;\n"
+                    + "    col = mix(col, night, eclipse * 0.93);\n"
+                    + "    float rr = distance(p, sun) + (noise.eval((p - sun)*1.3 + float2(time*60.0, -time*47.0)).g - 0.5)*46.0;\n"
+                    + "    float corona = (1.0 - smoothstep(108.0, 250.0, rr));\n"
+                    + "    col += float3(0.55,0.22,0.95) * corona * corona * eclipse;\n"
+                    + "    float core = 1.0 - smoothstep(104.0, 112.0, distance(p, sun));\n"
+                    + "    col = mix(col, float3(0.015,0.005,0.030), core * eclipse);\n"
+                    + "  }\n"
                     + "  return half4(col, 1.0);\n"
                     + "}\n",
             // ---- 护身死气：把烟场放大，用噪声扭出丝缕，做出墨色晕开和边缘的水痕
@@ -45,6 +60,8 @@ public final class Shaders {
                     + "uniform float gain;\n"
                     + "half4 main(float2 p) {\n"
                     + "  float2 g = (p - origin) / cell;\n"
+                    + "  float2 rim = min(g, size - g);\n"
+                    + "  float fade = smoothstep(0.0, 9.0, min(rim.x, rim.y));\n"
                     + "  float2 n1 = noise.eval(p*0.42 + float2(time*19.0, time*27.0)).rg - 0.5;\n"
                     + "  float2 n2 = noise.eval(p*1.35 + float2(-time*44.0, time*58.0)).gb - 0.5;\n"
                     + "  g += n1*13.0 + n2*4.5;\n"
@@ -62,8 +79,103 @@ public final class Shaders {
                     + "  float va = smoothstep(0.08, 0.78, v * (0.14 + 0.45*grain + 1.35*ridge*ridge));\n"
                     + "  col = mix(col, float3(0.52,0.22,0.86), va);\n"
                     + "  a = max(a, va*0.66);\n"
-                    + "  a *= gain;\n"
+                    + "  a *= gain * fade;\n"
                     + "  return half4(col*a, a);\n"
+                    + "}\n",
+            // ---- 凝气：u 从领口到梢。puff=1 是一团团翻涌的气（披风），puff=0 是细丝（飘带）
+            "uniform shader noise;\n"
+                    + "uniform shader tex;\n"
+                    + "uniform float2 size;\n"
+                    + "uniform float time;\n"
+                    + "uniform float phase;\n"
+                    + "uniform float density;\n"
+                    + "uniform float erode;\n"
+                    + "uniform float puff;\n"
+                    + "half4 main(float2 p) {\n"
+                    + "  float2 uv = p / size;\n"
+                    + "  float far = smoothstep(0.02, 0.95, uv.x);\n"
+                    + "  float t = time + phase * 3.0;\n"
+                    + "  float2 n1 = noise.eval(float2(uv.x*130.0 - t*62.0, uv.y*74.0 + phase*37.0)).rg - 0.5;\n"
+                    + "  float2 n2 = noise.eval(float2(uv.x*330.0 - t*150.0, uv.y*190.0 + phase*91.0 + t*23.0)).gb - 0.5;\n"
+                    + "  float2 w = (n1 * float2(0.085, 0.24) + n2 * float2(0.030, 0.085)) * (0.20 + 0.80*far);\n"
+                    + "  half4 c = tex.eval((uv + w) * size);\n"
+                    + "  float3 art = c.rgb / max(c.a, 0.001);\n"
+                    + "  float er = noise.eval(float2(uv.x*210.0 - t*104.0, uv.y*240.0 + phase*11.0)).b * 0.66\n"
+                    + "           + noise.eval(float2(uv.x*540.0 - t*262.0, uv.y*560.0 + t*17.0)).r * 0.34;\n"
+                    + "  if (puff < 0.5) {\n"
+                    + "    float th = mix(-0.22, 0.66, far*far) * erode;\n"
+                    + "    float a = c.a * smoothstep(th - 0.17, th + 0.17, er) * density;\n"
+                    + "    if (a < 0.004) return half4(0.0);\n"
+                    + "    float rim = smoothstep(0.02,0.22,a) * (1.0 - smoothstep(0.22,0.66,a));\n"
+                    + "    art = mix(art, float3(0.50,0.36,0.82), rim * 0.62);\n"
+                    + "    return half4(art * a, a);\n"
+                    + "  }\n"
+                    + "  float2 q = float2(uv.x*205.0 - t*96.0, uv.y*108.0 + phase*53.0) + n1*46.0 + n2*17.0;\n"
+                    + "  float f = noise.eval(q).r * 0.64 + noise.eval(q*2.17 + float2(-t*47.0, t*29.0)).g * 0.36;\n"
+                    + "  float y = (uv.y - 0.5 + n1.y*0.16*far) * 2.0;\n"
+                    + "  float hw = mix(0.34, 0.66, smoothstep(0.0, 0.42, uv.x)) * (1.0 - 0.42*smoothstep(0.60, 1.0, uv.x));\n"
+                    + "  float d = 1.0 - abs(y) / hw + (f - 0.52) * mix(1.05, 3.5, far) - far*far*0.72*erode;\n"
+                    + "  d += c.a * 0.34 * (1.0 - far);\n"
+                    + "  float cut = smoothstep(0.0, 0.10, uv.y) * (1.0 - smoothstep(0.90, 1.0, uv.y)) * (1.0 - smoothstep(0.84, 1.0, uv.x));\n"
+                    + "  float body = smoothstep(0.02, 0.46, d) * cut;\n"
+                    + "  float halo = smoothstep(-0.55, 0.14, d) * (1.0 - body) * cut;\n"
+                    + "  float lobe = noise.eval(q*0.83 + float2(t*21.0, 91.0)).b;\n"
+                    + "  float3 col = mix(float3(0.045,0.018,0.095), float3(0.285,0.105,0.540), smoothstep(0.40,0.74,lobe) * (0.45 + 0.55*far));\n"
+                    + "  col = mix(col, art, c.a * (1.0 - smoothstep(0.05, 0.55, uv.x)) * 0.75);\n"
+                    + "  float s = noise.eval(float2(uv.x*62.0 - t*128.0, uv.y*360.0) + n1*float2(30.0, 120.0)).g;\n"
+                    + "  float streak = smoothstep(0.55, 0.82, s) * smoothstep(0.10, 0.55, d);\n"
+                    + "  col += float3(0.46,0.22,0.95) * streak * (0.34 + 0.56*far);\n"
+                    + "  float rim = smoothstep(0.02, 0.20, d) * (1.0 - smoothstep(0.20, 0.62, d));\n"
+                    + "  col = mix(col, float3(0.52,0.30,0.92), rim * 0.74);\n"
+                    + "  float a = body * density * mix(1.0, 0.80, far);\n"
+                    + "  float h = halo * 0.30 * density;\n"
+                    + "  return half4(clamp(col, 0.0, 1.0) * a + float3(0.36,0.24,0.66) * h, a + h);\n"
+                    + "}\n",
+            // ---- 层次水墨：ink=0 是原画，ink=1 按 layer(0 焦墨 .5 重墨 1 淡墨) 分墨色、积墨边、走飞白
+            "uniform shader noise;\n"
+                    + "uniform shader tex;\n"
+                    + "uniform float2 size;\n"
+                    + "uniform float time;\n"
+                    + "uniform float ink;\n"
+                    + "uniform float layer;\n"
+                    + "uniform float bleed;\n"
+                    + "half4 main(float2 p) {\n"
+                    + "  if (ink < 0.004) return tex.eval(p);\n"
+                    + "  float2 n = noise.eval(p*1.15 + float2(time*11.0, time*17.0)).rg - 0.5;\n"
+                    + "  float2 q = p + n * 2.3 * bleed * ink;\n"
+                    + "  half4 c = tex.eval(q);\n"
+                    + "  float rr = bleed * 1.8;\n"
+                    + "  float2 ex = float2(rr, 0.0);\n"
+                    + "  float2 ey = float2(0.0, rr);\n"
+                    + "  half4 s1 = tex.eval(q + ex);\n"
+                    + "  half4 s2 = tex.eval(q - ex);\n"
+                    + "  half4 s3 = tex.eval(q + ey);\n"
+                    + "  half4 s4 = tex.eval(q - ey);\n"
+                    + "  half4 s5 = tex.eval(q + (ex + ey) * 1.7);\n"
+                    + "  half4 s6 = tex.eval(q - (ex + ey) * 1.7);\n"
+                    + "  float avg = (s1.a + s2.a + s3.a + s4.a) * 0.25;\n"
+                    + "  half4 sum = c + s1 + s2 + s3 + s4 + s5 + s6;\n"
+                    + "  float3 soft = sum.rgb / max(sum.a, 0.002);\n"
+                    + "  float t = dot(soft, float3(0.30,0.59,0.11)) + (noise.eval(p*0.34 + time*3.0).r - 0.5) * 0.17;\n"
+                    + "  float far = smoothstep(0.55, 1.0, layer);\n"
+                    + "  float mid = smoothstep(0.0, 0.5, layer);\n"
+                    + "  float3 deep = mix(mix(float3(0.032,0.016,0.058), float3(0.095,0.060,0.160), mid), float3(0.50,0.46,0.60), far);\n"
+                    + "  float3 body = mix(mix(float3(0.090,0.052,0.175), float3(0.225,0.155,0.375), mid), float3(0.61,0.57,0.71), far);\n"
+                    + "  float3 lift = mix(mix(float3(0.300,0.175,0.560), float3(0.480,0.380,0.700), mid), float3(0.74,0.70,0.83), far);\n"
+                    + "  float3 wash = mix(deep, body, smoothstep(0.060, 0.150, t));\n"
+                    + "  wash = mix(wash, lift, smoothstep(0.215, 0.360, t));\n"
+                    + "  float edge = clamp((c.a - avg) * 2.2, 0.0, 1.0);\n"
+                    + "  wash = mix(wash, deep * 0.6, edge);\n"
+                    + "  float dry = smoothstep(0.68, 0.88, noise.eval(float2(p.x*0.55 + p.y*0.3, p.y*4.6 - p.x*1.8)).g);\n"
+                    + "  float alpha = c.a * (1.0 - dry * (0.16 + 0.42*far));\n"
+                    + "  float out1 = clamp((avg - c.a) * 1.8, 0.0, 1.0);\n"
+                    + "  float ha = out1 * (0.26 + 0.34*noise.eval(p*1.7).b);\n"
+                    + "  float ca = alpha + ha*(1.0 - alpha);\n"
+                    + "  float3 cc = (wash*alpha + body*ha*(1.0 - alpha)) / max(ca, 0.002);\n"
+                    + "  float3 col = c.rgb / max(c.a, 0.002);\n"
+                    + "  float3 outc = mix(col, cc, ink);\n"
+                    + "  float oa = mix(c.a, ca, ink);\n"
+                    + "  return half4(outc * oa, oa);\n"
                     + "}\n"
     };
 }

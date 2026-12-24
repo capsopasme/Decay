@@ -25,7 +25,6 @@ final class GameView extends View implements Choreographer.FrameCallback {
     private boolean running, drawn;
     private long last;
     private float scale = 1;
-    private int pointer = -1;
 
     GameView(Context c) {
         super(c);
@@ -50,8 +49,7 @@ final class GameView extends View implements Choreographer.FrameCallback {
     void stop() {
         running = false;
         Choreographer.getInstance().removeFrameCallback(this);
-        game.up();
-        pointer = -1;
+        game.cancel();
     }
 
     @Override
@@ -96,33 +94,29 @@ final class GameView extends View implements Choreographer.FrameCallback {
         }
     }
 
+    /** 每根手指独立上报：按住御风的同时可以点技能键 */
     @Override
     public boolean onTouchEvent(MotionEvent e) {
-        int action = e.getActionMasked(), i = e.getActionIndex();
-        switch (action) {
+        int i = e.getActionIndex();
+        switch (e.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
                 requestUnbufferedDispatch(e);
-                pointer = e.getPointerId(i);
-                game.down(e.getX(i) / scale, e.getY(i) / scale);
+                game.down(e.getPointerId(i), e.getX(i) / scale, e.getY(i) / scale);
                 break;
             case MotionEvent.ACTION_POINTER_DOWN:
-                // 第二根手指接手（按住御风时另一指下滑出招）
-                game.up();
-                pointer = e.getPointerId(i);
-                game.down(e.getX(i) / scale, e.getY(i) / scale);
+                game.down(e.getPointerId(i), e.getX(i) / scale, e.getY(i) / scale);
                 break;
-            case MotionEvent.ACTION_MOVE: {
-                int p = e.findPointerIndex(pointer);
-                if (p >= 0) game.move(e.getX(p) / scale, e.getY(p) / scale);
+            case MotionEvent.ACTION_MOVE:
+                for (int p = 0; p < e.getPointerCount(); p++) {
+                    game.move(e.getPointerId(p), e.getX(p) / scale, e.getY(p) / scale);
+                }
                 break;
-            }
             case MotionEvent.ACTION_UP:
             case MotionEvent.ACTION_POINTER_UP:
+                game.up(e.getPointerId(i));
+                break;
             case MotionEvent.ACTION_CANCEL:
-                if (e.getPointerId(i) == pointer) {
-                    game.up();
-                    pointer = -1;
-                }
+                game.cancel();
                 break;
             default:
                 return false;

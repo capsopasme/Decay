@@ -15,6 +15,18 @@
 | 地面下滑 | 掠地（滑铲） |
 | 右滑 | 瞬步 |
 
+右下角是技能键，可以一边按住御风一边点：
+
+| 键 | 招式 |
+|---|---|
+| 斩 | 普攻「墨痕」三段：横抹、反撩、回锋 |
+| 笠 | 笠刃：掷出斗笠，去回各割一次 |
+| 噬 | 鬼面噬：披风里的鬼面扑出去 |
+| 莲 | 墨莲葬：脚下绽开墨莲，把周围掀上天 |
+| 蚀 | 大招「蚀日」：需蓄满（打中敌人蓄得快） |
+
+路上的纸傀是练招靶子，不还手。
+
 开场是自动演示，轻触接管。右上角：「演」重新看演示，「慢」0.3 倍速看动作细节。
 
 ## 拿 APK
@@ -29,9 +41,11 @@
 - `app/src/main/java/.../game/`：纯 Java 游戏逻辑与画法（不依赖安卓）
   - `Rig` `Pose` `Hero`：骨架、姿态、招式
   - `HeroBody`：本体、袖、眼光；`Band` `Skirt` `Sleeve` `Streamer`：布料
-  - `Smoke` `Wisps` `Shaders`：护身死气
+  - `Smoke` `Wisps`：护身死气
+  - `Shaders`：天色、死气、气态披风、腾空时的层次水墨
+  - `Combat` `Arts` `Brush`：招式判定与画法
 - `app/src/main/java/.../app/`：安卓外壳（Canvas + AGSL）
 - `tools/preview/`：电脑上出画面和视频（需要 `skia-python`、`ffmpeg`）
   `tools/preview/run.sh out.mp4 10 60`
 - `tools/sim/`：逻辑压力测试
-- `tools/art/make_art.py`：从原画抠部件。原图没有放进仓库，要重新抠图时放到 `tools/art/hero.jpeg`
+- `tools/art/make_art.py`：从原画抠部件。原图没有放进仓库，要重新抠图时放到 `tools/art/`：`body.jpeg`（不带披风的全身）、`head.jpeg`（斗笠和头）、`cape.jpeg`（单独的披风）

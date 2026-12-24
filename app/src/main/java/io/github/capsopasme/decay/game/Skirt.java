@@ -49,7 +49,8 @@ final class Skirt {
         out[2] = z / d;
     }
 
-    private void aim(Rig rig) {
+    /** sweep：疾行的程度 0..1。前襟被风掀开，露出迈步的腿；后摆向后拖 */
+    private void aim(Rig rig, float sweep) {
         float[] ax = rig.ax;
         float fx = ax[Rig.TORSO_F * 3], fy = ax[Rig.TORSO_F * 3 + 1], fz = ax[Rig.TORSO_F * 3 + 2];
         float ux = ax[Rig.TORSO_U * 3], uy = ax[Rig.TORSO_U * 3 + 1], uz = ax[Rig.TORSO_U * 3 + 2];
@@ -66,12 +67,14 @@ final class Skirt {
             float wx = rig.x(Rig.WAIST) + fx * off - ux * 3;
             float wy = rig.y(Rig.WAIST) + fy * off - uy * 3;
             float wz = rig.z(Rig.WAIST) + fz * off - uz * 3 + ring;
-            float blend = M.smooth(0.1f, 0.9f, u), flare = (u - 0.55f) * 0.62f;
-            float dx = M.lerp(dirBack[0], dirFront[0], blend) * 0.8f - ux * 0.55f + fx * flare;
-            float dy = M.lerp(dirBack[1], dirFront[1], blend) * 0.8f - uy * 0.55f + fy * flare;
-            float dz = M.lerp(dirBack[2], dirFront[2], blend) * 0.8f - uz * 0.55f + fz * flare;
+            float front = M.smooth(0.35f, 1, u);
+            float blend = M.smooth(0.1f, 0.9f, u), flare = (u - 0.55f) * 0.62f - sweep * (0.26f + 0.24f * front);
+            float follow = 0.8f - 0.36f * sweep * front;
+            float dx = M.lerp(dirBack[0], dirFront[0], blend) * follow - ux * 0.55f + fx * flare;
+            float dy = M.lerp(dirBack[1], dirFront[1], blend) * follow - uy * 0.55f + fy * flare;
+            float dz = M.lerp(dirBack[2], dirFront[2], blend) * follow - uz * 0.55f + fz * flare;
             float d = (float) Math.sqrt(dx * dx + dy * dy + dz * dz) + 1e-4f;
-            float len = LENGTH * (0.95f + 0.09f * M.sin(c * 2.4f) + 0.1f * (1 - u));
+            float len = LENGTH * (0.95f + 0.09f * M.sin(c * 2.4f) + 0.1f * (1 - u)) * (1 - 0.22f * sweep * front);
             for (int r = 0; r < R; r++) {
                 float t = r / (R - 1f);
                 int k = (c * R + r) * 3;
@@ -83,12 +86,12 @@ final class Skirt {
     }
 
     void reset(Rig rig) {
-        aim(rig);
+        aim(rig, 0);
         for (int i = 0; i < C * R; i++) v.place(i, target[i * 3], target[i * 3 + 1], target[i * 3 + 2]);
     }
 
-    void step(Rig rig, float airX, float airY, float time, float hold) {
-        aim(rig);
+    void step(Rig rig, float airX, float airY, float time, float hold, float sweep) {
+        aim(rig, sweep);
         for (int c = 0; c < C; c++) {
             int top = c * R;
             v.pin(top, target[top * 3], target[top * 3 + 1], target[top * 3 + 2]);
@@ -132,7 +135,7 @@ final class Skirt {
         v.solve(2);
     }
 
-    void draw(Gfx g, View view) {
+    void draw(Gfx g, View view, Tex noise, float[] ink, int tint) {
         float[] p = v.p;
         for (int k = 0; k < C * R; k++) {
             float z = p[k * 3 + 2];
@@ -142,9 +145,11 @@ final class Skirt {
         for (int c = 0; c < C; c++) {
             for (int r = 0; r < R; r++) {
                 float fold = 0.86f + 0.14f * M.sin(c * 1.9f + r * 0.5f + view.time * 2);
-                colors[c * R + r] = M.gray(fold, 1);
+                colors[c * R + r] = M.gray(fold, 1) & 0xFFFFFF & tint | tint & 0xFF000000;
             }
         }
-        g.tris(tex, xy, uv, colors, C * R, idx, idx.length, 0, false);
+        ink[0] = tex.w;
+        ink[1] = tex.h;
+        g.shaded(Shaders.INK, ink, noise, tex, xy, uv, colors, C * R, idx, idx.length, false);
     }
 }

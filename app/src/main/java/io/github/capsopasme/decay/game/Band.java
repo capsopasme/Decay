@@ -13,7 +13,7 @@ final class Band {
     final Tex tex;
     private final float[] xy = new float[N * ROWS * 2], uv = new float[N * ROWS * 2];
     private final int[] colors = new int[N * ROWS * 2];
-    private final short[] front = new short[(N - 1) * (ROWS - 1) * 6], back = new short[(N - 1) * (ROWS - 1) * 6];
+    private final short[] idx = new short[(N - 1) * (ROWS - 1) * 6];
     private final float shade;
 
     Band(Tex tex, float length, float w0, float w1, float w2, float phase, float turb, float shade) {
@@ -25,6 +25,14 @@ final class Band {
         for (int i = 0; i < N; i++) {
             float t = i / (N - 1f);
             width[i] = t < 0.55f ? M.lerp(w0, w1, M.smooth(0, 0.55f, t)) : M.lerp(w1, w2, M.smooth(0.55f, 1, t));
+        }
+        for (int i = 0, n = 0; i + 1 < N; i++) {
+            for (int r = 0; r + 1 < ROWS; r++) {
+                int a = i * ROWS + r, c = a + ROWS;
+                short[] q = {(short) a, (short) c, (short) (a + 1), (short) (a + 1), (short) c, (short) (c + 1)};
+                System.arraycopy(q, 0, idx, n, 6);
+                n += 6;
+            }
         }
         for (int i = 0; i < N; i++) {
             for (int r = 0; r < ROWS; r++) {
@@ -68,7 +76,8 @@ final class Band {
                 int k = i * ROWS + r;
                 float ty = amp * (w1 + 0.7f * w2 + 0.25f * M.sin(i * 0.9f - time * 13 + r * 1.7f + phase));
                 float tz = amp * 0.45f * M.sin(i * 0.4f - time * 3.7f + phase + r);
-                float wx = airX + amp * 0.35f * w2, wy = airY + ty, drag = 4.6f, grav = -430;
+                float billow = turb * 0.9f * t * M.sin(i * 0.17f - time * 2.1f + phase * 1.7f);
+                float wx = airX + amp * 0.35f * w2, wy = airY + ty + billow, drag = 3.9f, grav = -200;
                 if (swirl > 0.01f) { // 翻身时气流绕身成环，把披风卷起来
                     float dx = v.p[k * 3] - cx, dy = v.p[k * 3 + 1] - cy;
                     float rad = M.hypot(dx, dy) + 1;
@@ -95,7 +104,7 @@ final class Band {
             }
             float twist = 0.66f + 0.5f * M.cos(i * 0.36f - time * 2.4f + phase);
             float half = width[i] * 0.5f * M.clamp(twist + spread * 0.4f, -0.3f, 1.1f);
-            float k = 0.045f + spread * 0.04f;
+            float k = 0.032f + spread * 0.045f;
             for (int r = 0; r < ROWS; r += 2) {
                 int o = (i * ROWS + r) * 3;
                 float side = r == 0 ? 1 : -1;
@@ -115,42 +124,58 @@ final class Band {
         v.solve(3);
     }
 
-    void draw(Gfx g, View view, int tint) {
-        float[] p = v.p;
+    private final float[] gas = new float[7];
+    private final float[] puffed = new float[N * ROWS * 2];
+
+    /** 气团要有翻涌的余地：网格比质点链宽一圈，扭转时也不让它收成一条线 */
+    private void swell(float[] p) {
+        for (int i = 0; i < N; i++) {
+            int mid = (i * ROWS + 1) * 3;
+            int a = ((i > 0 ? i - 1 : i) * ROWS + 1) * 3, b = ((i < N - 1 ? i + 1 : i) * ROWS + 1) * 3;
+            float tx = p[b] - p[a], ty = p[b + 1] - p[a + 1];
+            float d = M.hypot(tx, ty) + 1e-4f;
+            tx /= d;
+            ty /= d;
+            float nx = ty, ny = -tx;
+            for (int r = 0; r < ROWS; r++) {
+                int k = i * ROWS + r, o = k * 3;
+                float dx = p[o] - p[mid], dy = p[o + 1] - p[mid + 1];
+                float side = 1 - r; // 上排 1，下排 -1
+                float along = dx * tx + dy * ty, across = (dx * nx + dy * ny) * side;
+                across = side == 0 ? 0 : Math.max(across, width[i] * 0.30f) * 1.24f;
+                puffed[k * 2] = p[mid] + tx * along + nx * across * side;
+                puffed[k * 2 + 1] = p[mid + 1] + ty * along + ny * across * side;
+            }
+        }
+    }
+
+    void draw(Gfx g, View view, Tex noise, int tint, float density, float erode) {
+        mesh(g, view, noise, v.p, tint, phase, density, erode, view.time);
+    }
+
+    /** 用给定的质点坐标画（残影复用同一套网格） */
+    void mesh(Gfx g, View view, Tex noise, float[] p, int tint, float seed, float density, float erode, float time) {
+        swell(p);
         for (int k = 0; k < N * ROWS; k++) {
             float z = p[k * 3 + 2];
-            xy[k * 2] = view.sx(p[k * 3], z);
-            xy[k * 2 + 1] = view.sy(p[k * 3 + 1], z);
-        }
-        int nf = 0, nb = 0;
-        for (int i = 0; i + 1 < N; i++) {
-            for (int r = 0; r + 1 < ROWS; r++) {
-                int a = i * ROWS + r, b = a + ROWS, c = a + 1, d = b + 1;
-                // 沿长度方向与横向的叉积符号 = 正反面
-                float ux = xy[b * 2] - xy[a * 2], uy = xy[b * 2 + 1] - xy[a * 2 + 1];
-                float wx = xy[c * 2] - xy[a * 2], wy = xy[c * 2 + 1] - xy[a * 2 + 1];
-                boolean face = ux * wy - uy * wx <= 0;
-                short[] idx = face ? front : back;
-                int o = face ? nf : nb;
-                idx[o] = (short) a;
-                idx[o + 1] = (short) b;
-                idx[o + 2] = (short) c;
-                idx[o + 3] = (short) c;
-                idx[o + 4] = (short) b;
-                idx[o + 5] = (short) d;
-                if (face) nf += 6;
-                else nb += 6;
-            }
+            xy[k * 2] = view.sx(puffed[k * 2], z);
+            xy[k * 2 + 1] = view.sy(puffed[k * 2 + 1], z);
         }
         for (int i = 0; i < N; i++) {
             for (int r = 0; r < ROWS; r++) {
                 int k = i * ROWS + r;
-                // 褶皱明暗：随长度和时间缓慢起伏
-                float fold = 0.86f + 0.14f * M.sin(i * 0.8f - k * 0.02f - view.time * 5 + phase + r * 2.1f);
-                colors[k] = M.mix(0xFF000000, tint, shade * fold);
+                // 气团明暗：随长度和时间缓慢起伏
+                float fold = 0.86f + 0.14f * M.sin(i * 0.8f - k * 0.02f - time * 5 + phase + r * 2.1f);
+                colors[k] = M.mix(0xFF000000, tint, shade * fold) & 0xFFFFFF | tint & 0xFF000000;
             }
         }
-        if (nf > 0) g.tris(tex, xy, uv, colors, N * ROWS, front, nf, 0, false);
-        if (nb > 0) g.tris(tex, xy, uv, colors, N * ROWS, back, nb, 0xFF1C0A34, false);
+        gas[0] = tex.w;
+        gas[1] = tex.h;
+        gas[2] = time % 64;
+        gas[3] = seed;
+        gas[4] = density;
+        gas[5] = erode;
+        gas[6] = 1;
+        g.shaded(Shaders.GAS, gas, noise, tex, xy, uv, colors, N * ROWS, idx, idx.length, false);
     }
 }
