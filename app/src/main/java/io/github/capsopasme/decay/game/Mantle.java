@@ -24,11 +24,23 @@ final class Mantle {
     float open = 0.8f;
     private float slow, quick, flow;
 
+    /** 每一段布面朝哪：1 正面朝外；转身的一瞬是 -1，随后从领口到梢依次翻回来 */
+    private final float[] face = new float[N];
+    private float turned = 9;
+
+    /** 主角转身：坐标镜像，布面留在原来的朝向，等着被带过去 */
+    void flip() {
+        v.flip();
+        for (int i = 0; i < N; i++) face[i] = -face[i];
+        turned = 0;
+    }
+
     /** length 是从领口到梢的长度，宽度按画上的比例跟着走，再乘 spread */
     Mantle(float length, float spread, float phase, float turb) {
         this.phase = phase;
         this.turb = turb;
         seg = length / (N - 1);
+        java.util.Arrays.fill(face, 1);
         for (int i = 0; i < N; i++) width[i] = CloakArt.WIDTH[i] * length / CloakArt.LENGTH * spread;
         for (int i = 0, n = 0; i + 1 < N; i++) {
             for (int r = 0; r + 1 < ROWS; r++) {
@@ -73,6 +85,10 @@ final class Mantle {
         slow += dt * M.lerp(1.5f, 4.6f, stir);
         quick += dt * M.lerp(2.6f, 9.5f, stir);
         flow += dt * M.lerp(0.55f, 3.4f, stir);
+        turned += dt;
+        for (int i = 0; i < N; i++) {
+            if (turned > 0.05f + 0.22f * i / (N - 1f)) face[i] = M.approach(face[i], 1, 13, dt);
+        }
         for (int r = 0; r < ROWS; r++) {
             float k = r / (ROWS - 1f) * 2;
             int o = k < 1 ? 0 : 3;
@@ -112,7 +128,7 @@ final class Mantle {
             int mid = (i * ROWS + MID) * 3, prev = ((i - 1) * ROWS + MID) * 3;
             float tx = p[mid] - p[prev], ty = p[mid + 1] - p[prev + 1], d = M.hypot(tx, ty) + 1e-4f;
             float nx = ty / d, ny = -tx / d;
-            if (i < 3 && nx * -dirY + ny * dirX < 0) { // 根部不许翻面
+            if (turned > 0.4f && i < 3 && nx * -dirY + ny * dirX < 0) { // 根部不许翻面
                 nx = -nx;
                 ny = -ny;
             }
@@ -121,7 +137,7 @@ final class Mantle {
             for (int r = 0; r < ROWS; r++) {
                 if (r == MID) continue;
                 int o = (i * ROWS + r) * 3;
-                float side = 0.5f - r / (ROWS - 1f);
+                float side = (0.5f - r / (ROWS - 1f)) * face[i];
                 p[o] += (p[mid] + nx * full * side - p[o]) * k;
                 p[o + 1] += (p[mid + 1] + ny * full * side - p[o + 1]) * k;
             }
@@ -170,11 +186,15 @@ final class Mantle {
     }
 
     void draw(Gfx g, View view, Assets as, Soul soul, int tint) {
-        mesh(g, view, as, soul, v.p, tint, stir);
+        mesh(g, view, as, soul, v.p, face, tint, stir);
+    }
+
+    void copyFace(float[] out) {
+        System.arraycopy(face, 0, out, 0, N);
     }
 
     /** 用给定的质点坐标画（残影复用同一套网格） */
-    void mesh(Gfx g, View view, Assets as, Soul soul, float[] p, int tint, float loose) {
+    void mesh(Gfx g, View view, Assets as, Soul soul, float[] p, float[] face, int tint, float loose) {
         for (int i = 0; i < N; i++) {
             midX[i] = p[(i * ROWS + MID) * 3];
             midY[i] = p[(i * ROWS + MID) * 3 + 1];
@@ -189,17 +209,17 @@ final class Mantle {
             float squeeze = M.clamp(d / (seg * (b - a)) * 1.25f - 0.15f, 0.35f, 1);
             // 这一段布面朝哪：由上下两缘的前后错位看出来，迎光亮、背光沉
             int top = i * ROWS * 3, low = (i * ROWS + ROWS - 1) * 3;
-            float az = (p[top + 2] - p[low + 2]) / (width[i] + 1), face = M.clamp(0.84f + 0.34f * (nx * 0.55f + ny * 0.62f) + az * 0.7f, 0.58f, 1);
+            float az = (p[top + 2] - p[low + 2]) / (width[i] + 1), lit = M.clamp(0.84f + 0.34f * (nx * 0.55f + ny * 0.62f) * face[i] + az * 0.7f, 0.58f, 1);
             for (int r = 0; r < ROWS; r++) {
                 int k = i * ROWS + r, o = k * 3;
-                float side = 0.5f - r / (ROWS - 1f), full = width[i] * 1.12f * squeeze;
+                float side = (0.5f - r / (ROWS - 1f)) * face[i], full = width[i] * 1.12f * squeeze;
                 float across = (p[o] - midX[i]) * nx + (p[o + 1] - midY[i]) * ny;
                 across = side == 0 ? 0 : side > 0 ? M.clamp(across * 1.12f, full * side * 0.5f, full * side * 1.35f)
                         : M.clamp(across * 1.12f, full * side * 1.35f, full * side * 0.5f);
                 float z = p[o + 2];
                 xy[k * 2] = view.sx(midX[i] + nx * across, z);
                 xy[k * 2 + 1] = view.sy(midY[i] + ny * across, z);
-                colors[k] = M.mix(0xFF000000, tint, face) & 0xFFFFFF | tint & 0xFF000000;
+                colors[k] = M.mix(0xFF000000, tint, lit) & 0xFFFFFF | tint & 0xFF000000;
             }
         }
         int q = (N * 2 / 3 * ROWS + MID) * 2, w = MID * 2, t0 = N / 2 * ROWS * 2, t1 = (N / 2 * ROWS + ROWS - 1) * 2;

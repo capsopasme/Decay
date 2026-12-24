@@ -37,7 +37,7 @@ public final class Preview {
         float fps = Float.parseFloat(args[3]);
         List<float[]> script = new ArrayList<>();
         if (args.length > 4 && !args[4].isEmpty()) {
-            String names = "jump,down,dash,hold,release,atk,hat,ghost,lotus,ult,";
+            String names = "jump,down,dash,hold,release,atk,hat,ghost,lotus,ult,left,right,stop,walkl,walkr,map,";
             for (String step : args[4].split(",")) {
                 String[] p = step.split(":");
                 script.add(new float[]{Float.parseFloat(p[0]), List.of(names.split(",")).indexOf(p[1])});
@@ -55,6 +55,19 @@ public final class Preview {
             }
             return;
         }
+        String chart = System.getProperty("chart"); // 例：-Dchart=0,200,0.25;7000,0,0.3 每组一帧，只看地形
+        if (chart != null) {
+            try (DataOutputStream out = new DataOutputStream(new BufferedOutputStream(new FileOutputStream(args[1]), 1 << 20))) {
+                RecordGfx g = new RecordGfx(out);
+                Assets as = new Assets(n -> load(dir, n));
+                for (String set : chart.split(";")) {
+                    String[] p = set.split(",");
+                    Poses.chart(g, as, Float.parseFloat(p[0]), Float.parseFloat(p[1]), Float.parseFloat(p[2]));
+                    g.frame();
+                }
+            }
+            return;
+        }
         float from = Float.parseFloat(System.getProperty("from", "0"));
         Game game = new Game(strength -> {
         }, Long.getLong("seed", 4), new Assets(n -> load(dir, n)));
@@ -62,6 +75,8 @@ public final class Preview {
         if (!script.isEmpty()) {
             game.setAuto(false);
         }
+        String at = System.getProperty("at", ""); // 例：-Dat=7000,0 从地图上这一处开始
+        if (!at.isEmpty()) game.start(Float.parseFloat(at.split(",")[0]), Float.parseFloat(at.split(",")[1]));
         try (DataOutputStream out = new DataOutputStream(new BufferedOutputStream(new FileOutputStream(args[1]), 1 << 20))) {
             RecordGfx g = new RecordGfx(out);
             int frames = Math.round(seconds * fps), next = 0;

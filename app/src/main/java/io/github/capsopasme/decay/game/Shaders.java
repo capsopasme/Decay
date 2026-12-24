@@ -2,20 +2,22 @@ package io.github.capsopasme.decay.game;
 
 /** AGSL 着色器源码。电脑预览用同一份（SkSL 兼容）。 */
 public final class Shaders {
-    public static final int SKY = 0, SMOKE = 1, CLOTH = 2, SOUL = 3, WAVE = 4, FILM = 5, ROCK = 6, HALT = 7, LENS = 8;
-    public static final int COUNT = 9;
+    public static final int SKY = 0, SMOKE = 1, CLOTH = 2, SOUL = 3, WAVE = 4, FILM = 5, ROCK = 6, HALT = 7, LENS = 8, WATER = 9, CAVE = 10;
+    public static final int COUNT = 11;
     /** 每个着色器的浮点参数名与长度、贴图参数名 */
-    public static final String[][] FLOATS = {{"res:2", "time:1", "scroll:1", "sun:2", "eclipse:1", "grow:1"},
+    public static final String[][] FLOATS = {{"res:2", "time:1", "scroll:1", "sun:2", "eclipse:1", "grow:1", "tone:3"},
             {"origin:2", "cell:1", "time:1", "size:2", "gain:1"},
             {"size:2", "time:1", "stir:1", "axes:4", "lamp:4", "warm:1", "melt:1"},
             {"size:2", "time:1", "layer:1", "axes:4", "lamp:4", "warm:1", "melt:1"},
             {"c:2", "r:1", "u:1", "time:1"},
-            {"res:2", "time:1", "dark:1"},
-            {"size:2", "seed:1", "ledge:1"},
-            {"frame:4", "heart:2", "ring:4", "rift:4", "tear:4", "glass:4"},
-            {"frame:4", "focus:2", "radial:1", "split:1", "smear:2", "still:1", "grey:1", "wave:4"}};
+            {"res:2", "dark:1", "eye:2", "gloom:1"},
+            {"size:2", "seed:1", "ledge:1", "open:2", "mist:1"},
+            {"frame:4", "heart:2", "ring:4", "rift:4", "tear:4", "glass:4", "swell:3"},
+            {"frame:4", "focus:2", "radial:1", "split:1", "smear:2", "still:1", "grey:1", "wave:4"},
+            {"time:1", "shift:1", "sun:1", "night:1", "tone:3"},
+            {"shift:2", "mouth:2", "lift:2", "time:1"}};
     public static final String[][] CHILDREN = {{"noise"}, {"noise", "dens"}, {"noise", "tex", "vol"}, {"noise", "tex", "vol"},
-            {"noise"}, {"noise"}, {"noise"}, {"noise", "content"}, {"content"}};
+            {"noise"}, {"noise"}, {"noise"}, {"noise", "content"}, {"content"}, {"noise"}, {"noise"}};
 
     public static final String[] SRC = {
             // ---- 宣纸天色：朱砂残日、淡墨流云、地平线的雾
@@ -26,12 +28,13 @@ public final class Shaders {
                     + "uniform float2 sun;\n"
                     + "uniform float eclipse;\n"
                     + "uniform float grow;\n"
+                    + "uniform float3 tone;\n"
                     + "half4 main(float2 p) {\n"
                     + "  float h = p.y / res.y;\n"
                     + "  float3 col = mix(float3(0.925,0.912,0.892), float3(0.962,0.955,0.930), smoothstep(0.0,0.55,h));\n"
                     + "  col = mix(col, float3(0.80,0.79,0.82), smoothstep(0.55,1.0,h));\n"
                     + "  float2 q = p + float2(scroll*0.03, 0.0);\n"
-                    + "  col -= (noise.eval(q*1.1).r - 0.5) * 0.030;\n"
+                    + "  col *= tone;\n"
                     + "  float w = noise.eval(q*float2(0.10,0.34) + float2(time*1.3, 0.0)).g*0.7\n"
                     + "          + noise.eval(q*float2(0.27,0.80) + float2(time*3.0, 40.0)).b*0.3;\n"
                     + "  col = mix(col, float3(0.60,0.57,0.68), smoothstep(0.52,0.80,w) * 0.42 * (1.0 - smoothstep(0.10,0.66,h)));\n"
@@ -219,26 +222,28 @@ public final class Shaders {
                     + "  }\n"
                     + "  return half4(col, a);\n"
                     + "}\n",
-            // ---- 底片：四角压暗、纸上的颗粒
+            // ---- 底片：四角压暗；洞里只有人身边看得清。不加颗粒
             "uniform shader noise;\n"
                     + "uniform float2 res;\n"
-                    + "uniform float time;\n"
                     + "uniform float dark;\n"
+                    + "uniform float2 eye;\n"
+                    + "uniform float gloom;\n"
                     + "half4 main(float2 p) {\n"
                     + "  float2 q = p / res - 0.5;\n"
                     + "  float v = smoothstep(0.40, 0.92, length(q * float2(1.05, 1.22)));\n"
-                    + "  float va = v * (0.40 + 0.30*dark);\n"
-                    + "  float g = noise.eval(p*2.3 + float2(floor(time*24.0)*37.0, floor(time*24.0)*61.0)).r - 0.5;\n"
-                    + "  float ga = abs(g) * 0.075;\n"
-                    + "  float3 grain = g > 0.0 ? float3(1.0) : float3(0.0);\n"
-                    + "  float a = va + ga*(1.0 - va);\n"
-                    + "  return half4(float3(0.085,0.055,0.125)*va + grain*ga*(1.0 - va), a);\n"
+                    + "  float va = v * (0.34 + 0.34*dark);\n"
+                    + "  float g = smoothstep(150.0, 860.0, length((p - eye)*float2(1.0, 1.25))) * gloom * 0.74;\n"
+                    + "  float a = 1.0 - (1.0 - va)*(1.0 - g);\n"
+                    + "  return half4(float3(0.050,0.034,0.085)*a, a);\n"
                     + "}\n",
-            // ---- 墨石：p 是离左缘、离顶面的距离。竖向的斧劈皴、横向的岩层，越往下越没进雾里
+            // ---- 墨石：p 是离左缘、离表面的距离（顶面往下量；洞顶则从底面往上量，这时 size.y 是负数）。
+            //      竖向的斧劈皴、横向的岩层，离表面和崖面越远越没进雾里。open 为 1 的那一侧和邻石相连，不露边
             "uniform shader noise;\n"
                     + "uniform float2 size;\n"
                     + "uniform float seed;\n"
                     + "uniform float ledge;\n"
+                    + "uniform float2 open;\n"
+                    + "uniform float mist;\n"
                     + "half4 main(float2 p) {\n"
                     + "  float2 q = p + float2(seed*37.0, seed*19.0);\n"
                     + "  float n1 = noise.eval(q*float2(0.19, 0.31)).r;\n"
@@ -249,22 +254,23 @@ public final class Shaders {
                     + "  float n3 = noise.eval(q*float2(0.27, 2.2) + float2(0.0, n1*40.0)).b;\n"
                     + "  float rough = noise.eval(q*float2(1.6, 1.6)).r - 0.5;\n"
                     + "  float deep = smoothstep(6.0, 70.0, p.y);\n"
-                    + "  float cut = p.y*mix(0.07, 1.15, ledge) + (n1 - 0.35)*mix(46.0, 30.0, ledge)*deep + rough*7.0*smoothstep(2.0, 16.0, p.y);\n"
-                    + "  float side = min(p.x, size.x - p.x) - cut;\n"
+                    + "  float cut = mix(min(p.y*0.05, 13.0), p.y*1.15, ledge) + (n1 - 0.35)*28.0*deep + rough*7.0*smoothstep(2.0, 16.0, p.y);\n"
+                    + "  float side = min(p.x + open.x*9000.0, size.x - p.x + open.y*9000.0) - cut;\n"
                     + "  float a = smoothstep(-0.8, 1.6, side);\n"
                     + "  a *= mix(1.0, 1.0 - smoothstep(-2.0, 2.0, p.y - size.y*(0.42 + 0.62*n2)), ledge);\n"
                     + "  if (a < 0.004) return half4(0.0);\n"
                     + "  float t = smoothstep(0.46, 0.74, n2*0.74 + n3*0.26) * smoothstep(0.18, 0.72, big*0.6 + n1*0.4);\n"
-                    + "  float3 col = mix(float3(0.050,0.039,0.070), float3(0.215,0.185,0.270), t*0.80);\n"
+                    + "  float3 col = mix(float3(0.050,0.039,0.070), float3(0.180,0.153,0.235), t*0.46);\n"
                     + "  float crack = 1.0 - smoothstep(0.0, 0.035, abs(noise.eval(float2(q.x*0.46 + p.y*0.12, p.y*0.20)).r - 0.5));\n"
                     + "  col = mix(col, float3(0.022,0.015,0.034), crack*0.75);\n"
-                    + "  float lip = exp(-max(p.y - 5.0, 0.0) / 9.0) * smoothstep(0.46, 0.70, n3);\n"
+                    + "  float lip = exp(-max(p.y - 5.0, 0.0) / 9.0) * smoothstep(0.46, 0.70, n3) * step(0.0, size.y);\n"
                     + "  col = mix(col, float3(0.44,0.36,0.62), lip*0.55);\n"
                     + "  float edge = 1.0 - smoothstep(0.0, 7.0, side);\n"
                     + "  col = mix(col, float3(0.50,0.44,0.64), edge*0.45*step(size.x*0.5, p.x));\n"
-                    + "  float fog = smoothstep(26.0, 250.0, p.y + (n1 - 0.5)*70.0);\n"
-                    + "  col = mix(col, float3(0.66,0.63,0.72), fog*0.62);\n"
-                    + "  a *= 1.0 - 0.42*fog*(1.0 - ledge);\n"
+                    + "  float fog = smoothstep(26.0, 270.0, min(p.y, side*1.25 + 24.0) + (n1 - 0.5)*70.0) * mist;\n"
+                    // 里头化成一片灰白的雾，只剩大块的浓淡
+                    + "  col = mix(col, float3(0.60,0.57,0.66) - 0.17*smoothstep(0.30, 0.75, n1*0.55 + big*0.45), fog*0.92);\n"
+                    + "  a *= 1.0 - 0.10*fog*(1.0 - ledge);\n"
                     + "  return half4(col*a, a);\n"
                     + "}\n",
             // ---- 时停与裂隙：整个世界层过一遍。heart 是施术的手；ring 是三道扩散的前沿（反相、冻结、复苏）和冻结的深浅；
@@ -277,22 +283,29 @@ public final class Shaders {
                     + "uniform float4 rift;\n"
                     + "uniform float4 tear;\n"
                     + "uniform float4 glass;\n"
+                    + "uniform float3 swell;\n"
                     + "half4 main(float2 p) {\n"
                     + "  float2 q = (p - frame.yz) / frame.x;\n"
                     + "  float2 d = q - heart;\n"
                     + "  float r = length(d) + 0.001;\n"
                     + "  float2 out1 = d / r;\n"
-                    // 球面的边把背后的景物顶弯；两道前沿都有，复苏那道轻一些
-                    + "  float s1 = r - ring.x;\n"
-                    + "  float s2 = r - ring.y;\n"
-                    + "  float s3 = r - ring.z;\n"
+                    // 墨色涟漪：前沿是洇开的墨边，参差不齐；后面跟着一圈圈越来越弱的波，把景物推得一鼓一鼓
+                    + "  float th = atan(d.y, d.x) * 40.7436654;\n"
                     + "  float on1 = step(1.0, ring.x);\n"
                     + "  float on3 = step(1.0, ring.z);\n"
-                    + "  float bend = on1*58.0*exp(-s1*s1/4200.0) + step(1.0, ring.y)*26.0*exp(-s2*s2/1800.0) + on3*24.0*exp(-s3*s3/2600.0);\n"
+                    + "  float rag = (noise.eval(float2(th*2.0, 11.0 + ring.x*0.045)).r - 0.5) + 0.45*(noise.eval(float2(th*6.0, 60.0 + ring.x*0.10)).g - 0.5);\n"
+                    + "  float s1 = r - ring.x + rag*(6.0 + 0.085*ring.x);\n"
+                    + "  float s2 = r - ring.y + rag*(5.0 + 0.050*ring.y);\n"
+                    + "  float s3 = r - ring.z + rag*(5.0 + 0.060*ring.z);\n"
+                    + "  float tail1 = on1 * step(s1, 0.0) * exp(s1 / (swell.x*2.6));\n"
+                    + "  float tail3 = on3 * step(s3, 0.0) * exp(s3 / (swell.z*2.2));\n"
+                    + "  float wave1 = sin(s1 * 6.2831853 / swell.x);\n"
+                    + "  float wave3 = sin(s3 * 6.2831853 / swell.z);\n"
+                    + "  float bend = swell.y*(tail1*wave1 + 0.9*on1*exp(-s1*s1/(swell.x*swell.x*0.30))) + 0.45*swell.z*0.30*tail3*wave3;\n"
                     + "  q -= out1 * bend;\n"
                     // 裂隙自己的坐标：u 沿着走，v 离开多远；中线是噪声折出来的一条不直的线
                     + "  float2 e = rift.zw;\n"
-                    + "  float2 nrm = float2(-e.y, e.x);\n"
+                    + "  float2 nrm = float2(-e.y, e.x) * (e.x < 0.0 ? -1.0 : 1.0);\n"
                     + "  float2 g = q - rift.xy;\n"
                     + "  float u = dot(g, e);\n"
                     + "  float v = dot(g, nrm);\n"
@@ -334,8 +347,8 @@ public final class Shaders {
                     // 两半天地沿裂隙错开，靠近裂口的地方被顶向外
                     + "  q -= e * side * tear.w * smoothstep(0.0, 0.30, taper) * cut;\n"
                     + "  q -= nrm * side * w * cut * exp(-max(av - w, 0.0) / 120.0);\n"
-                    + "  float fringe = on1*13.0*exp(-s1*s1/5200.0) + cut*(2.0 + 5.0*step(0.5, tear.z))*exp(-max(av - w, 0.0) / 30.0)*min(1.0, glass.z);\n"
-                    + "  float2 dir = normalize(out1*(0.001 + on1*exp(-s1*s1/5200.0)) + nrm*side*cut*0.4);\n"
+                    + "  float fringe = swell.y*0.32*(tail1*abs(wave1) + on1*exp(-s1*s1/(swell.x*swell.x*0.5))) + cut*(2.0 + 5.0*step(0.5, tear.z))*exp(-max(av - w, 0.0) / 30.0)*min(1.0, glass.z);\n"
+                    + "  float2 dir = normalize(out1*(0.001 + tail1) + nrm*side*cut*0.4);\n"
                     + "  float3 col = float3(content.eval((q + dir*fringe)*frame.x + frame.yz).r, content.eval(q*frame.x + frame.yz).g,\n"
                     + "                      content.eval((q - dir*fringe)*frame.x + frame.yz).b);\n"
                     + "  float lum = dot(col, float3(0.30, 0.55, 0.15));\n"
@@ -343,10 +356,10 @@ public final class Shaders {
                     + "  float3 cold = mix(float3(0.045,0.032,0.088), float3(0.900,0.885,0.985), smoothstep(0.02, 0.88, lum));\n"
                     + "  cold += (col - lum) * 0.22;\n"
                     + "  float still = ring.w * (1.0 - smoothstep(-3.0, 3.0, s2)) * step(1.0, ring.y) * (1.0 - on3*(1.0 - smoothstep(-40.0, 10.0, s3)));\n"
-                    // 反相的一层：颜色翻过来再错位，像底片
-                    + "  float flip = on1 * (1.0 - smoothstep(-2.0, 2.0, s1)) * (1.0 - step(1.0, ring.y)*(1.0 - smoothstep(-2.0, 2.0, s2)));\n"
-                    + "  float3 neg = 1.0 - col;\n"
-                    + "  neg = clamp(mix(neg, neg.gbr*float3(1.10,0.92,1.16), 0.60)*1.12 - 0.03, 0.0, 1.0);\n"
+                    // 两道前沿之间：天地浸在墨里，黑白颠倒，像一张水墨的底片
+                    + "  float flip = on1 * (1.0 - smoothstep(-5.0, 3.0, s1)) * (1.0 - step(1.0, ring.y)*(1.0 - smoothstep(-26.0, 10.0, s2)));\n"
+                    + "  float3 neg = mix(float3(0.930,0.915,0.965), float3(0.040,0.026,0.078), smoothstep(0.10, 0.80, lum));\n"
+                    + "  neg += (float3(lum) - col) * 0.16;\n"
                     + "  col = mix(col, cold, still);\n"
                     + "  col = mix(col, neg, flip);\n"
                     + "  col *= 1.0 + shade*0.62;\n"
@@ -377,8 +390,18 @@ public final class Shaders {
                     + "  rim *= mix(1.0, vary*(side > 0.0 ? 0.62 : 1.0), clamp(tear.z / 14.0, 0.0, 1.0));\n"
                     + "  col += float3(1.00,0.97,1.00) * rim * exp(-abs(av - w) / 1.25);\n"
                     + "  col += float3(0.56,0.34,1.00) * rim * exp(-abs(av - w) / 13.0) * 0.40;\n"
-                    + "  col += on1 * float3(0.96,0.92,1.00) * exp(-abs(s1) / 3.2) * 0.85;\n"
-                    + "  col += on3 * float3(0.74,0.58,1.00) * exp(-abs(s3) / 5.0) * 0.55;\n"
+                    // 涟漪本身的墨色：波峰一道浓墨，波谷一线水光；最前沿积着一圈没干的墨
+                    + "  float ridge1 = tail1 * smoothstep(0.35, 1.0, wave1);\n"
+                    + "  float gleam1 = tail1 * smoothstep(0.55, 1.0, -wave1);\n"
+                    + "  col = mix(col, float3(0.030,0.018,0.060), ridge1*0.72);\n"
+                    + "  col += float3(0.86,0.80,1.00) * gleam1 * 0.34;\n"
+                    + "  float wet = on1 * smoothstep(-0.55*swell.x, -2.0, s1) * (1.0 - smoothstep(-2.0, 5.0, s1));\n"
+                    + "  col = mix(col, float3(0.024,0.012,0.052), wet*(0.62 + 0.38*noise.eval(float2(th*3.0, r*0.30)).b));\n"
+                    + "  float seep = on1 * step(0.0, s1) * exp(-s1 / (10.0 + 0.03*ring.x)) * smoothstep(0.52, 0.82, noise.eval(float2(th*5.0, r*0.12)).g);\n"
+                    + "  col = mix(col, float3(0.10,0.07,0.17), seep*0.70);\n"
+                    + "  float ridge3 = tail3 * smoothstep(0.45, 1.0, wave3);\n"
+                    + "  col = mix(col, float3(0.42,0.30,0.62), ridge3*0.34);\n"
+                    + "  col += on3 * float3(0.70,0.56,0.95) * exp(-abs(s3) / 7.0) * 0.34;\n"
                     + "  return half4(clamp(col, 0.0, 1.0), 1.0);\n"
                     + "}\n",
             // ---- 镜片：以焦点为心向外拉开的模糊、方向模糊、沿模糊方向错开的色散、冲击波折射、黑白定格
@@ -416,6 +439,52 @@ public final class Shaders {
                     + "  if (still > 0.5) col = mix(float3(0.035,0.015,0.060), float3(0.985,0.975,1.0), smoothstep(0.44, 0.50, lum));\n"
                     + "  if (still < -0.5) col = mix(float3(0.93,0.88,1.0), float3(0.060,0.020,0.110), smoothstep(0.40, 0.48, lum));\n"
                     + "  return half4(clamp(col, 0.0, 1.0), 1.0);\n"
+                    + "}\n",
+            // ---- 水面：p 是离左岸、离水面的距离。上缘映着天光，往下沉成浓墨；横着的水纹越近越宽，残日拖下一道碎光
+            "uniform shader noise;\n"
+                    + "uniform float time;\n"
+                    + "uniform float shift;\n"
+                    + "uniform float sun;\n"
+                    + "uniform float night;\n"
+                    + "uniform float3 tone;\n"
+                    + "half4 main(float2 p) {\n"
+                    + "  float x = p.x + shift;\n"
+                    + "  float far = 1.0 / (0.30 + p.y*0.014);\n"
+                    + "  float n = noise.eval(float2(x*0.11*far + time*5.0, p.y*1.7*far + 20.0 - time*2.0)).r*0.58\n"
+                    + "          + noise.eval(float2(x*0.27*far - time*8.0, p.y*3.1*far + 90.0)).g*0.42;\n"
+                    + "  float deep = smoothstep(0.0, 170.0, p.y);\n"
+                    + "  float3 sky = mix(float3(0.74,0.72,0.78)*tone, float3(0.16,0.11,0.26), night);\n"
+                    + "  float3 col = mix(sky, float3(0.085,0.065,0.135), 0.30 + 0.66*deep);\n"
+                    + "  float crest = smoothstep(0.52, 0.74, n);\n"
+                    + "  float trough = smoothstep(0.46, 0.26, n);\n"
+                    + "  col = mix(col, sky*1.12, crest*(0.58 - 0.40*deep));\n"
+                    + "  col = mix(col, float3(0.045,0.032,0.080), trough*0.55);\n"
+                    + "  float dx = (p.x - sun) / (34.0 + p.y*0.62);\n"
+                    + "  float glint = exp(-dx*dx) * smoothstep(0.50, 0.66, n) * (1.0 - 0.55*deep);\n"
+                    + "  col = mix(col, mix(float3(0.93,0.44,0.31), float3(0.62,0.36,1.00), night), glint*0.86);\n"
+                    + "  float skin = exp(-p.y / 2.2);\n"
+                    + "  col = mix(col, float3(0.10,0.075,0.15), skin*0.65*smoothstep(0.30, 0.55, noise.eval(float2(x*0.35 + time*7.0, 9.0)).b));\n"
+                    + "  float a = 0.94 * smoothstep(-0.6, 1.0, p.y);\n"
+                    + "  return half4(col*a, a);\n"
+                    + "}\n",
+            // ---- 洞壁：骨龛洞的底色。shift 把屏幕换成世界坐标，mouth 是洞口淡出的左右界，lift 是往上淡出的上下界
+            "uniform shader noise;\n"
+                    + "uniform float2 shift;\n"
+                    + "uniform float2 mouth;\n"
+                    + "uniform float2 lift;\n"
+                    + "uniform float time;\n"
+                    + "half4 main(float2 p) {\n"
+                    + "  float2 w = float2(p.x, -p.y) + shift;\n"
+                    + "  float a = smoothstep(mouth.x, mouth.y, w.x + (noise.eval(float2(w.y*0.13, w.x*0.09)).r - 0.5)*420.0) * smoothstep(lift.x, lift.y, w.y);\n"
+                    + "  if (a < 0.004) return half4(0.0);\n"
+                    + "  float2 q = p + float2(shift.x, -shift.y)*0.62;\n"
+                    + "  float big = noise.eval(q*float2(0.075, 0.050)).r;\n"
+                    + "  float rib = noise.eval(float2(q.x*0.62 + q.y*0.10, q.y*0.13)).g*0.62 + noise.eval(float2(q.x*1.7 - q.y*0.2, q.y*0.31)).b*0.38;\n"
+                    + "  float3 col = mix(float3(0.070,0.056,0.110), float3(0.205,0.175,0.290), smoothstep(0.30, 0.85, big*0.62 + rib*0.42));\n"
+                    + "  col *= 0.72 + 0.56*smoothstep(0.36, 0.78, rib);\n"
+                    + "  float haze = noise.eval(float2(p.x*0.12 + shift.x*0.1 + time*4.0, w.y*0.16)).r;\n"
+                    + "  col = mix(col, float3(0.30,0.27,0.40), smoothstep(-820.0, -1240.0, w.y)*(0.16 + 0.26*haze));\n"
+                    + "  return half4(col*a, a);\n"
                     + "}\n"
     };
 }

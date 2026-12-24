@@ -34,6 +34,11 @@ final class Lens {
         body = bodyBlur;
     }
 
+    /** 眨一下眼：整个画面虚一瞬又立刻合焦 */
+    void blink(float amount) {
+        body = Math.max(body, amount);
+    }
+
     /** 推拉感：四周向焦点拉伸 */
     void rush(float amount) {
         radial = Math.max(radial, amount);
@@ -55,7 +60,7 @@ final class Lens {
         still = stillTime = seconds;
     }
 
-    /** 冲击波把背后的画面推弯；世界半径和力度每步给一次 */
+    /** 冲击波把背后的画面推弯；世界半径和力度每步给一次。x 是真实坐标，中途转身也不会跟着跑 */
     void wave(float x, float y, float r, float push) {
         waveX = x;
         waveY = y;
@@ -93,12 +98,12 @@ final class Lens {
     }
 
     /** 参数前三格（像素比例和原点）由后端填 */
-    float[] params(float focusX, float focusY, float worldX, float worldY, float zoom) {
+    float[] params(int side, float focusX, float focusY, float worldX, float worldY, float zoom) {
         u[4] = focusX;
         u[5] = focusY;
         u[6] = radial;
         u[7] = split;
-        u[8] = smearX;
+        u[8] = side * smearX;
         u[9] = smearY;
         u[10] = still <= 0 ? 0 : still > stillTime * 0.45f ? 1 : -1;
         u[11] = grey;

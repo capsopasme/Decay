@@ -8,6 +8,6 @@ mkdir -p "$TMP/out"
 rm -rf "$TMP/out" "$TMP/frames.bin"
 javac -encoding UTF-8 -d "$TMP/out" "$ROOT"/app/src/main/java/io/github/capsopasme/decay/game/*.java \
   "$ROOT"/tools/preview/*.java
-java ${POSES:+-Dposes=$POSES} -Dcape="${CAPE:-false}" -Dstir="${STIR:-0.1}" -Dfrom="${FROM:-0}" -Dseed="${SEED:-4}" -cp "$TMP/out" Preview "$ROOT/app/src/main/assets/art" "$TMP/frames.bin" \
+java ${POSES:+-Dposes=$POSES} ${CHART:+-Dchart="$CHART"} ${AT:+-Dat=$AT} -Dcape="${CAPE:-false}" -Dstir="${STIR:-0.1}" -Dfrom="${FROM:-0}" -Dseed="${SEED:-4}" -cp "$TMP/out" Preview "$ROOT/app/src/main/assets/art" "$TMP/frames.bin" \
   "${2:-6}" "${3:-60}" "${4:-}"
 FPS="${3:-60}" python3 "$ROOT/tools/preview/render.py" "$TMP/frames.bin" "$ROOT/app/src/main/assets/art" "$1" "${5:-1}"

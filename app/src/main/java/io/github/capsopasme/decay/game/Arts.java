@@ -25,7 +25,7 @@ final class Arts {
         batch.begin(g, as.soft, false);
         for (Combat.Blade b : c.blades) { // 气线先画，压在刃的下面
             if (b.phase != Combat.Blade.FLY) continue;
-            float x = v.sx(b.x, 0), y = v.sy(b.y, 0), len = Math.min(b.x - b.fromX, b.needle ? 230 : 420);
+            float x = v.sx(b.x, 0), y = v.sy(b.y, 0), len = Math.min(Math.abs(b.x - b.fromX), b.needle ? 230 : 420) * Math.signum(b.vx);
             float w = b.needle ? 2.2f : 6.5f;
             batch.line(x, y, x - len, y, w * 1.9f, 0.4f, 0x8C2A1850, 0x002A1850);
             batch.line(x, y, x - len * 0.82f, y, w * 0.8f, 0.3f, 0xE08A4CF4, 0x008A4CF4);
@@ -42,8 +42,9 @@ final class Arts {
                 float hot = 1 - M.clamp(b.fuse / 0.25f, 0, 1);
                 if (hot > 0) g.glow(x, y, 16 + 22 * hot, M.alpha(0xF0C8A0FF, hot), true);
             }
-            if (b.needle) needle(g, x, y, b.tilt);
-            else kunai(g, x, y, b.tilt, b.spin, form);
+            float turn = b.vx < 0 ? M.PI + b.tilt : b.tilt;
+            if (b.needle) needle(g, x, y, turn);
+            else kunai(g, x, y, turn, b.spin, form);
         }
     }
 
@@ -278,7 +279,7 @@ final class Arts {
 
     // ---------------------------------------------------------------- 技能键
 
-    static final int KUNAI = 0, HAT = 1, GHOST = 2, LOTUS = 3, SUN = 4, SWAP = 5, AUTO = 6, SAND = 7;
+    static final int KUNAI = 0, HAT = 1, GHOST = 2, LOTUS = 3, SUN = 4, SWAP = 5, AUTO = 6, SAND = 7, LEAP = 8, DASH = 9, MAP = 10;
 
     /**
      * @param left 冷却剩余比例 0..1
@@ -368,6 +369,55 @@ final class Arts {
                 g.circle(x, y, d * 1.05f, pale);
                 g.circle(x - d * 0.10f, y + d * 0.09f, d * 0.94f, M.alpha(NIGHT, Math.min(1, a + 0.3f)));
                 g.glow(x + d * 0.72f, y - d * 0.66f, d * 0.62f, M.alpha(0xFFF6ECFF, a), true);
+                break;
+            }
+            case LEAP: // 一片羽，两道往上的风
+                for (int side = -1; side <= 1; side += 2) {
+                    brush.begin();
+                    for (int i = 0; i <= 10; i++) {
+                        float t = i / 10f;
+                        brush.add(x + side * r * (0.46f - 0.10f * t * t), y + r * (0.46f - 0.70f * t), r * 0.05f * (1 - t * 0.7f), M.mix(deep, lilac, t));
+                    }
+                    brush.draw(g, as.soft, false);
+                }
+                for (int side = -1; side <= 1; side += 2) { // 羽片两半，一明一暗
+                    poly[0] = x + r * 0.06f;
+                    poly[1] = y - r * 0.62f;
+                    poly[2] = x + side * r * 0.23f;
+                    poly[3] = y - r * 0.16f;
+                    poly[4] = x + side * r * 0.19f;
+                    poly[5] = y + r * 0.16f;
+                    poly[6] = x + side * r * 0.03f;
+                    poly[7] = y + r * 0.36f;
+                    poly[8] = x;
+                    poly[9] = y + r * 0.10f;
+                    g.poly(poly, 5, side > 0 ? pale : lilac);
+                }
+                batch.begin(g, as.soft, false);
+                batch.line(x + r * 0.05f, y - r * 0.50f, x - r * 0.05f, y + r * 0.62f, r * 0.018f, r * 0.045f, M.alpha(NIGHT, a), pale);
+                batch.end();
+                break;
+            case DASH: // 一道侧身的残影：三笔快墨，笔锋朝前
+                for (int i = 0; i < 3; i++) {
+                    float ly = y + (i - 1) * r * 0.30f, from = x - r * (0.60f - 0.14f * Math.abs(i - 1)), to = x + r * (0.62f - 0.24f * Math.abs(i - 1));
+                    brush.begin();
+                    for (int q = 0; q <= 10; q++) {
+                        float t = q / 10f;
+                        brush.add(M.lerp(from, to, t), ly + r * 0.05f * M.sin(t * M.PI) * (1 - i), r * (i == 1 ? 0.13f : 0.075f) * (float) Math.pow(Math.sin(Math.PI * Math.pow(t, 1.9)), 0.9) + 0.4f,
+                                M.mix(i == 1 ? lilac : deep, i == 1 ? pale : lilac, t));
+                    }
+                    brush.draw(g, as.soft, false);
+                }
+                break;
+            case MAP: { // 半展的卷轴，上面一条山线
+                float w = r * 0.50f, h = r * 0.34f;
+                quad(x - w, y - h, x + w, y - h, x + w, y + h, x - w, y + h);
+                g.poly(poly, 4, M.alpha(PALE, a * 0.30f));
+                batch.begin(g, as.soft, false);
+                for (int side = -1; side <= 1; side += 2) batch.line(x + side * w, y - h * 1.5f, x + side * w, y + h * 1.5f, r * 0.075f, r * 0.075f, pale, pale);
+                float[] line = {-0.42f, 0.18f, -0.20f, -0.14f, -0.02f, 0.10f, 0.16f, -0.20f, 0.42f, 0.16f};
+                for (int i = 0; i < 4; i++) batch.line(x + line[i * 2] * r, y + line[i * 2 + 1] * r, x + line[i * 2 + 2] * r, y + line[i * 2 + 3] * r, r * 0.045f, r * 0.045f, pale, pale);
+                batch.end();
                 break;
             }
             case AUTO: // 自己会转的圈，中间一枚三角
@@ -499,6 +549,31 @@ final class Arts {
         poly[4] = x + 5 * k;
         poly[5] = y + 19 * k;
         g.poly(poly, 3, hole);
+    }
+
+    /** 左手的摇杆：一圈枯墨，当中一粒墨珠 */
+    void stick(Gfx g, float x, float y, float tx, float ty, float full, float a) {
+        g.circle(x, y, full, M.alpha(0x38171024, a));
+        brush.begin();
+        for (int p = 0; p < 40; p++) {
+            float s = p / 39f, an = 2.6f + s * 6.1f;
+            brush.add(x + M.cos(an) * full, y + M.sin(an) * full, 7 * (1 - s * 0.6f), M.alpha(0xB0F4EEF8, a));
+        }
+        brush.draw(g, as.dry, false);
+        float dx = tx - x, dy = ty - y, d = M.hypot(dx, dy), k = d > full ? full / d : 1;
+        g.glow(x + dx * k, y + dy * k, 52, M.alpha(0x707A3CE0, a), true);
+        g.circle(x + dx * k, y + dy * k, 27, M.alpha(0xC8241636, a));
+        g.circle(x + dx * k - 6, y + dy * k - 7, 9, M.alpha(0x60F4EEF8, a));
+        for (int side = -1; side <= 1; side += 2) { // 左右两枚小箭头，推过去的那边亮
+            float on = dx * side > 14 ? 1 : 0.35f, px = x + side * (full - 17);
+            poly[0] = px + side * 8;
+            poly[1] = y;
+            poly[2] = px - side * 4;
+            poly[3] = y - 9;
+            poly[4] = px - side * 4;
+            poly[5] = y + 9;
+            g.poly(poly, 3, M.alpha(0xF0F4EEF8, a * on));
+        }
     }
 
     /** 主角的魂火：剩几朵就亮几朵 */

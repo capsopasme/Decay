@@ -27,6 +27,26 @@ final class Smoke {
         }
     }
 
+    /** 转身：烟场左右镜像。人不在网格正中，镜像之后还要错开几格 */
+    void flip(float hx) {
+        float next = hx - W * CELL * 0.66f, k = (-left - next) / CELL; // 新网格第 i 列对应旧网格的 k - i 列
+        for (int j = 0; j < H; j++) {
+            for (int i = 0; i < W; i++) {
+                int o = Math.round(k - i), at = j * W + i;
+                boolean in = o >= 0 && o < W;
+                d2[at] = in ? d[j * W + o] : 0;
+                e2[at] = in ? e[j * W + o] : 0;
+            }
+        }
+        float[] t = d;
+        d = d2;
+        d2 = t;
+        t = e;
+        e = e2;
+        e2 = t;
+        left = next;
+    }
+
     void clear() {
         java.util.Arrays.fill(d, 0);
         java.util.Arrays.fill(e, 0);

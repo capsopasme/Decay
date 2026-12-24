@@ -23,6 +23,11 @@ public final class Rig {
     public final float[] p = new float[COUNT * 3];
     public final float[] ax = new float[AXES * 3];
 
+    /** 此刻的斜投影系数：转身途中从 -OBL_X 过渡到 OBL_X，身子才不会跳一下 */
+    public float oblX = OBL_X;
+    /** 整个人绕竖轴转了多少（度）：转身时从 180 回到 0。和姿势自己的转向分开，绕的是脚下这一点 */
+    public float turn;
+
     private float cr, sr, cp, sp, cw, sw;
 
     public void solve(float[] a, float rootX, float rootY) {
@@ -71,13 +76,20 @@ public final class Rig {
         sp = M.sin(a[Pose.PITCH] * d);
         cw = M.cos(a[Pose.YAW] * d);
         sw = M.sin(a[Pose.YAW] * d);
+        float ct = M.cos(turn * d), st = M.sin(turn * d);
         for (int i = 0; i < COUNT; i++) {
             rotate(p, i * 3, pivX, pivY);
-            p[i * 3] = (p[i * 3] + pivX) * S + rootX;
+            float x = p[i * 3] + pivX, z = p[i * 3 + 2];
+            p[i * 3] = (x * ct - z * st) * S + rootX;
             p[i * 3 + 1] = (p[i * 3 + 1] + pivY) * S + rootY;
-            p[i * 3 + 2] *= S;
+            p[i * 3 + 2] = (x * st + z * ct) * S;
         }
-        for (int i = 0; i < AXES; i++) rotate(ax, i * 3, 0, 0);
+        for (int i = 0; i < AXES; i++) {
+            rotate(ax, i * 3, 0, 0);
+            float x = ax[i * 3], z = ax[i * 3 + 2];
+            ax[i * 3] = x * ct - z * st;
+            ax[i * 3 + 2] = x * st + z * ct;
+        }
     }
 
     /** 把 (x,y,z) 减去支点后依次做 roll、pitch、yaw，结果相对支点 */
@@ -137,5 +149,6 @@ public final class Rig {
     public void copyFrom(Rig o) {
         System.arraycopy(o.p, 0, p, 0, p.length);
         System.arraycopy(o.ax, 0, ax, 0, ax.length);
+        oblX = o.oblX;
     }
 }

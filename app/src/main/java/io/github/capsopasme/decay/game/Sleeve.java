@@ -44,6 +44,19 @@ final class Sleeve {
         placed = true;
     }
 
+    /** 转身时近侧、远侧对调：两只袖子互换质点再镜像 */
+    static void flip(Sleeve a, Sleeve b) {
+        for (int i = 0; i < N * 3; i++) {
+            float p = a.v.p[i], q = a.v.q[i];
+            a.v.p[i] = b.v.p[i];
+            a.v.q[i] = b.v.q[i];
+            b.v.p[i] = p;
+            b.v.q[i] = q;
+        }
+        a.v.flip();
+        b.v.flip();
+    }
+
     void step(Rig rig, float airX, float airY, float time) {
         if (!placed) reset(rig);
         aim(rig);

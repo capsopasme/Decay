@@ -50,6 +50,7 @@ final class Fx {
         this.as = as;
         for (int i = 0; i < GHOSTS; i++) ghosts[i] = new HeroBody.Ghost();
         java.util.Arrays.fill(rage, 9);
+        java.util.Arrays.fill(wage, 9);
         java.util.Arrays.fill(kage, 9);
         java.util.Arrays.fill(qage, 9);
         java.util.Arrays.fill(page, 9);
@@ -82,6 +83,48 @@ final class Fx {
         rage[nextRing] = 0;
         rsize[nextRing] = size;
         nextRing = (nextRing + 1) % RINGS;
+    }
+
+    /** 水面荡开的一圈细纹 */
+    void ripple(float x, float y, float size) {
+        wx[nextRipple] = x;
+        wy[nextRipple] = y;
+        wage[nextRipple] = 0;
+        wsize[nextRipple] = size;
+        nextRipple = (nextRipple + 1) % RIPPLES;
+    }
+
+    private static final int RIPPLES = 14;
+    private final float[] wx = new float[RIPPLES], wy = new float[RIPPLES], wage = new float[RIPPLES], wsize = new float[RIPPLES];
+    private int nextRipple;
+
+    private void ripples(Gfx g, View v) {
+        for (int i = 0; i < RIPPLES; i++) {
+            float u = wage[i] / 1.15f;
+            if (u >= 1) continue;
+            float e = 1 - (1 - u) * (1 - u), cx = v.sx(wx[i], 0), cy = v.sy(wy[i], 0) + 2;
+            for (int k = 0; k < 2; k++) { // 里外两圈
+                float r = 10 + wsize[i] * e * (1 - 0.42f * k);
+                brush.begin();
+                for (int p = 0; p <= 32; p++) {
+                    float a = p / 32f * M.TAU, near = 0.6f + 0.4f * M.sin(a);
+                    brush.add(cx + M.cos(a) * r, cy + M.sin(a) * r * 0.115f, 1.0f + 1.3f * near * (1 - u), M.alpha(M.sin(a) > 0 ? 0xD8F4EEF8 : 0xB0201830, (1 - u) * (1 - u) * (0.5f + 0.5f * near)));
+                }
+                brush.draw(g, as.soft, false);
+            }
+        }
+    }
+
+    /** 横着划过倒影的几道水光，把倒影切碎 */
+    void cuts(Gfx g, View v, float x, float line, float k) {
+        batch.begin(g, as.soft, false);
+        for (int i = 0; i < 17; i++) {
+            float y = line + 5 + i * 8.5f + 2 * M.sin(v.time * 2.1f + i), s = M.noise(i * 1.7f + v.time * 0.9f), cx = v.sx(x, 0) + 90 * (M.noise(i * 2.3f - v.time * 0.7f) - 0.5f), len = (24 + 60 * s) * (1 + i * 0.03f);
+            int c = M.alpha(i % 3 == 0 ? 0xC0E8E2EE : 0xC01B1528, k * 1.7f * s);
+            batch.line(cx - len, y, cx + len * 0.2f, y, 0.3f, 1.7f, c & 0xFFFFFF, c);
+            batch.line(cx + len * 0.2f, y, cx + len, y, 1.7f, 0.3f, c, c & 0xFFFFFF);
+        }
+        batch.end();
     }
 
     /** 起一笔长墨，之后用 {@link #streakTo} 拉长 */
@@ -184,6 +227,7 @@ final class Fx {
         for (HeroBody.Ghost gh : ghosts) gh.age += dt;
         for (int i = 0; i < TRAIL; i++) trailLive[i] = Math.max(0, trailLive[i] - dt * 5.4f);
         for (int i = 0; i < RINGS; i++) rage[i] += dt;
+        for (int i = 0; i < RIPPLES; i++) wage[i] += dt;
         for (int i = 0; i < STREAKS; i++) kage[i] += dt;
         for (int i = 0; i < POPS; i++) page[i] += dt;
         for (int k = 0; k < DROPS; k++) {
@@ -208,32 +252,33 @@ final class Fx {
         rush = M.approach(rush, 0, 9, dt);
     }
 
-    void shift(float x, float y) {
+    /** 主角转身：所有留在场上的痕迹跟着镜像 */
+    void flip() {
+        for (HeroBody.Ghost gh : ghosts) {
+            for (int i = 0; i < Rig.COUNT; i++) gh.rig.p[i * 3] = -gh.rig.p[i * 3];
+            for (int i = 0; i < Rig.AXES; i++) gh.rig.ax[i * 3] = -gh.rig.ax[i * 3];
+            for (int i = 0; i < gh.cape.length; i += 3) gh.cape[i] = -gh.cape[i];
+            for (int i = 0; i < gh.face.length; i++) gh.face[i] = -gh.face[i];
+        }
+        for (float[] a : trail) for (int i = 0; i < TRAIL; i++) a[i * 2] = -a[i * 2];
+        negate(dx, dvx, qx, qvx, qrot, qspin, rx, wx, kx0, kx1, px);
+        rushX = -rushX;
+    }
+
+    static void negate(float[]... all) {
+        for (float[] a : all) for (int i = 0; i < a.length; i++) a[i] = -a[i];
+    }
+
+    void clear() {
         for (HeroBody.Ghost gh : ghosts) gh.age = 1e9f;
         java.util.Arrays.fill(trailLive, 0);
-        for (int k = 0; k < DROPS; k++) {
-            dx[k] += x;
-            dy[k] += y;
-        }
-        for (int k = 0; k < PUFFS; k++) {
-            qx[k] += x;
-            qy[k] += y;
-        }
-        for (int i = 0; i < RINGS; i++) {
-            rx[i] += x;
-            ry[i] += y;
-        }
-        for (int i = 0; i < STREAKS; i++) {
-            kx0[i] += x;
-            kx1[i] += x;
-        }
-        for (int i = 0; i < POPS; i++) px[i] += x;
     }
 
     // ---------------------------------------------------------------- 绘制
 
     void behind(Gfx g, View v, HeroBody body) {
         rings(g, v);
+        ripples(g, v);
         batch.begin(g, as.puff, false);
         for (int k = 0; k < PUFFS; k++) {
             float u = qage[k] / qlife[k];

@@ -87,7 +87,15 @@ class Verlet {
         }
     }
 
-    /** 整体平移（世界坐标归零、复活时用） */
+    /** 左右镜像（转身时用） */
+    void flip() {
+        for (int i = 0; i < n; i++) {
+            p[i * 3] = -p[i * 3];
+            q[i * 3] = -q[i * 3];
+        }
+    }
+
+    /** 整体平移（换位时用） */
     void shift(float dx, float dy) {
         for (int i = 0; i < n; i++) {
             p[i * 3] += dx;

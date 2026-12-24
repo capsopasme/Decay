@@ -267,6 +267,9 @@ final class CanvasGfx implements Gfx {
                 case '2':
                     s.setFloatUniform(name, u[k++], u[k++]);
                     break;
+                case '3':
+                    s.setFloatUniform(name, u[k++], u[k++], u[k++]);
+                    break;
                 default:
                     s.setFloatUniform(name, u[k++], u[k++], u[k++], u[k++]);
                     break;
