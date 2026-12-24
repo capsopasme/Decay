@@ -1,0 +1,51 @@
+plugins {
+    id 'com.android.application'
+}
+
+def appVersionName = (project.findProperty('versionName') ?: rootProject.file('version.txt').text.trim()).toString()
+def appVersionCode = (project.findProperty('versionCode') ?: '1').toString().toInteger()
+
+android {
+    namespace 'io.github.capsopasme.decay'
+    compileSdk 36
+    buildToolsVersion '36.0.0'
+
+    defaultConfig {
+        applicationId 'io.github.capsopasme.decay'
+        minSdk 33 // AGSL（RuntimeShader）需要安卓 13
+        targetSdk 36
+        versionCode appVersionCode
+        versionName appVersionName
+    }
+
+    // CI 里用仓库 Secrets 的密钥签名；本地没有密钥时退回调试签名
+    signingConfigs {
+        release {
+            def ks = System.getenv('KEYSTORE_FILE')
+            if (ks) {
+                storeFile file(ks)
+                storePassword System.getenv('KEYSTORE_PASSWORD')
+                keyAlias System.getenv('KEY_ALIAS')
+                keyPassword System.getenv('KEY_PASSWORD')
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            signingConfig System.getenv('KEYSTORE_FILE') ? signingConfigs.release : signingConfigs.debug
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt')
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    lint {
+        checkReleaseBuilds false
+    }
+}

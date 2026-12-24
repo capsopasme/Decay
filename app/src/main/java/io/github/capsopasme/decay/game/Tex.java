@@ -1,0 +1,30 @@
+package io.github.capsopasme.decay.game;
+
+/** 贴图句柄。素材图按文件名加载；运行时生成的（噪声、烟场）带像素数组。 */
+public final class Tex {
+    public final String name;
+    public final int w, h;
+    /** 运行时贴图的像素 (0xAARRGGBB)；素材贴图为 null */
+    public final int[] px;
+    public final boolean repeat;
+    /** 像素改过一次就加一，后端据此重新上传 */
+    public int version = 1;
+    /** 后端自己的缓存 */
+    public Object cache;
+
+    public Tex(String name, int w, int h) {
+        this.name = name;
+        this.w = w;
+        this.h = h;
+        this.px = null;
+        this.repeat = false;
+    }
+
+    public Tex(String name, int w, int h, int[] px, boolean repeat) {
+        this.name = name;
+        this.w = w;
+        this.h = h;
+        this.px = px;
+        this.repeat = repeat;
+    }
+}
