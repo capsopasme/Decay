@@ -219,8 +219,9 @@ final class Fx {
     }
 
     private void drawEnso(Gfx g, View v) {
-        if (ensoAge >= 0.3f) return;
-        float fade = 1 - ensoAge / 0.3f;
+        if (ensoAge >= 0.3f || ensoRoll < 0.6f) return;
+        // 刚起翻时弧还太短，像一块脱落的墨，等转开了再显出来
+        float fade = 1 - ensoAge / 0.3f, appear = M.smooth(0.6f, 1.9f, ensoRoll);
         float cx = v.sx(ensoX, 0), cy = v.sy(ensoY, 0);
         float head = -M.PI / 2 + ensoRoll; // 屏幕上顺时针
         float span = Math.min(ensoRoll + 0.3f, 4.7f);
@@ -233,7 +234,7 @@ final class Fx {
                 float s = p / 39f, a = head - s * span;
                 float wob = 1 + (M.noise(a * 3 + layer * 7) - 0.5f) * 0.12f;
                 brush.add(cx + M.cos(a) * r * wob, cy + M.sin(a) * r * wob * 0.96f,
-                        half * (s < 0.08f ? 0.4f + s * 7.5f : 1 - 0.75f * s) * (0.5f + 0.5f * fade), M.alpha(color, fade));
+                        half * (s < 0.08f ? 0.4f + s * 7.5f : 1 - 0.75f * s) * (0.5f + 0.5f * fade), M.alpha(color, fade * appear));
             }
             brush.draw(g, as.brush, false);
         }
