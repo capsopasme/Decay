@@ -206,7 +206,7 @@ final class Combat {
                     b.oy = M.clamp(b.y - hit.y, 14, 100);
                     b.tilt = rng.range(-0.22f, 0.22f);
                     hooks.pierced(hit.x + b.ox, hit.y + b.oy);
-                    damage(hit, b.needle ? 5 : 20, b.needle ? 0 : 1, b.needle ? 26 : 120, 0);
+                    damage(hit, b.needle ? 6 : 30, b.needle ? 0 : 1, b.needle ? 26 : 120, 0);
                 } else if (b.x - b.fromX > 1500) {
                     b.phase = Blade.NONE;
                 }
@@ -220,7 +220,7 @@ final class Combat {
                     float r = b.needle ? 40 : 95;
                     for (Foe d : foes) {
                         if (d.alive && M.hypot(d.x - b.x, d.y + d.mid() - b.y) < r) {
-                            damage(d, b.needle ? 6 : 22, b.needle ? 0 : 2, (d.x - b.x) * 1.5f + 40, b.needle ? 0 : 150);
+                            damage(d, b.needle ? 6 : 26, b.needle ? 0 : 2, (d.x - b.x) * 1.5f + 40, b.needle ? 0 : 150);
                         }
                     }
                 }
@@ -308,6 +308,7 @@ final class Combat {
         for (int i = 0; i < 3; i++) cool[i] -= dt;
         if (ultAge < 0) energy = Math.min(1, energy + dt * 0.05f);
         populate(world, viewRight);
+        lull -= dt;
         for (Foe d : foes) d.step(dt, world, hero, this);
         for (int i = 0; i < SPORES; i++) {
             if (sporeAge[i] >= SPORE_TIME) continue;
@@ -350,6 +351,16 @@ final class Combat {
     }
 
     // ---------------------------------------------------------------- 小怪找上门来
+
+    /** 轮流出手：同一刻只许一只蓄势或出招，两次之间还要喘口气 */
+    boolean turn() {
+        if (lull > 0) return false;
+        for (Foe d : foes) if (d.alive && (d.act == Foe.WIND || d.act == Foe.STRIKE)) return false;
+        lull = 1.1f;
+        return true;
+    }
+
+    float lull;
 
     boolean wound(float x, float y) {
         return ultAge < 0 && hooks.wounded(x, y);
@@ -514,9 +525,9 @@ final class Combat {
                 int kind = spawned < 3 ? spawned : r < 0.46f ? Foe.SHROOM : r < 0.70f ? Foe.FROST : Foe.DRAKE;
                 spawn(kind, nextSpawn, ground);
                 float mate = nextSpawn + 118, g = world.groundBelow(mate, 400);
-                if (spawned > 3 && g > -9999 && rng.next() < 0.36f) spawn(kind == Foe.SHROOM ? (rng.next() < 0.5f ? Foe.DRAKE : Foe.SHROOM) : Foe.SHROOM, mate, g);
+                if (spawned > 3 && g > -9999 && rng.next() < 0.30f) spawn(kind == Foe.SHROOM ? (rng.next() < 0.5f ? Foe.DRAKE : Foe.SHROOM) : Foe.SHROOM, mate, g);
             }
-            nextSpawn += rng.range(430, 780);
+            nextSpawn += rng.range(600, 1000);
         }
     }
 

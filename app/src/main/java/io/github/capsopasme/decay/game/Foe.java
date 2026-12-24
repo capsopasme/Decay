@@ -9,7 +9,7 @@ package io.github.capsopasme.decay.game;
  */
 final class Foe {
     static final int SHROOM = 0, FROST = 1, DRAKE = 2;
-    static final float[] HP = {90, 150, 70};
+    static final float[] HP = {72, 125, 62};
     /** 死后演多久才腾出位置 */
     static final float[] FADE = {1.05f, 1.0f, 1.0f};
     /** 身子中心离脚底多高 */
@@ -37,7 +37,7 @@ final class Foe {
     float punch, punchY;
     /** 刚被撞过、踩过，暂时不再结算 */
     private float bumped;
-    private boolean landed;
+    private boolean landed, tired;
     private float fromX, fromY, aimX, aimY, aimV;
 
     float mid() {
@@ -59,7 +59,7 @@ final class Foe {
         act = ROAM;
         hp = shown = max = HP[kind];
         alive = true;
-        thrown = landed = false;
+        thrown = landed = tired = false;
         gone = 9;
     }
 
@@ -142,7 +142,7 @@ final class Foe {
             float speed = room && gap > 60 ? 74 : 0;
             x += dir * speed * dt;
             walk += dt * (speed > 0 ? 9.5f : 7); // 到了崖边就原地跺脚
-            if (cool <= 0 && gap < (dx > 0 ? 800 : 420) && gap > 90 && Math.abs(h.y - y) < 280) go(WIND);
+            if (cool <= 0 && (dx > 300 && gap < 800 || gap > 90 && gap < 420 && Math.abs(h.vx) < 200) && Math.abs(h.y - y) < 280 && c.turn()) go(WIND);
         } else if (act == WIND) {
             squash = M.approach(squash, 0.66f, 16, dt);
             squashV = 0;
@@ -190,7 +190,7 @@ final class Foe {
         if (act == ROAM) {
             punch = M.approach(punch, 0, 9, dt);
             if (Math.abs(gap) > 200) x += (gap > 0 ? -28 : 28) * dt;
-            if (cool <= 0 && gap > 480 && gap < 860 && Math.abs(h.y - y) < 330) go(WIND);
+            if (cool <= 0 && gap > 480 && gap < 860 && Math.abs(h.y - y) < 330 && c.turn()) go(WIND);
         } else if (act == WIND) { // 拳头往后收，越收越亮
             punch = M.approach(punch, -46, 10, dt);
             if (t < 0.30f) punchY = M.approach(punchY, M.clamp(h.y + 74 - y, -10, 210), 12, dt); // 最亮的那一刻就认准了高度，这时起跳躲得开
@@ -233,7 +233,7 @@ final class Foe {
             return;
         }
         if (act == ROAM) {
-            boolean near = gap < 560 && gap > -60;
+            boolean near = gap < 560 && gap > -60 && !tired;
             // 等人跑近了就倒着飞，隔着一段盯着看，过一会儿才扑
             float pace = near ? h.vx * 0.90f : -46;
             vx = M.approach(vx, pace, 5, dt);
@@ -241,7 +241,7 @@ final class Foe {
             y = M.approach(y, sky, 3, dt);
             tilt = near ? -0.10f : 0.04f;
             if (!near) t = 0;
-            else if (t > 1.0f && cool <= 0 && gap > 120) go(WIND);
+            else if (t > 1.0f && cool <= 0 && gap > 120 && !tired && c.turn()) go(WIND);
         } else if (act == WIND) {
             vx = M.approach(vx, h.vx, 8, dt);
             x += vx * dt;
@@ -267,7 +267,10 @@ final class Foe {
             vy = (y - py) / Math.max(dt, 1e-4f);
             tilt = M.clamp(-vy * 0.0009f, -0.7f, 0.7f);
             lash(h, c, x, y + 56, 56, 66);
-            if (u >= 1) go(REST);
+            if (u >= 1) {
+                go(REST);
+                tired = true; // 只扑一次，扑完就往后飘走
+            }
         } else {
             vx = M.approach(vx, h.vx * 0.4f, 2, dt);
             x += vx * dt;

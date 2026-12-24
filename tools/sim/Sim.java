@@ -270,6 +270,7 @@ public final class Sim {
     private static void sweep(Game game) {
         for (Foe d : game.combat.foes) d.alive = false;
         for (Foe d : game.combat.foes) d.gone = 9;
+        game.combat.lull = 0;
     }
 
     private static Foe foe(Game game, int slot, int kind, float ahead) {
@@ -518,7 +519,7 @@ public final class Sim {
         Assets assets = new Assets(n -> new Tex(n, 512, 256));
         NullGfx g = new NullGfx();
         gestures(assets);
-        int seen = 0, kinds = 0;
+        int seen = 0, kinds = 0, wounds = 0, demos = 0;
         for (int seed = 0; seed < games; seed++) {
             boolean demo = seed % 4 == 0; // 每四局有一局看自动演示
             Game game = new Game(s -> {
@@ -526,7 +527,8 @@ public final class Sim {
             game.resize(1280 + seed % 5 * 120, seed % 3 * 30, 0);
             game.setAuto(demo);
             Random r = new Random(seed * 31L + 7);
-            float far = 0;
+            float far = 0, souls = Game.SOULS;
+            if (demo) demos++;
             for (int f = 0; f < 60 * 90; f++) {
                 where = "seed=" + seed + " frame=" + f;
                 if (!demo && r.nextInt(14) == 0) game.press(r.nextInt(10));
@@ -542,6 +544,8 @@ public final class Sim {
                 Rig rig = game.hero.rig;
                 for (float v : rig.p) finite(v);
                 seen |= 1 << game.heroState();
+                if (demo && game.souls < souls - 0.9f) wounds++;
+                souls = game.souls;
                 check(game.souls > 0 && game.souls <= Game.SOULS, "魂火数目不对 " + game.souls);
                 for (Foe d : game.combat.foes) {
                     finite(d.x, d.y, d.squash);
@@ -558,6 +562,7 @@ public final class Sim {
         int moves = ((1 << Hero.NAMES.length) - 1) & ~(1 << Hero.IDLE); // 一开局就在跑，站立不算（含出招）
         check(kinds == 7, "有小怪没出现过 " + kinds);
         check((seen & moves) == moves, "有招式从没出现过 mask=" + Integer.toBinaryString(seen));
+        System.out.printf("演示里平均每分钟挨打 %.1f 次%n", wounds / (demos * 1.0f));
         System.out.println("通过：" + games + " 局 × 90 秒");
     }
 }

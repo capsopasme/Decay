@@ -436,12 +436,12 @@ public final class Game implements Hero.Events, Combat.Hooks {
     /** 每个招式：{时刻, 动作}，动作 0 跳 1 下 2 冲 3 按住 4 松开 5 斩 6 笠 7 噬 8 莲 9 蚀 */
     private static final float[][] SCRIPT = { // 开场先把招式过一遍，再演身法
             {0, 5, 0.12f, 5, 0.30f, 5},
-            {0, 0, 0.28f, 0},
-            {0, 8},
             {0, 6, 0.74f, 6}, // 掷笠，再换影过去
-            {0, 7},
-            {0, 0, 0.26f, 0, 0.92f, 1},
             {0, 9},
+            {0, 0, 0.26f, 0, 0.92f, 1},
+            {0, 8},
+            {0, 7},
+            {0, 0, 0.28f, 0},
             {0, 5, 0.10f, 2, 0.24f, 0, 0.36f, 5, 0.50f, 0}, // 一气呵成：招招打断
             {0, 6},
             {0, 0, 0.1f, 3, 1.15f, 4},
@@ -449,9 +449,9 @@ public final class Game implements Hero.Events, Combat.Hooks {
             {0, 1},
             {0, 0, 0.26f, 0, 0.80f, 8},
     };
-    /** 出手时前方靶子应在的距离区间（0 表示不挑），和脚下至少要剩多长的台子 */
+    /** 出手时前方小怪应在的距离区间（0 表示不挑），和脚下至少要剩多长的台子 */
     private static final float[][] RANGE = {
-            {300, 820, 420}, {0, 0, 420}, {40, 420, 300}, {360, 780, 420}, {260, 640, 300}, {0, 0, 620}, {200, 800, 500},
+            {300, 820, 420}, {360, 780, 420}, {240, 900, 300}, {0, 0, 620}, {40, 460, 300}, {260, 640, 300}, {0, 0, 420},
             {300, 700, 640}, {420, 720, 420}, {0, 0, 620}, {0, 0, 560}, {0, 0, 620}, {0, 0, 620},
     };
     /** 演示时每隔几道沟故意跑空一次，演一回翻崖 */
@@ -474,10 +474,11 @@ public final class Game implements Hero.Events, Combat.Hooks {
         if (planStep < 0 && spare < 0 && hero.state == Hero.RUN && room > 200) { // 空档里顺手清一清
             float d = combat.nearest(hero.x, hero.y);
             if (d > 180 && d < 640) {
-                spare = 0.9f;
+                spare = 1.3f;
                 hero.attack();
             }
         }
+        if (planStep < 0 && hero.state == Hero.CUT && hero.combo < 2 && hero.t > 0.08f && combat.nearest(hero.x, hero.y) < 760) hero.attack(); // 要打就打满三段
         if (planStep >= 0) {
             float[] s = SCRIPT[plan];
             planClock += dt;
@@ -524,7 +525,17 @@ public final class Game implements Hero.Events, Combat.Hooks {
 
     /** 演示时的他看得穿来招：怒菇砸下来就瞬步，拳头和俯冲轮流跳过去、滑过去 */
     private boolean wary(float room) {
-        if (!hero.grounded || hero.locked()) return false;
+        if (hero.locked()) return false;
+        if (!hero.grounded) { // 人在空中：眼看要撞上才瞬步
+            for (Foe d : combat.foes) {
+                float gap = Math.abs(d.x - hero.x - (d.kind == Foe.FROST ? d.punch * d.face : 0));
+                if (d.alive && d.act == Foe.STRIKE && gap < 210 && hero.dashCd <= 0 && !hero.airDashed) {
+                    hero.dash();
+                    return true;
+                }
+            }
+            return false;
+        }
         for (Foe d : combat.foes) {
             float gap = d.x - hero.x;
             if (!d.alive || Math.abs(gap) > 640) continue;
