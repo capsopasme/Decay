@@ -417,9 +417,8 @@ public final class Game implements Hero.Events, Combat.Hooks {
 
     /** 每个招式：{时刻, 动作}，动作 0 跳 1 下 2 冲 3 按住 4 松开 5 斩 6 笠 7 噬 8 莲 9 蚀 */
     private static final float[][] SCRIPT = { // 开场先把招式过一遍，再演身法
-            {0, 0},
-            {0, 0, 0.28f, 0},
             {0, 5, 0.12f, 5, 0.30f, 5},
+            {0, 0, 0.28f, 0},
             {0, 8},
             {0, 6, 0.74f, 6}, // 掷笠，再换影过去
             {0, 7},
@@ -432,10 +431,10 @@ public final class Game implements Hero.Events, Combat.Hooks {
             {0, 1},
             {0, 0, 0.26f, 0, 0.80f, 8},
     };
-    /** 出手时前方靶子应在的距离区间；0 表示不挑 */
+    /** 出手时前方靶子应在的距离区间（0 表示不挑），和脚下至少要剩多长的台子 */
     private static final float[][] RANGE = {
-            {0, 0}, {0, 0}, {320, 780}, {40, 420}, {380, 760}, {260, 620}, {0, 0}, {200, 800}, {300, 700},
-            {420, 720}, {0, 0}, {0, 0}, {0, 0}, {0, 0},
+            {300, 820, 420}, {0, 0, 420}, {40, 420, 300}, {360, 780, 420}, {260, 640, 300}, {0, 0, 620}, {200, 800, 500},
+            {300, 700, 640}, {420, 720, 420}, {0, 0, 620}, {0, 0, 560}, {0, 0, 620}, {0, 0, 620},
     };
     /** 演示时每隔几道沟故意跑空一次，演一回翻崖 */
     private int pits;
@@ -462,16 +461,15 @@ public final class Game implements Hero.Events, Combat.Hooks {
             if (planStep * 2 >= s.length && hero.grounded && hero.state == Hero.RUN) {
                 planStep = -1;
                 plan = (plan + 1) % SCRIPT.length;
-                autoWait = 0.35f;
+                autoWait = 0.25f;
                 waitClock = 0;
             }
         } else if (hero.grounded && hero.state == Hero.RUN) {
             autoWait -= dt;
-            // 原地施术的几套占地小，短台子上也放得开
-            if (autoWait <= 0 && room > (plan >= 2 && plan <= 5 || plan == 7 ? 380 : 700)) {
+            if (autoWait <= 0 && room > RANGE[plan][2]) {
                 float d = combat.nearest(hero.x, hero.y);
                 waitClock += dt;
-                if (RANGE[plan][1] == 0 || d >= RANGE[plan][0] && d <= RANGE[plan][1] || waitClock > 0.9f) {
+                if (RANGE[plan][1] == 0 || d >= RANGE[plan][0] && d <= RANGE[plan][1] || waitClock > 0.7f) {
                     planStep = 0;
                     planClock = 0;
                     combat.energy = 1;
@@ -826,7 +824,8 @@ public final class Game implements Hero.Events, Combat.Hooks {
         zoomTo(g, z, ox, oy);
         scene.platforms(g, view, world, w, h, hero);
         arts.lotus(g, view, combat, w, h);
-        arts.dummies(g, view, combat, w);
+        int shot = Camera.shotOf(combat.ultAge);
+        if (shot != 1 && shot != 3) arts.dummies(g, view, combat, w); // 特写里只留他一个人
         shadow(g);
         fx.behind(g, view, body);
         fx.spear(g, view, hero.rig, hero.vx, hero.vy, spear);

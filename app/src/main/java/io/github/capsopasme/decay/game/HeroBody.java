@@ -459,8 +459,8 @@ final class HeroBody {
         drawSmoke(g, v, 0.72f);
         halo(g, v, rig);
         lining.draw(g, v, as.noise, soul, 0xFFB4A8D0);
+        streamers[0].draw(g, v, as.soft); // 压在大氅底下，只在侧身时露一线
         robe.draw(g, v, as.noise, soul, 0xFFFFFFFF);
-        streamers[0].draw(g, v, as.soft);
         body(g, v, rig, true, 0xFFFFFFFF, 1);
         eye(g, v, rig);
     }
