@@ -86,10 +86,63 @@ public final class Sim {
         }
     }
 
+    private static void run(Game game, float seconds) {
+        for (int i = 0; i < seconds * 120; i++) game.update(1f / 120);
+    }
+
+    private static void swipe(Game game, float dx, float dy) {
+        game.down(600, 400);
+        game.update(1f / 120);
+        game.move(600 + dx, 400 + dy);
+        game.up();
+        game.update(1f / 120);
+    }
+
+    private static void tap(Game game) {
+        game.down(600, 400);
+        game.update(1f / 120);
+        game.up();
+        game.update(1f / 120);
+    }
+
+    private static void expect(Game game, int state, String gesture) {
+        check(game.heroState() == state, gesture + " 应出「" + Hero.NAMES[state] + "」，实际是状态 " + game.heroState());
+    }
+
+    /** 每个手势都要出对应的招式 */
+    private static void gestures(Assets assets) {
+        where = "手势";
+        Game game = new Game(s -> {
+        }, 4, assets);
+        game.resize(1600, 0, 0);
+        game.setAuto(false);
+        run(game, 0.6f);
+        expect(game, Hero.RUN, "开局");
+        tap(game);
+        expect(game, Hero.JUMP, "点一下");
+        run(game, 0.15f);
+        tap(game);
+        expect(game, Hero.FLIP, "空中再点");
+        swipe(game, 0, 90);
+        expect(game, Hero.WINDUP, "空中下滑");
+        run(game, 1.6f);
+        swipe(game, 0, 90);
+        expect(game, Hero.SLIDE, "地面下滑");
+        run(game, 1.2f);
+        swipe(game, 120, 0);
+        expect(game, Hero.DASH, "右滑");
+        run(game, 1.0f);
+        game.down(600, 400);
+        run(game, 0.75f);
+        expect(game, Hero.GLIDE, "按住");
+        game.up();
+    }
+
     public static void main(String[] args) {
         int games = args.length > 0 ? Integer.parseInt(args[0]) : 12;
         Assets assets = new Assets(n -> new Tex(n, 512, 256));
         NullGfx g = new NullGfx();
+        gestures(assets);
         int seen = 0;
         for (int seed = 0; seed < games; seed++) {
             boolean demo = seed % 4 == 0; // 每四局有一局看自动演示

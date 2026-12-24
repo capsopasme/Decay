@@ -15,6 +15,8 @@ public final class MainActivity extends Activity {
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        // 画面铺到挖孔和系统栏底下；安卓 15 起是默认行为，13、14 要自己说
+        getWindow().setDecorFitsSystemWindows(false);
         view = new GameView(this);
         setContentView(view);
         highRefresh();
