@@ -1553,7 +1553,7 @@ public final class Game implements Hero.Events, Combat.Hooks, Boss.Hooks {
         }
         scene.film(g, w, h, dark, mid, oy + (view.sy(chest, 0) - oy) * z);
         eclipse.title(g, ult, w, h, safeLeft);
-        if (mapOpen) atlas.draw(g, world, w, h, tx, hero.y, side);
+        if (mapOpen) atlas.draw(g, world, w, h, tx, hero.y, side, boss.beaten);
         else hud(g);
     }
 
@@ -1635,7 +1635,7 @@ public final class Game implements Hero.Events, Combat.Hooks, Boss.Hooks {
         if (moveAge < 1.2f && !shownName.isEmpty() && dark < 0.3f) {
             float a = M.smooth(1.2f, 0.8f, moveAge) * M.smooth(0, 0.08f, moveAge);
             float slide = (1 - M.smooth(0, 0.18f, moveAge)) * -30;
-            int day = M.mix(0xFF1B1228, 0xFFF2ECF8, M.smooth(0.34f, 0.42f, scene.gloom));
+            int day = M.mix(0xFF1B1228, 0xFFF2ECF8, M.smooth(0.34f, 0.42f, Math.max(scene.gloom, boss.night)));
             g.text(shownName, left + slide, 112, 42, M.alpha(day, a), Gfx.LEFT);
             g.line(left + slide, 128, left + slide + 96 * M.smooth(0, 0.35f, moveAge), 126, 3, M.alpha(0xCC6E2BC8, a));
         }
@@ -1679,8 +1679,8 @@ public final class Game implements Hero.Events, Combat.Hooks, Boss.Hooks {
         }
         if (region == null || regionAge > 4.2f) return;
         float a = M.smooth(0.1f, 0.7f, regionAge) * M.smooth(4.2f, 3.2f, regionAge), cx = width / 2, slide = 14 * (1 - M.smooth(0, 0.9f, regionAge));
-        int day = M.mix(0xFF1B1228, 0xFFF2ECF8, M.smooth(0.34f, 0.42f, scene.gloom)), n = region.name.length();
-        int paper = M.mix(0xFFF1EDE6, 0xFF0C0814, M.smooth(0.34f, 0.42f, scene.gloom));
+        int day = M.mix(0xFF1B1228, 0xFFF2ECF8, M.smooth(0.34f, 0.42f, Math.max(scene.gloom, boss.night))), n = region.name.length();
+        int paper = M.mix(0xFFF1EDE6, 0xFF0C0814, M.smooth(0.34f, 0.42f, Math.max(scene.gloom, boss.night)));
         for (int i = 0; i < 3; i++) { // 垫一片淡淡的雾，压在山石上也认得清
             g.save();
             g.translate(cx + (i - 1) * 120, 152);
@@ -1762,7 +1762,7 @@ public final class Game implements Hero.Events, Combat.Hooks, Boss.Hooks {
 
     /** 直接和「晦」打到某一段；move 是它要出的下一招，负数为由它自己挑 */
     public void duel(int stage, int move) {
-        boss.skip(world, stage, move);
+        boss.skip(world, Math.max(0, Math.min(2, stage)), move);
     }
 
     /** 从地图上某处开始（真实坐标），落在脚下最近的地面上 */

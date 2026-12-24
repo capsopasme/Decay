@@ -978,7 +978,7 @@ final class Boss {
         amount *= (head ? 1.5f : 1) * (act == WEARY ? 1.4f : 1);
         float gate = GATE[stage + 1], was = hp;
         hp = Math.max(gate, hp - amount);
-        flash = Math.max(flash, M.clamp(0.16f + amount / 160, 0, 0.9f));
+        flash = Math.max(flash, M.clamp(0.07f + amount / 200, 0, 0.85f));
         float k = M.clamp(amount / 90, 0.1f, 1);
         poseV[LEAN] += away * 0.7f * k;
         poseV[NOD] += away * (head ? 2.6f : 1.0f) * k;

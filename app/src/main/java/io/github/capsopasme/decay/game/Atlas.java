@@ -14,7 +14,7 @@ final class Atlas {
         return oy - y * ky;
     }
 
-    void draw(Gfx g, World world, float w, float h, float hx, float hy, int side) {
+    void draw(Gfx g, World world, float w, float h, float hx, float hy, int side, boolean beaten) {
         float open = M.smooth(0, 0.35f, age), l = w / 2 - (w / 2 - 70) * open, r = w - l, t = 118, b = h - 118;
         g.rect(0, 0, w, h, M.alpha(0xC80A0710, open));
         g.rect(l, t, r, b, 0xFFE9E3D8);
@@ -40,7 +40,16 @@ final class Atlas {
             float x = px((Math.max(q.x0, world.left) + Math.min(q.x1, world.right)) / 2), y = q.gloom > 0.5f ? py(-1530) : q.gloom > 0 ? -99 : 196 + 26 * (world.regions.indexOf(q) % 2);
             if (y > 0) g.text(q.name, x, y, q == here ? 25 : 21, M.alpha(q == here ? 0xFFB03A30 : q.gloom > 0.5f ? 0xFFCFC6DA : 0xFF3A3048, a), Gfx.CENTER);
         }
-        float x = px(hx), y = py(hy), beat = 0.5f + 0.5f * M.sin(age * 5);
+        float beat = 0.5f + 0.5f * M.sin(age * 5), sx = px(Boss.HOME), sy = py(2000) - 30; // 「晦」守着的地方；它倒下之后是一轮红日
+        if (!beaten) {
+            g.glow(sx, sy, 24 + 5 * beat, M.alpha(0xB0C01C34, a), false);
+            g.circle(sx, sy, 8, M.alpha(0xFF12060C, a));
+            g.line(sx - 15, sy, sx + 15, sy, 1.2f, M.alpha(0xFFD8203C, a));
+            g.line(sx, sy - 17, sx, sy + 17, 1.2f, M.alpha(0xFFD8203C, a));
+        } else {
+            g.circle(sx, sy, 8, M.alpha(0xFFC43A2C, a));
+        }
+        float x = px(hx), y = py(hy);
         g.glow(x, y - 5, 26 + 8 * beat, M.alpha(0xB07A3CF0, a), false);
         g.circle(x, y - 5, 5.5f, M.alpha(0xFFB02E26, a));
         poly[0] = x + side * 17;

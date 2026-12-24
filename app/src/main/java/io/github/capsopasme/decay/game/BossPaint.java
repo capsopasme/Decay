@@ -519,8 +519,8 @@ final class BossPaint {
             for (int layer = 0; layer < 2; layer++) {
                 brush.begin();
                 for (int i = 0; i <= 12; i++) { // 一弯竖着的月牙，凸面朝里
-                    float u = i / 12f, a = -1.25f + 2.35f * u, wide = M.sin(u * M.PI);
-                    brush.add(x + s * (150 - 170 * M.cos(a)) , ground - 78 - 190 * M.sin(a) * 0.72f, (layer == 0 ? 44 : 13) * wide, M.alpha(layer == 0 ? 0xD0901028 : 0xF0FFC8C4, k * (0.35f + 0.65f * u)));
+                    float u = i / 12f, a = -0.58f + 1.95f * u, wide = M.sin(u * M.PI);
+                    brush.add(x + s * (150 - 170 * M.cos(a)), ground - 78 - 190 * M.sin(a) * 0.72f, (layer == 0 ? 44 : 13) * wide, M.alpha(layer == 0 ? 0xD0901028 : 0xF0FFC8C4, k * (0.35f + 0.65f * u)));
                 }
                 brush.draw(g, layer == 0 ? as.brush : as.soft, layer == 1);
             }

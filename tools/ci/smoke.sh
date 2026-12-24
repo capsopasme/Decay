@@ -80,6 +80,22 @@ check "舆图"
 
 adb shell dumpsys gfxinfo "$PKG" | sed -n '1,30p' > shots/gfxinfo.txt || true
 
+# 直接站到某处开始：前面走不到的水面、山洞，和蚀顶的「晦」（几招各看一眼，再看它倒下）
+from() { # 名字 位置 对决 隔几秒 拍几张
+  adb shell am force-stop "$PKG"
+  adb shell am start -W -n "$PKG/.app.MainActivity" --es at "$2" ${3:+--es duel "$3"} > /dev/null
+  for i in $(seq 1 "$5"); do sleep "$4"; shot "$1-$i"; done
+  check "$1"
+}
+from 15-lake 7350,-50 "" 12 1
+from 16-cave 8800,-900 "" 12 1
+from 17-boss-wake 29900,2100 "" 16 5
+from 18-boss-sweep 30550,2100 1,1 9 2
+from 19-boss-lance 30550,2100 1,5 9 3
+from 20-boss-glare 30300,2100 2,6 11 5
+adb shell dumpsys gfxinfo "$PKG" | sed -n '1,30p' > shots/gfxinfo-boss.txt || true
+from 21-boss-fall 30550,2100 2,9 14 4
+
 # 切到后台再回来
 adb shell input keyevent KEYCODE_HOME
 sleep 2
