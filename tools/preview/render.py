@@ -216,7 +216,8 @@ def main():
             if frame % every == 0:
                 surface.flushAndSubmit()
                 if video:
-                    ff.stdin.write(surface.makeImageSnapshot().tobytes())
+                    # 画布原生通道顺序随平台而定（这里是 BGRA），明确转成 RGBA 再喂给 ffmpeg
+                    ff.stdin.write(surface.makeImageSnapshot().toarray(colorType=skia.kRGBA_8888_ColorType).tobytes())
                 else:
                     surface.makeImageSnapshot().save(os.path.join(out, "f%04d.png" % (frame // every)))
             frame += 1
