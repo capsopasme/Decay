@@ -725,6 +725,145 @@ public final class Sim {
         check(hits[0] > 0, "应当有震动反馈");
     }
 
+    // ---------------------------------------------------------------- 「晦」
+
+    /** 站在场上某处，让它只出这一招 */
+    private static Game versus(Assets assets, int stage, int move, float x) {
+        Game game = new Game(s -> {
+        }, 3, assets);
+        game.resize(1600, 0, 0);
+        game.setAuto(false);
+        game.start(x, 2100);
+        run(game, 0.3f);
+        game.duel(stage, move);
+        return game;
+    }
+
+    /** 挨着这一招掉了几朵魂火；react 每步回调一次，用来躲 */
+    private static float toll(Game game, float seconds, java.util.function.Consumer<Game> react) {
+        float from = game.souls;
+        for (int i = 0; i < seconds * 120; i++) {
+            if (react != null) react.accept(game);
+            game.update(1f / 120);
+            if (game.boss.act == Boss.REST || game.boss.act == Boss.WEARY) break;
+        }
+        return from - game.souls;
+    }
+
+    private static void duel(Assets assets) {
+        where = "晦";
+        float[] spot = {0, 30650, 30650, 30650, 30700, 30600, 30600};
+        for (int stage = 0; stage < 3; stage++) {
+            for (int move = Boss.SWEEP; move <= Boss.GLARE; move++) {
+                where = "晦 第 " + stage + " 段 " + Boss.MOVES[move];
+                check(toll(versus(assets, stage, move, spot[move]), 9, null) >= 0.9f, "站着不动应该挨打");
+            }
+        }
+        where = "晦 躲招";
+        // 裁：低的跳，高的滑
+        for (int stage = 0; stage < 2; stage++) {
+            Game game = versus(assets, stage, Boss.SWEEP, 30500);
+            check(toll(game, 4, q -> {
+                for (Boss.Edge e : q.boss.edges) {
+                    float ahead = (q.hero.x * q.world.side - e.x) * e.dir - Boss.HALF;
+                    boolean soon = e.mode == Boss.Edge.AIM && e.glint > 0.8f && ahead < 220; // 离得近，看见刃口一亮就得动
+                    if (!q.hero.grounded || !soon && (e.mode != Boss.Edge.FLY || ahead > 380)) continue;
+                    if (e.high) q.hero.down();
+                    else q.hero.jump();
+                }
+            }) < 0.1f, "低的跳、高的滑，应该躲得开 第 " + stage + " 段");
+        }
+        // 坠针：定住的时候走开
+        Game game = versus(assets, 0, Boss.PIN, 30500);
+        check(toll(game, 5, q -> q.press(11)) < 0.1f, "一直走就扎不到");
+        // 合抱：贴到怀里
+        game = versus(assets, 0, Boss.EMBRACE, 31100);
+        check(toll(game, 3, null) < 0.1f, "怀里应该是空的");
+        // 曝：躲进碑影
+        for (int side = -1; side <= 1; side += 2) {
+            game = versus(assets, 2, Boss.GLARE, Boss.HOME + side * 940);
+            check(toll(game, 5, null) < 0.1f, "碑影里应该晒不到");
+            game = versus(assets, 2, Boss.GLARE, Boss.HOME + side * 600);
+            check(toll(game, 5, null) > 0.9f, "碑前面应该晒得到");
+        }
+        // 时停冻不住它；裂隙只断它一次
+        where = "晦 时停";
+        game = versus(assets, 0, 0, 30600);
+        run(game, 0.5f);
+        game.combat.energy = 1;
+        float hp = game.boss.hp;
+        game.press(9);
+        run(game, Eclipse.STOP + 0.4f);
+        float clock = game.boss.clock;
+        run(game, 0.8f);
+        check(game.boss.clock > clock + 0.15f, "时停里它也该在动");
+        check(game.boss.hp == hp, "时停里还没断开");
+        run(game, 3.6f);
+        check(hp - game.boss.hp > 600 && hp - game.boss.hp < 1300, "蚀日应当结结实实断它一次，实际 " + (hp - game.boss.hp));
+        // 分段：一口气打不穿
+        where = "晦 分段";
+        game = versus(assets, 0, 0, 30600);
+        for (int i = 0; i < 40; i++) {
+            game.update(1f / 120);
+            game.boss.hurt(900, true, 1);
+        }
+        check(game.boss.stage == 1 && game.boss.hp == Boss.GATE[1] && game.boss.state == Boss.BREAK, "该停在第一道裂口上");
+        run(game, Boss.BREAK_TIME + 0.2f);
+        check(game.boss.state == Boss.FIGHT, "裂壳之后接着打");
+        game.boss.hurt(200, false, 1);
+        game.boss.retry();
+        check(game.boss.hp == Boss.GATE[1] && game.boss.stage == 1, "重聚之后从这一段从头打");
+        // 走远了它就睡回去，日头还给天
+        game.start(28000, 1700);
+        run(game, 2);
+        check(game.boss.state == Boss.SLEEP && game.boss.sun < 0.2f, "人走了它该睡回去");
+        game.start(30200, 2100);
+        run(game, 0.2f);
+        check(game.boss.state == Boss.WAKE, "再走进来它该醒");
+        run(game, Boss.WAKE_TIME);
+        check(game.boss.state == Boss.FIGHT, "登场演完就该开打");
+        // 演示里的他要打得赢
+        NullGfx g = new NullGfx();
+        for (int seed = 0; seed < 6; seed++) {
+            where = "晦 对决 seed=" + seed;
+            game = new Game(s -> {
+            }, seed, assets);
+            game.resize(1600, 0, 0);
+            game.start(seed % 2 == 0 ? 29500 : 32700, 2100);
+            float t = 0, wounds = 0, souls = game.souls;
+            for (int f = 0; t < 260 && !game.boss.beaten; f++) {
+                game.update(1f / 60);
+                t += 1f / 60;
+                if (game.souls < souls - 0.9f) wounds++;
+                souls = game.souls;
+                if (f % 5 == 0) game.render(g);
+                for (float v : game.boss.pose) finite(v);
+                finite(game.boss.x, game.boss.y, game.boss.eyeX(), game.boss.eyeY());
+            }
+            System.out.printf("  对决 %d：%.0f 秒，挨打 %.0f 次%n", seed, t, wounds);
+            check(game.boss.beaten, "应当打得赢");
+            check(t > 40, "倒得太快 " + t);
+        }
+        // 乱按着打，也不许出乱子
+        for (int seed = 0; seed < 10; seed++) {
+            where = "晦 乱按 seed=" + seed;
+            Random r = new Random(seed * 77L + 5);
+            game = versus(assets, seed % 3, -1, 30200 + r.nextInt(1800));
+            for (int f = 0; f < 60 * 40; f++) {
+                if (r.nextInt(11) == 0) game.press(r.nextInt(10));
+                if (r.nextInt(50) == 0) game.press(10 + r.nextInt(5));
+                if (r.nextInt(500) == 0) game.combat.energy = 1;
+                game.update(r.nextInt(200) == 0 ? 0.2f : 1f / 60);
+                finite(game.heroX(), game.heroY(), game.boss.x, game.boss.eyeX(), game.boss.eyeY());
+                check(game.souls > 0 && game.souls <= Game.SOULS, "魂火数目不对 " + game.souls);
+                if (f % 4 == 0) {
+                    game.render(g);
+                    check(g.depth == 0, "save/restore 不配对");
+                }
+            }
+        }
+    }
+
     /** 自动演示要能把整张地图走个来回 */
     private static void journey(Assets assets) {
         where = "走地图";
@@ -753,6 +892,7 @@ public final class Sim {
         int games = args.length > 0 ? Integer.parseInt(args[0]) : 12;
         Assets assets = new Assets(n -> new Tex(n, 512, 256));
         NullGfx g = new NullGfx();
+        duel(assets);
         gestures(assets);
         journey(assets);
         int seen = 0, kinds = 0, wounds = 0, demos = 0, buried = 0;
@@ -803,7 +943,7 @@ public final class Sim {
             }
         }
         int moves = (1 << Hero.NAMES.length) - 1;
-        check(kinds == 7, "有小怪没出现过 " + kinds);
+        check((kinds & 7) == 7, "有小怪没出现过 " + kinds);
         check((seen & moves) == moves, "有招式从没出现过 mask=" + Integer.toBinaryString(seen));
         System.out.printf("演示里平均每分钟挨打 %.1f 次%n", wounds / (demos * 1.5f));
         System.out.println("通过：" + games + " 局 × 90 秒");

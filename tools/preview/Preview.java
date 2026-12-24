@@ -77,6 +77,8 @@ public final class Preview {
         }
         String at = System.getProperty("at", ""); // 例：-Dat=7000,0 从地图上这一处开始
         if (!at.isEmpty()) game.start(Float.parseFloat(at.split(",")[0]), Float.parseFloat(at.split(",")[1]));
+        String duel = System.getProperty("duel", ""); // 例：-Dduel=1,4 直接和「晦」打第二段、先看合抱；第二个数给 -1 由它自己挑，0 站着不动
+        if (!duel.isEmpty()) game.duel(Integer.parseInt(duel.split(",")[0]), Integer.parseInt(duel.split(",")[1]));
         try (DataOutputStream out = new DataOutputStream(new BufferedOutputStream(new FileOutputStream(args[1]), 1 << 20))) {
             RecordGfx g = new RecordGfx(out);
             int frames = Math.round(seconds * fps), next = 0;

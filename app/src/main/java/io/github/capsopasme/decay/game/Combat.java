@@ -28,16 +28,20 @@ final class Combat {
 
         /** 怒菇落地，孢子喷开 */
         void spored(float x, float y);
+
+        /** 打在「晦」身上；away 是把它往哪边推（真实方向），返回实际掉了多少血 */
+        float carved(float amount, boolean head, float x, float y, float away, int weight);
     }
 
-    static final int FOES = 12, BLADES = 30, SHREDS = 200, SPORES = 4;
+    static final int FOES = 14, BLADES = 30, SHREDS = 200, SPORES = 4;
     static final float[] COOLDOWN = {4f, 5f, 7f};
     static final float DEVOUR_TIME = 0.85f, LOTUS_TIME = 0.86f;
     /** 墨莲：正中心和最外缘的伤害、波前走完全程的时间 */
     private static final float LOTUS_CORE = 165, LOTUS_RIM = 24, LOTUS_SPREAD = 0.52f;
     /** 三种小怪崩出来的碎屑颜色 */
     private static final int[][] CHIPS = {{0xFFF0E4CC, 0xFF7C4C9C, 0xFFC9A878, 0xFF50306E},
-            {0xFFE8FBFF, 0xFF8ED4E4, 0xFF4A9CC0, 0xFFC4F0F4}, {0xFF9CD08C, 0xFF4E9A68, 0xFFDCE8B0, 0xFF2C5A40}};
+            {0xFFE8FBFF, 0xFF8ED4E4, 0xFF4A9CC0, 0xFFC4F0F4}, {0xFF9CD08C, 0xFF4E9A68, 0xFFDCE8B0, 0xFF2C5A40},
+            {0xFFE83850, 0xFF6A1428, 0xFFFFB8B4, 0xFF2A0A14}};
 
     final Foe[] foes = new Foe[FOES];
     /** 怒菇留下的孢子团 */
@@ -80,7 +84,7 @@ final class Combat {
 
     /** 蚀日开始后的时间；负数表示没在放 */
     float ultAge = -1;
-    private boolean cleft;
+    private boolean cleft, severed;
 
     final float[] sx = new float[SHREDS], sy = new float[SHREDS], svx = new float[SHREDS], svy = new float[SHREDS],
             srot = new float[SHREDS], slife = new float[SHREDS], ssize = new float[SHREDS];
@@ -94,11 +98,42 @@ final class Combat {
         this.hooks = hooks;
         rng = new Rng(seed * 7 + 3);
         for (int i = 0; i < FOES; i++) foes[i] = new Foe();
+        for (int i = 0; i < 2; i++) { // 最后两格留给「晦」：胸口和头
+            Foe d = foes[FOES - 2 + i];
+            d.kind = Foe.CORE;
+            d.head = i == 1;
+            d.rx = d.head ? 44 : 78;
+            d.ry = d.head ? 58 : 196;
+            d.core = Boss.CHEST;
+            d.max = 1;
+        }
         for (int i = 0; i < BLADES; i++) blades[i] = new Blade();
     }
 
     /** 出手点按体型缩放 */
     private static final float U = Rig.S / 0.84f;
+
+    /** 「晦」站到了哪儿、打不打得着；坐标是真实坐标 */
+    void face(Boss b, int side) {
+        for (int i = 0; i < 2; i++) {
+            Foe d = foes[FOES - 2 + i];
+            d.alive = b.open();
+            d.x = side * (d.head ? b.eyeX() : b.x);
+            d.y = d.head ? b.eyeY() - Boss.CHEST : b.floor;
+        }
+        quiet = b.present();
+    }
+
+    /** 蚀顶的主人在场，别的小东西都不敢靠近 */
+    private boolean quiet;
+
+    void hush() {
+        for (Foe d : foes) {
+            if (d.kind == Foe.CORE || !d.alive) continue;
+            d.alive = false;
+            d.gone = 0;
+        }
+    }
 
     // ---------------------------------------------------------------- 起手
 
@@ -115,7 +150,7 @@ final class Combat {
         float best = 900, pick = y;
         for (Foe d : foes) {
             float dx = d.x - hx, dy = d.y + d.mid() - y;
-            if (d.alive && dx > 20 && dx < best && Math.abs(dy) < 190) {
+            if (d.kind != Foe.CORE && d.alive && dx > 20 && dx < best && Math.abs(dy) < 190) {
                 best = dx;
                 pick = y + M.clamp(dy, -give, give);
             }
@@ -195,16 +230,16 @@ final class Combat {
                 float lo = Math.min(px, b.x), hi = Math.max(px, b.x), way = Math.signum(b.vx);
                 Foe hit = null;
                 for (Foe d : foes) {
-                    if (!d.alive || Math.abs(d.y + d.mid() - b.y) > 70) continue;
-                    if (d.x + 16 > lo && d.x - 16 < hi && (hit == null || (d.x - hit.x) * way < 0)) hit = d;
+                    if (!d.alive || Math.abs(d.y + d.mid() - b.y) > d.ry) continue;
+                    if (d.x + d.rx > lo && d.x - d.rx < hi && (hit == null || (d.x - hit.x) * way < 0)) hit = d;
                 }
                 if (hit != null) {
                     b.phase = Blade.STUCK;
                     b.target = hit;
                     b.age = 0;
                     b.fuse = 1.1f;
-                    b.ox = rng.range(-9, 5) * way;
-                    b.oy = M.clamp(b.y - hit.y, 14, 100);
+                    b.ox = hit.kind == Foe.CORE ? (rng.range(0, 40) - hit.rx) * way : rng.range(-9, 5) * way;
+                    b.oy = hit.kind == Foe.CORE ? b.y - hit.y : M.clamp(b.y - hit.y, 14, 100);
                     b.tilt = rng.range(-0.22f, 0.22f);
                     hooks.pierced(hit.x + b.ox, hit.y + b.oy);
                     damage(hit, b.needle ? 6 : 30, b.needle ? 0 : 1, (b.needle ? 26 : 120) * way, 0);
@@ -223,7 +258,7 @@ final class Combat {
                     hooks.burst(b.x, b.y, !b.needle);
                     float r = b.needle ? 40 : 95;
                     for (Foe d : foes) {
-                        if (d.alive && M.hypot(d.x - b.x, d.y + d.mid() - b.y) < r) {
+                        if (d.alive && (d.kind == Foe.CORE ? d == b.target : d.gap(b.x, b.y) < r)) {
                             damage(d, b.needle ? 6 : 26, b.needle ? 0 : 2, (d.x - b.x) * 1.5f + 40, b.needle ? 0 : 150);
                         }
                     }
@@ -275,7 +310,7 @@ final class Combat {
     /** 换位：人闪到斗笠那里，原地绞杀的力道一次放尽 */
     void burstHat() {
         for (Foe d : foes) {
-            float dx = d.x - hatX, dy = d.y + d.mid() - hatY, r = M.hypot(dx, dy);
+            float dx = d.x - hatX, r = d.gap(hatX, hatY);
             if (d.alive && r < 270) damage(d, 70 - 30 * r / 270, 3, dx * 1.6f, 380);
         }
         hatPhase = HOME;
@@ -315,7 +350,7 @@ final class Combat {
 
     void eclipse() {
         ultAge = 0;
-        cleft = false;
+        cleft = severed = false;
         hatPhase = HOME; // 斗笠先回到头上
         energy = 0;
     }
@@ -364,7 +399,13 @@ final class Combat {
             }
             float front = (ultAge - Eclipse.FLOW) * 2600;
             for (Foe d : foes) {
-                if (d.alive && Math.abs(d.x - hx) < 1500 && Math.abs(d.y - hy) < 900 && Math.abs(d.x - hx) < front) damage(d, 999, 1, 160 * Math.signum(d.x - hx), 300);
+                if (d.alive && Math.abs(d.x - hx) < 1500 && Math.abs(d.y - hy) < 900 && Math.abs(d.x - hx) < front) {
+                    if (d.kind == Foe.CORE) { // 死不了的只断这一次
+                        if (severed) continue;
+                        severed = true;
+                    }
+                    damage(d, 999, 1, 160 * Math.signum(d.x - hx), 300);
+                }
             }
         }
         if (ultAge > Hero.ULT_TIME + 0.3f) ultAge = -1;
@@ -433,7 +474,7 @@ final class Combat {
             if (hatTick <= 0) {
                 hatTick = 0.10f;
                 for (Foe d : foes) {
-                    if (d.alive && M.hypot(d.x - hatX, (d.y + d.mid() - hatY) * 1.2f) < HAT_REACH) damage(d, 11, 1, 0, 0);
+                    if (d.alive && (d.kind == Foe.CORE ? d.gap(hatX, hatY) : M.hypot(d.x - hatX, (d.y + d.mid() - hatY) * 1.2f)) < HAT_REACH) damage(d, 11, 1, 0, 0);
                 }
             }
             if (hatAge > HAT_DWELL) {
@@ -459,7 +500,7 @@ final class Combat {
     private void slice(float knock) {
         for (int i = 0; i < FOES; i++) {
             Foe d = foes[i];
-            if (d.alive && (hatMask & 1 << i) == 0 && Math.abs(d.x - hatX) < 74 && Math.abs(d.y + d.mid() - hatY) < 100) {
+            if (d.alive && (hatMask & 1 << i) == 0 && Math.abs(d.x - hatX) < 58 + d.rx && Math.abs(d.y + d.mid() - hatY) < 30 + d.ry) {
                 hatMask |= 1 << i;
                 damage(d, 40, 2, knock, 0);
             }
@@ -475,7 +516,7 @@ final class Combat {
         float reach = 70 + 70 * M.smooth(0, 0.35f, u);
         for (int i = 0; i < FOES; i++) {
             Foe d = foes[i];
-            if (d.alive && (devourMask & 1 << i) == 0 && Math.abs(d.x - devourX) < reach && Math.abs(d.y + d.mid() - devourY) < reach + 40) {
+            if (d.alive && (devourMask & 1 << i) == 0 && Math.abs(d.x - devourX) < reach + d.rx - 16 && Math.abs(d.y + d.mid() - devourY) < reach + d.ry - 30) {
                 devourMask |= 1 << i;
                 damage(d, 95, 3, 520 * Math.signum(devourFar), 260);
             }
@@ -490,7 +531,7 @@ final class Combat {
         for (int i = 0; i < FOES; i++) {
             Foe d = foes[i];
             if (!d.alive || (lotusMask & 1 << i) != 0) continue;
-            float dx = d.x - lotusX, dy = d.y + d.mid() - lotusY, dist = M.hypot(dx, dy);
+            float dx = d.x - lotusX, dist = d.gap(lotusX, lotusY);
             if (dist > front) continue; // 波前还没到
             lotusMask |= 1 << i;
             float amount = lotusDamage(dist), k = amount / LOTUS_CORE, away = dx / (dist + 1);
@@ -499,6 +540,15 @@ final class Combat {
     }
 
     private void damage(Foe d, float amount, int weight, float knock, float lift) {
+        if (d.kind == Foe.CORE) {
+            float px = d.x + rng.range(-0.6f, 0.6f) * d.rx, py = d.y + d.mid() + rng.range(-0.6f, 0.6f) * d.ry;
+            float took = hooks.carved(Math.min(amount, 900), d.head, px, py, Math.signum(knock), weight);
+            if (took <= 0) return;
+            energy = Math.min(1, energy + (ultAge < 0 ? 0.00042f * Math.min(60, amount) : 0));
+            burst(Foe.CORE, px, py, 2 + 3 * weight);
+            hooks.hit(px, py, false, weight);
+            return;
+        }
         d.hp -= amount;
         d.hurt = 0.2f;
         d.vx += knock;
@@ -532,13 +582,24 @@ final class Combat {
             svy[k] = M.sin(a) * s + 120;
             srot[k] = rng.range(0, M.TAU);
             slife[k] = rng.range(0.45f, 1.1f);
-            ssize[k] = (kind == Foe.FROST ? 1 : -1) * rng.range(3, kind == Foe.FROST ? 11 : 7); // 负数画成圆点
+            boolean sharp = kind == Foe.FROST || kind == Foe.CORE;
+            ssize[k] = (sharp ? 1 : -1) * rng.range(3, sharp ? 12 : 7); // 负数画成圆点
             scol[k] = CHIPS[kind][rng.below(4)];
+        }
+    }
+
+    /** 「晦」的外壳崩下来一大片 */
+    void shed(float x, float y, int count) {
+        for (int i = 0; i < count; i++) burst(Foe.CORE, x + rng.range(-120, 120), y + rng.range(-200, 200), 1);
+        for (int i = 0; i < SHREDS; i++) if (slife[i] > 0 && ssize[i] > 0) {
+            svx[i] *= 1.5f;
+            svy[i] = svy[i] * 1.4f + 60;
         }
     }
 
     /** 人走近了，窝里的小怪才出来；走远了它们自己回去。被打散的要过好一阵才重新长出来 */
     private void populate(World world, Hero h) {
+        if (quiet) return;
         for (World.Nest n : world.nests) {
             float x = n.x * world.side, dx = Math.abs(x - h.x);
             if (n.tenant != null) {

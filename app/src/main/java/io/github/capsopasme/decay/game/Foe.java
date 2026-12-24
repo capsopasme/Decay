@@ -9,6 +9,8 @@ package io.github.capsopasme.decay.game;
  */
 final class Foe {
     static final int SHROOM = 0, FROST = 1, DRAKE = 2;
+    /** 不是小怪，是「晦」身上打得着的一处；位置由 {@link Combat} 每步摆好 */
+    static final int CORE = 3;
     static final float[] HP = {72, 125, 62};
     /** 死后演多久才腾出位置 */
     static final float[] FADE = {1.05f, 1.0f, 1.0f};
@@ -41,9 +43,18 @@ final class Foe {
     private float bumped;
     private boolean landed, tired;
     private float fromX, fromY, aimX, aimY, aimV;
+    /** 身子的半宽、半高（只有 CORE 用得着），和身子中心离脚底多高 */
+    float rx = 16, ry = 70, core;
+    boolean head;
 
     float mid() {
-        return MID[kind];
+        return kind == CORE ? core : MID[kind];
+    }
+
+    /** 离 (px,py) 多远：小怪按身子中心算，大家伙按它的边算 */
+    float gap(float px, float py) {
+        float dx = Math.abs(x - px), dy = Math.abs(y + mid() - py);
+        return kind == CORE ? M.hypot(Math.max(0, dx - rx), Math.max(0, dy - ry)) : M.hypot(dx, dy);
     }
 
     void spawn(int kind, float x, float ground, float age, float phase) {
@@ -79,10 +90,11 @@ final class Foe {
 
     /** @return 位置可以腾出来了 */
     boolean spare() {
-        return !alive && gone >= FADE[kind];
+        return kind != CORE && !alive && gone >= FADE[kind];
     }
 
     void step(float dt, World world, Hero h, Combat c) {
+        if (kind == CORE) return;
         if (!alive) {
             gone += dt;
             return;

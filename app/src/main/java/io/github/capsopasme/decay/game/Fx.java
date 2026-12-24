@@ -44,6 +44,10 @@ final class Fx {
     /** 速度线的方向（屏幕） */
     private float rushX = -1, rushY;
 
+    /** 为真时，之后发出的一切都染成赤色（那是「晦」弄出来的动静） */
+    boolean ember;
+    private final boolean[] phot = new boolean[POPS], rhot = new boolean[RINGS];
+
     private final Assets as;
 
     Fx(Assets as) {
@@ -82,6 +86,7 @@ final class Fx {
         ry[nextRing] = y;
         rage[nextRing] = 0;
         rsize[nextRing] = size;
+        rhot[nextRing] = ember;
         nextRing = (nextRing + 1) % RINGS;
     }
 
@@ -147,6 +152,7 @@ final class Fx {
         py[nextPop] = y;
         page[nextPop] = 0;
         psize[nextPop] = size;
+        phot[nextPop] = ember;
         nextPop = (nextPop + 1) % POPS;
     }
 
@@ -162,7 +168,7 @@ final class Fx {
             dvy[k] = Math.abs(M.sin(a)) * s * up;
             life[k] = max[k] = rng.range(0.3f, 0.8f);
             size[k] = rng.range(1.0f, 3.6f);
-            dcol[k] = rng.next() < violetShare ? 0xFF8A45E6 : 0xFF16111F;
+            dcol[k] = rng.next() < violetShare ? ember ? 0xFFF03A50 : 0xFF8A45E6 : ember ? 0xFF2A0A14 : 0xFF16111F;
         }
     }
 
@@ -183,7 +189,7 @@ final class Fx {
         qgrow[k] = grow;
         qrot[k] = rng.range(0, M.TAU);
         qspin[k] = rng.range(-1.1f, 1.1f);
-        int base = kind == VIOLET ? 0xFF6A34C4 : rng.next() < 0.4f ? 0xFF4A3E60 : 0xFF1E1628;
+        int base = kind == VIOLET ? ember ? 0xFFB01A34 : 0xFF6A34C4 : rng.next() < 0.4f ? ember ? 0xFF6A2A38 : 0xFF4A3E60 : ember ? 0xFF280C16 : 0xFF1E1628;
         qcol[k] = M.alpha(base, alpha);
     }
 
@@ -313,13 +319,13 @@ final class Fx {
             for (int k = 0; k < 11; k++) {
                 float a = k * M.TAU / 11 + M.hash(i * 13 + k) * 0.5f, far = psize[i] * (0.55f + 0.75f * M.hash(i * 7 + k * 3));
                 float r0 = far * e * 0.45f, r1 = far * e, w = (k % 3 == 0 ? 3.4f : 7) * psize[i] / 90 * (1 - u);
-                int c = M.alpha(k % 3 == 0 ? 0xFFF6EEFF : k % 3 == 1 ? 0xE0823CF0 : 0xF0160C28, 1 - u * u);
+                int c = M.alpha(k % 3 == 0 ? 0xFFF6EEFF : k % 3 == 1 ? phot[i] ? 0xE0F03048 : 0xE0823CF0 : 0xF0160C28, 1 - u * u);
                 batch.line(x + M.cos(a) * r0, y + M.sin(a) * r0, x + M.cos(a) * r1, y + M.sin(a) * r1, w, 0.3f, c, c);
             }
         }
         batch.end();
         for (int i = 0; i < POPS; i++) {
-            if (page[i] < 0.10f) g.glow(v.sx(px[i], 0), v.sy(py[i], 0), psize[i] * 0.42f, M.alpha(0x9CC8A0FF, 1 - page[i] / 0.10f), true);
+            if (page[i] < 0.10f) g.glow(v.sx(px[i], 0), v.sy(py[i], 0), psize[i] * 0.42f, M.alpha(phot[i] ? 0x9CFF8088 : 0x9CC8A0FF, 1 - page[i] / 0.10f), true);
         }
     }
 
@@ -377,7 +383,7 @@ final class Fx {
                     float wob = 0.75f + 0.5f * M.noise(p % 45 * 0.5f + i * 19);
                     brush.add(cx + M.cos(a) * r * k, cy + M.sin(a) * r * 0.17f * k,
                             (layer == 0 ? 11 : layer == 1 ? 4.2f : 1.3f) * wob * (1 - u) + 0.2f,
-                            M.alpha(layer == 0 ? 0x60301E48 : layer == 1 ? 0xD0140C20 : 0xD8B488FF, 1 - u));
+                            M.alpha(layer == 0 ? 0x60301E48 : layer == 1 ? 0xD0140C20 : rhot[i] ? 0xE8FF6070 : 0xD8B488FF, 1 - u));
                 }
                 brush.draw(g, as.soft, false);
             }

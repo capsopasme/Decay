@@ -2,8 +2,9 @@ package io.github.capsopasme.decay.game;
 
 /** AGSL 着色器源码。电脑预览用同一份（SkSL 兼容）。 */
 public final class Shaders {
-    public static final int SKY = 0, SMOKE = 1, CLOTH = 2, SOUL = 3, WAVE = 4, FILM = 5, ROCK = 6, HALT = 7, LENS = 8, WATER = 9, CAVE = 10;
-    public static final int COUNT = 11;
+    public static final int SKY = 0, SMOKE = 1, CLOTH = 2, SOUL = 3, WAVE = 4, FILM = 5, ROCK = 6, HALT = 7, LENS = 8, WATER = 9, CAVE = 10,
+            HUSK = 11, STAR = 12, GLARE = 13;
+    public static final int COUNT = 14;
     /** 每个着色器的浮点参数名与长度、贴图参数名 */
     public static final String[][] FLOATS = {{"res:2", "time:1", "scroll:1", "sun:2", "eclipse:1", "grow:1", "tone:3"},
             {"origin:2", "cell:1", "time:1", "size:2", "gain:1"},
@@ -15,9 +16,13 @@ public final class Shaders {
             {"frame:4", "heart:2", "ring:4", "rift:4", "tear:4", "glass:4", "swell:3"},
             {"frame:4", "focus:2", "radial:1", "split:1", "smear:2", "still:1", "grey:1", "wave:4"},
             {"time:1", "shift:1", "sun:1", "night:1", "tone:3"},
-            {"shift:2", "mouth:2", "lift:2", "time:1"}};
+            {"shift:2", "mouth:2", "lift:2", "time:1"},
+            {"time:1", "crack:1", "flash:1", "melt:1", "heat:1"},
+            {"time:1", "look:2", "open:1", "rage:1", "part:1"},
+            {"eye:2", "time:1", "power:1", "s0:4", "s1:4", "s2:4", "s3:4", "base:1"}};
     public static final String[][] CHILDREN = {{"noise"}, {"noise", "dens"}, {"noise", "tex", "vol"}, {"noise", "tex", "vol"},
-            {"noise"}, {"noise"}, {"noise"}, {"noise", "content"}, {"content"}, {"noise"}, {"noise"}};
+            {"noise"}, {"noise"}, {"noise"}, {"noise", "content"}, {"content"}, {"noise"}, {"noise"},
+            {"noise", "tex"}, {"noise"}, {"noise"}};
 
     public static final String[] SRC = {
             // ---- 宣纸天色：朱砂残日、淡墨流云、地平线的雾
@@ -501,6 +506,113 @@ public final class Shaders {
                     + "  float haze = noise.eval(float2(p.x*0.12 + shift.x*0.1 + time*4.0, w.y*0.16)).r;\n"
                     + "  col = mix(col, float3(0.30,0.27,0.40), smoothstep(-820.0, -1240.0, w.y)*(0.16 + 0.26*haze));\n"
                     + "  return half4(col*a, a);\n"
+                    + "}\n",
+            // ---- 晦的碎晶外壳：底色是原画，上面有光缓缓淌过晶面；伤得越重，裂纹里透出的火越亮；散去时从薄处烧起
+            "uniform shader noise;\n"
+                    + "uniform shader tex;\n"
+                    + "uniform float time;\n"
+                    + "uniform float crack;\n"
+                    + "uniform float flash;\n"
+                    + "uniform float melt;\n"
+                    + "uniform float heat;\n"
+                    + "half4 main(float2 p) {\n"
+                    + "  half4 c = tex.eval(p);\n"
+                    + "  if (c.a < 0.01) return half4(0.0);\n"
+                    + "  float n0 = noise.eval(p*0.52 + float2(3.0, -time*7.0)).r*0.66 + noise.eval(p*1.7).g*0.34;\n"
+                    + "  float eat = melt*1.30 - 0.24;\n"
+                    + "  float al = c.a * smoothstep(eat, eat + 0.20, n0);\n"
+                    + "  if (al < 0.004) return half4(0.0);\n"
+                    + "  float3 col = c.rgb / max(float(c.a), 0.02);\n"
+                    + "  float lum = dot(col, float3(0.45, 0.35, 0.20));\n"
+                    + "  float g = noise.eval(p*0.23 + float2(time*4.0, time*6.5)).b;\n"
+                    + "  col *= 0.78 + 0.66*smoothstep(0.48, 0.80, g);\n"
+                    + "  float r1 = abs(noise.eval(p*0.43 + float2(13.0, 5.0)).g - 0.5);\n"
+                    + "  float r2 = abs(noise.eval(p*1.07 + float2(71.0, 33.0)).r - 0.5);\n"
+                    + "  float vein = 1.0 - smoothstep(0.0, 0.008 + 0.030*crack, r1);\n"
+                    + "  vein = max(vein, 0.75*(1.0 - smoothstep(0.0, 0.006 + 0.026*crack, r2)) * smoothstep(0.25, 0.8, crack));\n"
+                    + "  float beat = 0.45 + 0.75*noise.eval(p*0.31 + float2(-time*23.0, time*17.0)).r;\n"
+                    + "  float3 hot = mix(float3(1.00,0.10,0.15), float3(1.00,0.84,0.78), vein*vein*crack);\n"
+                    + "  col += hot * vein * (0.10 + 1.25*crack) * beat;\n"
+                    + "  col += float3(1.00,0.24,0.28) * heat * (0.12 + lum);\n"
+                    + "  float burn = 1.0 - smoothstep(0.0, 0.24, n0 - eat - 0.06);\n"
+                    + "  col = mix(col, mix(float3(1.00,0.16,0.18), float3(1.00,0.90,0.82), burn*burn), burn * smoothstep(0.02, 0.16, melt));\n"
+                    + "  col = mix(col, float3(1.00,0.88,0.88), flash*clamp(0.30 + 1.1*lum, 0.0, 1.0));\n"
+                    + "  return half4(clamp(col, 0.0, 1.0)*al, al);\n"
+                    + "}\n",
+            // ---- 黑日与星瞳。坐标以日心为原点，日的半径恒为 40。part 0 是黑日本身（大小黑球都用它），part 1 是叠在上面的光
+            "uniform shader noise;\n"
+                    + "uniform float time;\n"
+                    + "uniform float2 look;\n"
+                    + "uniform float open;\n"
+                    + "uniform float rage;\n"
+                    + "uniform float part;\n"
+                    + "half4 main(float2 p) {\n"
+                    + "  float d = length(p);\n"
+                    + "  if (part < 0.5) {\n"
+                    + "    float body = 1.0 - smoothstep(38.8, 40.4, d);\n"
+                    + "    float2 q = p / 40.0;\n"
+                    + "    float z = sqrt(max(0.0, 1.0 - dot(q, q)));\n"
+                    + "    float2 s = q*(1.35 - 0.35*z) - look*0.30;\n"
+                    + "    float n = noise.eval(s*34.0 + float2(time*4.0 + 90.0, 60.0 - time*2.5)).r*0.62 + noise.eval(s*96.0 + float2(-time*8.0, time*5.0)).g*0.38;\n"
+                    + "    float3 col = mix(float3(0.016,0.004,0.012), float3(0.46,0.03,0.08), smoothstep(0.56, 0.92, n)*(0.30 + 0.70*(1.0 - z)));\n"
+                    + "    col += float3(0.86,0.10,0.14) * pow(1.0 - z, 4.0) * (0.34 + 0.5*rage);\n"
+                    + "    return half4(clamp(col, 0.0, 1.0)*body, body);\n"
+                    + "  }\n"
+                    + "  float2 dir = p / max(d, 1.0);\n"
+                    + "  float fl = noise.eval(dir*24.0 + float2(120.0 + time*9.0, 40.0 + time*13.0)).g;\n"
+                    + "  float cor = exp(-max(d - 40.0, 0.0) / (2.5 + 13.0*fl*(0.45 + rage))) * smoothstep(36.0, 41.0, d);\n"
+                    + "  float3 col = float3(1.00,0.15,0.19) * cor * (0.50 + 0.55*rage);\n"
+                    + "  float2 e = p - look*17.0;\n"
+                    + "  float ox = abs(e.x);\n"
+                    + "  float oy = abs(e.y);\n"
+                    + "  float len = 40.0 * (0.9 + 2.1*open) * (1.0 + 0.45*rage);\n"
+                    + "  float thin = 0.45 + 1.15*open;\n"
+                    + "  float st = exp(-oy/thin) * pow(clamp(1.0 - ox/len, 0.0, 1.0), 1.7) + exp(-ox/thin) * pow(clamp(1.0 - oy/(len*1.12), 0.0, 1.0), 1.7);\n"
+                    + "  st *= smoothstep(0.01, 0.10, open);\n"
+                    + "  float far = length(e);\n"
+                    + "  float core = exp(-far / (2.0 + 4.0*open)) * smoothstep(0.0, 0.15, open);\n"
+                    + "  float veil = exp(-far / (16.0 + 14.0*rage)) * open;\n"
+                    + "  col += float3(1.00,0.17,0.21) * (st*1.4 + veil*0.75) + float3(1.00,0.92,0.90) * clamp(st*st*0.8 + core*1.3, 0.0, 1.0);\n"
+                    + "  col *= smoothstep(198.0, 150.0, d);\n"
+                    + "  col = clamp(col, 0.0, 1.0);\n"
+                    + "  return half4(col, max(col.r, max(col.g, col.b)));\n"
+                    + "}\n",
+            // ---- 曝：星瞳大睁，光从它眼里泼出来，碑替人挡住一条影子。s0..s3 每格两块碑：横坐标、碑顶
+            "uniform shader noise;\n"
+                    + "uniform float2 eye;\n"
+                    + "uniform float time;\n"
+                    + "uniform float power;\n"
+                    + "uniform float4 s0;\n"
+                    + "uniform float4 s1;\n"
+                    + "uniform float4 s2;\n"
+                    + "uniform float4 s3;\n"
+                    + "uniform float base;\n"
+                    + "float hide(float2 d, float2 s) {\n"
+                    + "  float gone = s.x - eye.x;\n"
+                    + "  float past = d.x*sign(gone) - abs(gone);\n"
+                    + "  if (past <= 0.0) return 0.0;\n"
+                    + "  float y = eye.y + d.y*gone/d.x;\n"
+                    + "  return smoothstep(-2.0, 9.0 + past*0.05, y - s.y) * smoothstep(0.0, 14.0, past);\n"
                     + "}\n"
+                    + "half4 main(float2 p) {\n"
+                    + "  float2 d = p - eye;\n"
+                    + "  float r = length(d) + 1.0;\n"
+                    + "  float2 o = d / r;\n"
+                    + "  float shade = max(max(max(hide(d, s0.xy), hide(d, s0.zw)), max(hide(d, s1.xy), hide(d, s1.zw))),\n"
+                    + "                    max(max(hide(d, s2.xy), hide(d, s2.zw)), max(hide(d, s3.xy), hide(d, s3.zw))));\n"
+                    + "  float rays = noise.eval(o*30.0 + float2(time*5.0, 20.0)).r*0.6 + noise.eval(o*84.0 + float2(-time*8.0, 120.0)).g*0.4;\n"
+                    + "  float v = power * (0.34 + 0.95*smoothstep(0.34, 0.80, rays)) * (0.42 + 0.95*exp(-r / 430.0));\n"
+                    + "  float a = clamp(v, 0.0, 0.94) * (1.0 - shade);\n"
+                    + "  float3 col = mix(float3(0.94,0.10,0.15), float3(1.00,0.86,0.80), clamp(v*v*0.95, 0.0, 1.0)) * a;\n"
+                    + "  float under = exp(-max(p.y - base, 0.0) / 34.0);\n"
+                    + "  col *= under;\n"
+                    + "  a *= under;\n"
+                    + "  float dark = 0.66 * smoothstep(0.0, 0.6, power) * shade * under;\n"
+                    + "  col += float3(0.055,0.012,0.040) * dark;\n"
+                    + "  return half4(col, a + dark);\n"
+                    + "}\n",
     };
+
+    private Shaders() {
+    }
 }

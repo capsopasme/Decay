@@ -26,12 +26,15 @@ final class Scene {
     float gloom;
 
     void mood(World.Region r, float dt) {
-        if (r == null) return;
+        if (r != null) mood(r.r, r.g, r.b, r.gloom, dt);
+    }
+
+    void mood(float r, float g, float b, float dim, float dt) {
         float k = 1 - (float) Math.exp(-1.6f * dt);
-        tr += (r.r - tr) * k;
-        tg += (r.g - tg) * k;
-        tb += (r.b - tb) * k;
-        gloom += (r.gloom - gloom) * k;
+        tr += (r - tr) * k;
+        tg += (g - tg) * k;
+        tb += (b - tb) * k;
+        gloom += (dim - gloom) * k;
     }
 
     private int dusk(int day, int dark) {

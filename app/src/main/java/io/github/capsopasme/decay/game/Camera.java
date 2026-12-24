@@ -71,7 +71,7 @@ final class Camera {
      * @param ground 脚下的地面高度；悬空而且离地很远时，取人下方一段距离
      * @param wave   墨莲放出后的时间，没在放给一个大数
      */
-    void step(float dt, Hero h, float ground, float wave, float ultAge, float width, float anchor, int side) {
+    void step(float dt, Hero h, float ground, float wave, float ultAge, float width, float anchor, int side, Boss boss) {
         ref = M.approach(ref, ground, h.grounded ? 7 : 4.5f, dt);
         float rise = Math.max(0, h.y - ref), pace = M.smooth(120, 600, Math.abs(h.vx));
         float wantZoom = M.lerp(Z0, 0.80f, M.smooth(130, 500, rise));
@@ -150,12 +150,26 @@ final class Camera {
             whip -= dt;
             ow = 11;
         }
+        if (boss.framed()) { // 和「晦」对峙：两个都要在画里，离得越远退得越开
+            float apart = Math.abs(boss.x - h.x * side), z = M.clamp(width * 0.93f / (apart + 760), 0.66f, 0.80f), push = 0.3f * (wantZoom - Z0);
+            boolean stare = boss.state != Boss.FIGHT;
+            if (stare) z = M.clamp(width * 0.48f / (apart + 1), 0.62f, boss.state == Boss.WAKE && boss.age < 3.3f ? 0.94f : 0.84f);
+            wantZoom = Math.min(z + Math.max(-0.05f, push), z + 0.06f);
+            float gap = (boss.x - h.x * side) * wantZoom, at = stare ? width * (gap > 0 ? 0.60f : 0.40f) - gap : width / 2 - gap * 0.5f; // 人在画面上的真实横坐标
+            at = M.clamp(at, width * (stare ? 0.09f : 0.19f), width * (stare ? 0.88f : 0.66f)); // 靠右时别被按键挡住
+            wantOff = (side > 0 ? at : width - at) - anchor;
+            wantY = ref + Math.max(0, rise - 200) * 0.5f;
+            wantRoll *= 0.4f;
+            zw = Math.max(zw, 3.4f);
+            ow = Math.max(3.2f, Math.min(ow, 7));
+        }
         if (Eclipse.showing(ultAge)) { // 蚀日：一镜到底，沿着关键点平滑推拉
             int k = 0;
             while (k + 2 < PATH.length && ultAge > PATH[k + 1][0]) k++;
             float[] a = PATH[k], b = PATH[k + 1];
             float u = M.smooth(a[0], b[0], ultAge);
             wantZoom = M.lerp(a[1], b[1], u);
+            if (boss.framed()) wantZoom *= 1 - 0.20f * M.smooth(1.9f, 2.5f, ultAge); // 退到把「晦」也看全：它的眼睛正慢慢转过来
             wantOff = width * M.lerp(a[2], b[2], u) - anchor;
             wantY = frame(h.y + M.lerp(a[3], b[3], u), M.lerp(a[4], b[4], u), wantZoom);
             wantRoll = M.lerp(a[5], b[5], u);
