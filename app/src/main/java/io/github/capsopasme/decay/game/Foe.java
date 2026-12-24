@@ -241,6 +241,7 @@ final class Foe {
             y = M.approach(y, sky, 3, dt);
             tilt = near ? -0.10f : 0.04f;
             if (!near) t = 0;
+            else if (t > 4.5f) tired = true; // 轮不到它出手，跟久了也就算了
             else if (t > 1.0f && cool <= 0 && gap > 120 && !tired && c.turn()) go(WIND);
         } else if (act == WIND) {
             vx = M.approach(vx, h.vx, 8, dt);

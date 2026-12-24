@@ -532,6 +532,9 @@ final class Combat {
     }
 
     private void spawn(int kind, float x, float ground) {
+        int flying = 0;
+        for (Foe d : foes) if (d.alive && d.kind == Foe.DRAKE) flying++;
+        if (kind == Foe.DRAKE && flying >= 2) kind = Foe.SHROOM; // 天上最多两只，不然太挤
         for (Foe d : foes) {
             if (!d.spare()) continue;
             d.spawn(kind, x, ground, rng.range(0, 5), rng.range(0, M.TAU));
