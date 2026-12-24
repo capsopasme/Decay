@@ -13,6 +13,8 @@ final class Soul {
     /** 0 凝实，1 化开 */
     float melt;
     float time, layer;
+    /** 画面此刻是不是左右翻着画的（主角朝左）：光永远从真实的那一侧来 */
+    float side = 1;
 
     /** 贴图 +x、+y 在屏幕上的方向（不必归一） */
     void axes(float xx, float xy, float yx, float yy) {
@@ -22,12 +24,12 @@ final class Soul {
     /** 往参数表里写 朝向(4)、招式光(4)、暖光(1) */
     void light(float[] out, int o, float xx, float xy, float yx, float yy) {
         float a = M.hypot(xx, xy) + 1e-4f, b = M.hypot(yx, yy) + 1e-4f;
-        out[o] = xx / a;
+        out[o] = side * xx / a;
         out[o + 1] = xy / a;
-        out[o + 2] = yx / b;
+        out[o + 2] = side * yx / b;
         out[o + 3] = yy / b;
         float d = (float) Math.sqrt(lampX * lampX + lampY * lampY + lampZ * lampZ) + 1e-4f;
-        out[o + 4] = lampX / d;
+        out[o + 4] = side * lampX / d;
         out[o + 5] = lampY / d;
         out[o + 6] = lampZ / d;
         out[o + 7] = lamp;

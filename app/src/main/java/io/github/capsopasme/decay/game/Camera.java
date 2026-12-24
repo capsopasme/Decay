@@ -5,7 +5,7 @@ package io.github.capsopasme.decay.game;
  * 震动按“创伤值”的平方衰减，用平滑噪声驱动；打击时再给一记带方向的顿挫。
  */
 final class Camera {
-    private static final float Z0 = 1.04f;
+    private static final float Z0 = 1.0f;
 
     /** 世界层放大倍数、倾斜（弧度） */
     float zoom = Z0, roll;
@@ -15,6 +15,11 @@ final class Camera {
 
     /** 猛震一下，0..1，多次不叠加只取大 */
     void shake(float amount) {
+        trauma = Math.max(trauma, amount);
+    }
+
+    /** 持续的隆隆震动：每步都要续上 */
+    void rumble(float amount) {
         trauma = Math.max(trauma, amount);
     }
 
@@ -35,6 +40,16 @@ final class Camera {
         whip = 0.35f;
     }
 
+    /** 主角转身：人在画面上的位置不动，镜头随后慢慢移过去，把前方让出来 */
+    void flip(float width, float anchor) {
+        off = width - 2 * anchor - off;
+        offV = -offV;
+        roll = -roll;
+        rollV = -rollV;
+        kx = -kx;
+        kvx = -kvx;
+    }
+
     private float whip;
 
     /** 让世界高度 worldY 落在画面高度 screenY 处，镜头该升到多高 */
@@ -44,7 +59,7 @@ final class Camera {
 
     void snap(float height) {
         ref = height;
-        y = height * 0.8f;
+        y = height;
         yV = offV = zoomV = rollV = 0;
     }
 
@@ -53,16 +68,17 @@ final class Camera {
     }
 
     /**
-     * @param ground 脚下（悬空时取最近踩过的）地面高度
-     * @param pit    脚下是空的
+     * @param ground 脚下的地面高度；悬空而且离地很远时，取人下方一段距离
      * @param wave   墨莲放出后的时间，没在放给一个大数
      */
-    void step(float dt, Hero h, float ground, boolean pit, float wave, float ultAge, float width, float anchor) {
-        ref = M.approach(ref, ground, 5, dt);
-        float rise = Math.max(0, h.y - ref);
-        float wantZoom = M.lerp(Z0, 0.78f, M.smooth(130, 500, rise));
-        float wantY = ref * 0.8f + Math.max(0, rise - 80) * 0.72f;
-        float wantOff = 0, wantRoll = 0, zw = 4.6f, yw = 7.5f, ow = 4.2f, rw = 6;
+    void step(float dt, Hero h, float ground, float wave, float ultAge, float width, float anchor, int side, Boss boss) {
+        ref = M.approach(ref, ground, h.grounded ? 7 : 4.5f, dt);
+        float rise = Math.max(0, h.y - ref), pace = M.smooth(120, 600, Math.abs(h.vx));
+        float wantZoom = M.lerp(Z0, 0.80f, M.smooth(130, 500, rise));
+        float wantY = ref + Math.max(0, rise - 80) * 0.72f;
+        // 跑起来把前方让出来，站住了人就往中间靠一靠
+        // 朝左时右下角是一片按键，人再往中间收一点
+        float wantOff = (1 - pace) * width * 0.09f + (side < 0 ? width * 0.05f : 0), wantRoll = 0, zw = 4.6f, yw = 7.5f, ow = 2.6f, rw = 6;
         switch (h.state) {
             case Hero.RUN:
                 wantZoom -= 0.02f;
@@ -100,7 +116,7 @@ final class Camera {
                 zw = 9;
                 break;
             case Hero.DIVE: // 镜头抢在前面往下甩
-                wantY = ref * 0.8f + rise * 0.30f;
+                wantY = ref + rise * 0.30f;
                 wantRoll = 2.4f;
                 rw = 10;
                 yw = 10;
@@ -121,7 +137,8 @@ final class Camera {
             default:
                 break;
         }
-        if (pit && h.y < ref) wantY = Math.max(ref * 0.8f - 380, h.y + 40);
+        if (h.y < ref) wantY = h.y; // 坠下去时镜头跟着
+        if (h.grounded) wantY += M.clamp(h.slope * h.vx * 0.46f, -460, 260); // 顺着坡跑得快时抢在前面，不然人会滑出画面
         if (h.state == Hero.LOTUS && h.t < 0.13f) { // 莲：先收后放
             wantZoom = 1.34f;
             zw = 16;
@@ -133,12 +150,26 @@ final class Camera {
             whip -= dt;
             ow = 11;
         }
+        if (boss.framed()) { // 和「晦」对峙：两个都要在画里，离得越远退得越开
+            float apart = Math.abs(boss.x - h.x * side), z = M.clamp(width * 0.93f / (apart + 760), 0.66f, 0.80f), push = 0.3f * (wantZoom - Z0);
+            boolean stare = boss.state != Boss.FIGHT;
+            if (stare) z = M.clamp(width * 0.48f / (apart + 1), 0.62f, boss.state == Boss.WAKE && boss.age < 3.3f ? 0.94f : 0.84f);
+            wantZoom = Math.min(z + Math.max(-0.05f, push), z + 0.06f);
+            float gap = (boss.x - h.x * side) * wantZoom, at = stare ? width * (gap > 0 ? 0.60f : 0.40f) - gap : width / 2 - gap * 0.5f; // 人在画面上的真实横坐标
+            at = M.clamp(at, width * (stare ? 0.09f : 0.19f), width * (stare ? 0.88f : 0.66f)); // 靠右时别被按键挡住
+            wantOff = (side > 0 ? at : width - at) - anchor;
+            wantY = ref + Math.max(0, rise - 200) * 0.5f;
+            wantRoll *= 0.4f;
+            zw = Math.max(zw, 3.4f);
+            ow = Math.max(3.2f, Math.min(ow, 7));
+        }
         if (Eclipse.showing(ultAge)) { // 蚀日：一镜到底，沿着关键点平滑推拉
             int k = 0;
             while (k + 2 < PATH.length && ultAge > PATH[k + 1][0]) k++;
             float[] a = PATH[k], b = PATH[k + 1];
             float u = M.smooth(a[0], b[0], ultAge);
             wantZoom = M.lerp(a[1], b[1], u);
+            if (boss.framed()) wantZoom *= 1 - 0.20f * M.smooth(1.9f, 2.5f, ultAge); // 退到把「晦」也看全：它的眼睛正慢慢转过来
             wantOff = width * M.lerp(a[2], b[2], u) - anchor;
             wantY = frame(h.y + M.lerp(a[3], b[3], u), M.lerp(a[4], b[4], u), wantZoom);
             wantRoll = M.lerp(a[5], b[5], u);
@@ -163,10 +194,11 @@ final class Camera {
 
     /** 蚀日的镜头路线：{时刻, 倍数, 人在画面横向几分之几, 对准人身上多高, 那一点落在画面多高, 倾斜} */
     private static final float[][] PATH = {
-            {0, 1.02f, 0.33f, 74, 380, 0}, {0.40f, 1.42f, 0.42f, 96, 352, -1.2f}, {1.12f, 2.05f, 0.47f, 104, 356, -2.4f}, // 随着三印越推越近
-            {1.95f, 0.92f, 0.33f, 84, 372, 0.4f}, // 掌心一推，随球面一起拉开，看见整片冻住的战场
-            {2.30f, 0.98f, 0.33f, 84, 372, 0.8f}, {2.95f, 0.95f, 0.35f, 84, 380, -1.0f}, {3.45f, 1.02f, 0.36f, 84, 376, -0.6f},
-            {3.95f, 0.96f, 0.34f, 78, 384, 0}, {4.5f, 1.0f, 0.31f, 70, 400, 0}};
+            {0, 1.0f, 0.33f, 74, 380, 0}, {0.55f, 1.46f, 0.42f, 92, 360, -1.0f}, {1.45f, 2.05f, 0.45f, 104, 356, -2.6f}, // 随着三印越推越近
+            {1.78f, 2.20f, 0.40f, 106, 356, -2.0f}, // 停在指尖
+            {2.62f, 0.86f, 0.36f, 84, 384, 1.2f}, // 涟漪越荡越快，镜头跟着退出去，露出整片冻住的天地
+            {3.00f, 0.96f, 0.35f, 84, 380, 0.6f}, {3.16f, 1.14f, 0.38f, 84, 376, -2.6f}, // 崩开的一瞬猛地一顶
+            {4.12f, 0.92f, 0.35f, 84, 384, -0.5f}, {4.50f, 1.22f, 0.40f, 88, 372, 1.0f}, {4.72f, 0.94f, 0.35f, 80, 384, -0.4f}, {5.5f, 1.0f, 0.33f, 70, 400, 0}};
 
     /** 把镜头写进 view，返回本帧的倾斜角 */
     float place(View view, float heroX, float anchor, float time) {
@@ -175,8 +207,8 @@ final class Camera {
         float drift = M.noise(time * 0.55f) - 0.5f, sway = M.noise(time * 0.43f + 50) - 0.5f;
         view.camX = heroX - anchor - off;
         view.camY = y;
-        view.shakeX = 30 * s * (M.noise(n) - 0.5f) + 3 * drift + kx;
-        view.shakeY = 26 * s * (M.noise(n + 91) - 0.5f) + 3 * sway + ky;
+        view.shakeX = 34 * s * (M.noise(n) - 0.5f) + 3 * drift + kx;
+        view.shakeY = 30 * s * (M.noise(n + 91) - 0.5f) + 3 * sway + ky;
         return roll + (2.4f * s * (M.noise(n + 37) - 0.5f) + 0.2f * drift) * M.DEG;
     }
 

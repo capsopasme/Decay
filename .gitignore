@@ -7,3 +7,4 @@ local.properties
 __pycache__/
 tools/art/*.jpeg
 tools/art/cloak.png
+tools/art/boss_*.png

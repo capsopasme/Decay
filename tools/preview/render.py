@@ -136,7 +136,7 @@ def work():
         for spec in floats:
             name, n = spec.split(":")
             n = int(n)
-            builder.setUniform(name, float(u[k]) if n == 1 else (skia.V2 if n == 2 else skia.V4)(*u[k:k + n]))
+            builder.setUniform(name, float(u[k]) if n == 1 else {2: skia.V2, 3: skia.V3, 4: skia.V4}[n](*u[k:k + n]))
             k += n
         return builder, children
 

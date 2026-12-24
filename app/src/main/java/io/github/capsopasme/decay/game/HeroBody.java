@@ -91,11 +91,22 @@ final class HeroBody {
         sleeveF.v.shift(dx, dy);
     }
 
+    /** 主角转身：身上挂着的一切跟着镜像 */
+    void flip(Rig rig) {
+        robe.flip();
+        lining.flip();
+        for (Streamer s : streamers) s.v.flip();
+        skirt.v.flip();
+        Sleeve.flip(sleeveN, sleeveF);
+        smoke.flip(rig.x(Rig.PELVIS));
+        soul.lampX = -soul.lampX;
+    }
+
     private float[] eyePos(Rig rig) {
         float[] ax = rig.ax;
         float f = 5f * S, u = 19.5f * S;
         tmp2[0] = rig.x(Rig.NECK) + ax[Rig.HEAD_F * 3] * f + ax[Rig.HEAD_U * 3] * u
-                - Rig.OBL_X * (rig.z(Rig.NECK) + ax[Rig.HEAD_F * 3 + 2] * f);
+                - rig.oblX * (rig.z(Rig.NECK) + ax[Rig.HEAD_F * 3 + 2] * f);
         tmp2[1] = rig.y(Rig.NECK) + ax[Rig.HEAD_F * 3 + 1] * f + ax[Rig.HEAD_U * 3 + 1] * u;
         return tmp2;
     }
@@ -105,7 +116,7 @@ final class HeroBody {
     // ---------------------------------------------------------------- 模拟（固定步长 1/120）
 
     void step(Rig rig, float vx, float vy, float spread, float time, boolean aura) {
-        float airX = -165 + 16 * M.sin(time * 0.7f), airY = 26 + 18 * M.sin(time * 0.5f + 1);
+        float airX = M.lerp(-96, -165, M.clamp((Math.abs(vx) + Math.abs(vy)) / 420, 0, 1)) + 16 * M.sin(time * 0.7f), airY = 26 + 18 * M.sin(time * 0.5f + 1);
         float[] ax = rig.ax;
         float bx = -ax[Rig.TORSO_F * 3] * 0.6f - 0.55f, by = -ax[Rig.TORSO_F * 3 + 1] * 0.55f + 0.05f;
         float bd = M.hypot(bx, by) + 1e-4f;
@@ -159,7 +170,7 @@ final class HeroBody {
             int j = EMIT[i];
             float puff = breath * (0.4f + 1.2f * M.noise(time * 2.4f + i * 17.3f));
             float ox = rng.range(-9, 9), oy = rng.range(-7, 7);
-            float x = rig.x(j) - Rig.OBL_X * rig.z(j) + ox - 6, y = rig.y(j) + oy;
+            float x = rig.x(j) - rig.oblX * rig.z(j) + ox - 6, y = rig.y(j) + oy;
             smoke.emit(x, y, EMIT_R[i], EMIT_DARK[i] * puff * dt * 1.7f, EMIT_VIOLET[i] * puff * dt * 1.5f);
         }
         // 三团绕身旋转的气旋：护身的那一圈
@@ -195,7 +206,7 @@ final class HeroBody {
 
     /** 3D 单位向量投到屏幕（y 向下） */
     private static void project(Rig rig, int axis, float minLen, float[] out) {
-        float x = rig.ax[axis * 3] - Rig.OBL_X * rig.ax[axis * 3 + 2];
+        float x = rig.ax[axis * 3] - rig.oblX * rig.ax[axis * 3 + 2];
         float y = -rig.ax[axis * 3 + 1] + Rig.OBL_Y * rig.ax[axis * 3 + 2];
         float d = M.hypot(x, y);
         if (d < minLen) {
@@ -424,10 +435,18 @@ final class HeroBody {
 
     private void head(Gfx g, View v, Rig rig, int color) {
         project(rig, Rig.HEAD_F, 0.9f, fw);
+        if (Math.abs(fw[0]) < 0.8f && up(rig) > 0.6f) { // 转身转到正对着人的那一瞬：斗笠是圆的，不会变窄
+            fw[0] = 0.86f * M.sign(fw[0]);
+            fw[1] *= 0.25f;
+        }
         project(rig, Rig.HEAD_U, 0.62f, up);
         float nx = px(v, rig, Rig.NECK) + up[0] * 4 * S, ny = py(v, rig, Rig.NECK) + up[1] * 4 * S;
         sprite(g, as.head, ArtMeta.HEAD, nx, ny, fw[0], fw[1], up[0], up[1], 0.4f, 0.4f, color, NEAR);
         if (!hatAway) sprite(g, as.hat, ArtMeta.HAT, nx, ny, fw[0], fw[1], up[0], up[1], 0.4f, 0.4f, color, NEAR);
+    }
+
+    private static float up(Rig rig) {
+        return rig.ax[Rig.HEAD_U * 3 + 1];
     }
 
     /** 斗笠脱手时的位置和缩放，供笠刃飞行用 */
@@ -501,6 +520,12 @@ final class HeroBody {
         eye(g, v, rig);
     }
 
+    /** 水里的倒影：只要披风和身子，不带气和光 */
+    void mirage(Gfx g, View v, Rig rig, float alpha) {
+        robe.draw(g, v, as, soul, M.alpha(0xFF8880AC, alpha));
+        body(g, v, rig, true, 0xFF9A90BC, alpha);
+    }
+
     /** 疾步时脚下拖出的一股墨烟（原画里那团），起伏着向后甩 */
     void groundWisp(Gfx g, View v, float x, float y) {
         if (groundInk < 0.02f) return;
@@ -545,7 +570,7 @@ final class HeroBody {
     /** 某一刻的淡墨身影：本体 + 主披风的走向 */
     static final class Ghost {
         final Rig rig = new Rig();
-        final float[] cape = new float[Mantle.N * Mantle.ROWS * 3];
+        final float[] cape = new float[Mantle.N * Mantle.ROWS * 3], face = new float[Mantle.N];
         float age = 1e9f, life = 0.3f, strength = 0.5f;
         int tint;
     }
@@ -553,12 +578,13 @@ final class HeroBody {
     void capture(Ghost ghost, Rig rig, int tint) {
         ghost.rig.copyFrom(rig);
         System.arraycopy(robe.v.p, 0, ghost.cape, 0, ghost.cape.length);
+        robe.copyFace(ghost.face);
         ghost.age = 0;
         ghost.tint = tint;
     }
 
     void drawGhost(Gfx g, View v, Ghost ghost, float alpha) {
-        robe.mesh(g, v, as, soul, ghost.cape, M.alpha(ghost.tint, alpha), 1);
+        robe.mesh(g, v, as, soul, ghost.cape, ghost.face, M.alpha(ghost.tint, alpha), 1);
         float melt = soul.melt;
         soul.melt = 0.55f;
         body(g, v, ghost.rig, false, ghost.tint, alpha);

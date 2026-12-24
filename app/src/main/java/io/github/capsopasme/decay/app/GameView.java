@@ -32,6 +32,25 @@ final class GameView extends View implements Choreographer.FrameCallback {
         game = new Game(this::haptic, System.nanoTime(), new Assets(n -> CanvasGfx.load(c.getAssets(), n)));
     }
 
+    /**
+     * 从地图某处、或者直接从「晦」的某一段开始，模拟器上测试用。
+     * 例：adb shell am start -n …/.app.MainActivity --es at 30500,2100 --es duel 2,6
+     */
+    void begin(String at, String duel) {
+        try {
+            if (at != null) {
+                String[] p = at.split(",");
+                game.start(Float.parseFloat(p[0]), Float.parseFloat(p[1]));
+            }
+            if (duel != null) {
+                String[] p = duel.split(",");
+                game.duel(Integer.parseInt(p[0]), Integer.parseInt(p[1]));
+            }
+        } catch (RuntimeException e) {
+            Log.w(TAG, "起始位置看不懂，照常开始 at=" + at + " duel=" + duel);
+        }
+    }
+
     private void haptic(int strength) {
         if (!vibrator.hasVibrator()) return;
         int effect = strength >= 3 ? VibrationEffect.EFFECT_HEAVY_CLICK

@@ -36,11 +36,16 @@ public final class Poses {
             float[][] r = new float[8][];
             for (int i = 0; i < 8; i++) {
                 r[i] = new float[Pose.COUNT];
-                Pose.run(i / 8f * M.TAU, 76, 0, r[i]);
+                Pose.run(i / 8f * M.TAU, 76, 0, 0, r[i]);
             }
             return r;
         }
         switch (what) {
+            case "walk": {
+                float[][] r = new float[8][Pose.COUNT];
+                for (int i = 0; i < 8; i++) Pose.walk(i / 8f * M.TAU, 60, 0, 0, r[i]);
+                return r;
+            }
             case "flip":
                 return clip(Hero.FLIP_CLIP, 0, Hero.FLIP_TIME, 10);
             case "vault":
@@ -51,7 +56,7 @@ public final class Poses {
                 return new float[][]{Pose.LEAP_PUSH, Pose.LEAP, m, Pose.LEAP_FALL, Pose.DESCEND, Pose.REACH, Pose.GLIDE,
                         Pose.WINDUP, Pose.DIVE, Pose.CLING};
             case "ground":
-                return new float[][]{Pose.IDLE, Pose.SLAM, Pose.SLAM_HOLD, Pose.DASH_IN, Pose.DASH, Pose.SLIDE};
+                return new float[][]{Pose.IDLE, Pose.STOP, Pose.SKID, Pose.SLAM, Pose.SLAM_HOLD, Pose.DASH_IN, Pose.DASH, Pose.SLIDE};
             case "cut":
                 return new float[][]{Pose.FLICK_WIND, Pose.FLICK, Pose.FLICK_END, Pose.SWEEP_WIND, Pose.SWEEP,
                         Pose.SWEEP_END, Pose.SEAL, Pose.POINT, Pose.CLOSE, Pose.CATCH};
@@ -59,11 +64,35 @@ public final class Poses {
                 return new float[][]{Pose.HAT_WIND, Pose.HAT_THROW, Pose.HAT_END, Pose.CALL_WIND, Pose.CALL, Pose.CALL_END,
                         Pose.LOTUS_GATHER, Pose.LOTUS_BURST, Pose.LOTUS_END};
             case "ult":
-                return new float[][]{Pose.ULT_RISE, Pose.RITE_A, Pose.RITE_B, Pose.RITE_C, Pose.ULT_HALT, Pose.ULT_AIM, Pose.ULT_CUT,
-                        Pose.ULT_SHUT, Pose.ULT_REST};
+                return new float[][]{Pose.RITE_OPEN, Pose.RITE_A, Pose.RITE_B, Pose.RITE_TURN, Pose.RITE_SWAP, Pose.RITE_C, Pose.ULT_HALT, Pose.ULT_STILL,
+                        Pose.ULT_AIM, Pose.ULT_CUT, Pose.ULT_HOLD, Pose.ULT_SHUT};
             default:
                 throw new IllegalArgumentException(what);
         }
+    }
+
+    /** 只画地形：以 (x,y) 为画面中心、按 zoom 缩放 */
+    public static void chart(Gfx g, Assets as, float x, float y, float zoom) {
+        World world = new World();
+        Scene scene = new Scene(as);
+        View v = new View();
+        float w = 1600, h = 720;
+        v.time = v.clock = 3.7f;
+        v.camX = x - w / 2;
+        v.camY = y;
+        v.base = h / 2;
+        scene.sunX = 1120;
+        scene.sunY = 200;
+        for (int i = 0; i < 60; i++) scene.mood(world.regionAt(x, y), 0.1f);
+        scene.sky(g, v, w, h, 0);
+        g.save();
+        g.translate(w / 2 * (1 - zoom), h / 2 * (1 - zoom));
+        g.affine(zoom, 0, 0, zoom, 0, 0);
+        scene.look(v, w, h, zoom, w / 2, h / 2);
+        scene.ground(g, v, world, 1e7f, 0, 0);
+        scene.front(g, v, world, 1e7f, 0, 0);
+        for (World.Nest n : world.nests) g.circle(v.sx(n.x, 0), v.sy(n.y + 30, 0), 16, n.kind == 0 ? 0xFFB04090 : n.kind == 1 ? 0xFF40A0D0 : 0xFF40B060);
+        g.restore();
     }
 
     private static float[][] clip(Clip c, float a, float b, int n) {

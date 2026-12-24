@@ -8,9 +8,11 @@ final class View {
     float base = 570;
     /** time 是天地的钟，时停时不走；clock 是主角自己的钟 */
     float time, clock, shakeX, shakeY;
+    /** 斜投影的横向系数，跟着主角转身 */
+    float obl = Rig.OBL_X;
 
     float sx(float x, float z) {
-        return x - camX - Rig.OBL_X * z + shakeX;
+        return x - camX - obl * z + shakeX;
     }
 
     float sy(float y, float z) {

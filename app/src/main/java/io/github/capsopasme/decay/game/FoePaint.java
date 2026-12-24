@@ -85,7 +85,7 @@ final class FoePaint {
         int day = M.mix(0xFFF6F2FA, 0xFF7468AC, dark);
         spores(g, v, c);
         for (Foe d : c.foes) {
-            if (d.spare()) continue;
+            if (d.spare() || d.kind == Foe.CORE) continue;
             float x = v.sx(d.x, 0), y = v.sy(d.y, 0);
             if (x < -420 || x > screenW + 520) continue;
             if (d.alive && d.floor > -9999) shadow(g, v, d);

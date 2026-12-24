@@ -50,6 +50,10 @@ public final class Pose {
 
     // ---------------------------------------------------------------- 站立与腾空
 
+    /** 急停：身子后沉，前脚蹬住往前滑，手仍负着 */
+    static final float[] STOP = of(-13, 6, 14, 12, -13, -42, 8, 52, -44, 8, 54, 44, 6, 22, -4, 2, 7, 62, 22);
+    /** 转身：已经朝向新的一边，身子还在往后滑，弓步沉住 */
+    static final float[] SKID = of(20, 4, 6, -12, -20, -58, 12, 18, -66, 12, 22, 56, 7, 76, 2, -40, 7, 34, 40);
     static final float[] IDLE = of(0, 2, 12, 8, 0, -42, 8, 52, -44, 8, 54, 9, 6, 4, 0, -11, 7, 5, 0);
 
     /** 跃空：像被风托起来，身形不散，只提一膝 */
@@ -113,16 +117,25 @@ public final class Pose {
     static final float[] LOTUS_BURST = of(-3, -10, 8, 18, 10, 12, 16, 18, -44, 8, 54, 14, 6, 34, 54, -8, 5, 14, 60);
     static final float[] LOTUS_END = of(0, -6, 10, 12, 4, -20, 12, 34, -44, 8, 54, 16, 6, 30, 40, -10, 6, 18, 48);
 
-    /** 蚀日。凌空负手升起，双手当胸连结三印，单掌前推，一指划过，握拳，最后仍是负手 */
-    static final float[] ULT_RISE = of(0, -4, 10, 0, 6, -42, 8, 52, -44, 8, 54, 20, 6, 42, 50, -5, 5, 16, 58);
-    static final float[] RITE_A = of(0, 4, 4, 15, 6, 40, 1, 92, 34, 1, 96, 20, 6, 42, 50, -5, 5, 16, 58);
-    static final float[] RITE_B = of(-2, 2, 6, 10, 6, 62, 2, 102, 50, 1, 116, 20, 6, 42, 50, -5, 5, 16, 58);
-    static final float[] RITE_C = of(0, 6, 8, 18, 6, 50, 1, 122, 24, 4, 82, 20, 6, 42, 50, -5, 5, 16, 58);
-    static final float[] ULT_HALT = of(5, -4, -12, -6, 8, 86, 6, 4, -44, 8, 54, 26, 6, 48, 48, -12, 5, 18, 58);
-    static final float[] ULT_AIM = of(-2, -8, 14, 4, 8, 118, 8, 34, -44, 8, 54, 20, 6, 42, 52, -9, 5, 16, 60);
-    static final float[] ULT_CUT = of(8, -4, -16, -4, 4, 58, 10, 0, -46, 8, 52, 30, 6, 52, 44, -18, 6, 18, 58);
-    static final float[] ULT_SHUT = of(0, 5, 12, 22, 4, 34, 6, 96, -44, 8, 54, 20, 6, 42, 50, -6, 5, 16, 58);
-    static final float[] ULT_REST = of(0, 4, 14, 24, 2, -42, 8, 52, -44, 8, 54, 14, 6, 26, 52, -8, 5, 14, 58);
+    /**
+     * 蚀日。双手从身后滑到身侧，合于胸前；一手指天、一手承地；两手各走半圆、上下相易；收成单手剑指立在眉心，
+     * 另一只手已经回到身后。然后只伸一指，点出去。之后的拂袖、合指都只用这一只手，人几乎不动。
+     */
+    static final float[] ULT_RISE = turn(of(0, -4, 10, 4, 6, -30, 16, 34, -32, 16, 36, 20, 6, 42, 50, -5, 5, 16, 58), 0, 0, 6);
+    static final float[] RITE_OPEN = turn(of(-2, -8, 2, 8, 8, 24, 46, 30, 20, 46, 32, 20, 6, 42, 50, -5, 5, 16, 58), 0, 0, 14);
+    static final float[] RITE_A = turn(of(0, 3, 4, 14, 7, 42, 2, 88, 38, 2, 92, 20, 6, 42, 50, -5, 5, 16, 58), 0, 0, 10);
+    static final float[] RITE_B = turn(of(-3, -6, 14, -4, 9, 142, 6, 44, 18, 5, 74, 22, 6, 44, 50, -6, 5, 16, 58), 0, 0, 4);
+    static final float[] RITE_TURN = turn(of(-1, -4, -4, 4, 9, 92, 14, 18, 84, 22, 22, 22, 6, 44, 50, -6, 5, 16, 58), 0, 0, 10);
+    static final float[] RITE_SWAP = turn(of(-2, -5, -12, 2, 8, 26, 10, 66, 134, 8, 48, 21, 6, 43, 50, -6, 5, 16, 58), 0, 0, 12);
+    static final float[] RITE_C = turn(of(0, 3, 8, 16, 7, 52, 2, 122, -44, 8, 54, 20, 6, 42, 50, -5, 5, 16, 58), 0, 0, 4);
+    static final float[] ULT_REACH = turn(of(3, -2, -4, 2, 7, 74, 4, 46, -44, 8, 54, 23, 6, 45, 50, -8, 5, 17, 58), 0, 0, 2);
+    static final float[] ULT_HALT = turn(of(4, -3, -14, -5, 7, 87, 5, 5, -44, 8, 54, 25, 6, 47, 49, -11, 5, 18, 58), 0, 0, 0);
+    static final float[] ULT_STILL = turn(of(-2, -4, 10, 18, 5, 10, 12, 16, -44, 8, 54, 16, 6, 34, 52, -7, 5, 14, 60), 0, 0, 16);
+    static final float[] ULT_AIM = turn(of(3, 5, 24, 12, 4, -8, 10, 74, -44, 8, 54, 20, 6, 42, 52, -9, 5, 16, 60), 0, 0, 18);
+    static final float[] ULT_CUT = turn(of(-3, -12, -18, -6, 7, 116, 14, 2, -46, 8, 52, 30, 6, 52, 44, -18, 6, 18, 58), 0, 0, -8);
+    static final float[] ULT_HOLD = turn(of(-2, -8, -8, 2, 6, 96, 12, 16, -45, 8, 53, 24, 6, 46, 48, -12, 6, 18, 58), 0, 0, -2);
+    static final float[] ULT_SHUT = turn(of(0, 3, 12, 20, 5, 48, 4, 98, -44, 8, 54, 20, 6, 42, 50, -6, 5, 16, 58), 0, 0, 6);
+    static final float[] ULT_REST = turn(of(0, 2, 14, 24, 2, -42, 8, 52, -44, 8, 54, 14, 6, 26, 52, -8, 5, 14, 58), 0, 0, 12);
 
     // ---------------------------------------------------------------- 疾走
 
@@ -140,17 +153,45 @@ public final class Pose {
      * @param travel 一次着地期间身体前进的距离（骨架单位）
      * @param dip    重心额外压低多少（落地卸力）
      */
-    static void run(float phase, float travel, float dip, float[] out) {
+    static void run(float phase, float travel, float dip, float slope, float[] out) {
         float s2 = M.sin(phase * 2 - 0.9f);
         float[] p = of(43, 9, 7, -38, HIP_H - Rig.PELVIS_H - 1.6f * s2 - dip,
                 -92, 9, 4, -104, 12, 6, 0, 4, 0, 0, 0, 4, 0, 0);
         System.arraycopy(p, 0, out, 0, COUNT);
         float hip = Rig.PELVIS_H + out[PY];
-        stride(phase / M.TAU, travel, hip, out, N_HIP);
-        stride(phase / M.TAU + 0.5f, travel, hip, out, F_HIP);
+        out[LEAN] += 9 * slope;
+        out[HEAD] -= 9 * slope;
+        stride(phase / M.TAU, travel, hip, slope, out, N_HIP);
+        stride(phase / M.TAU + 0.5f, travel, hip, slope, out, F_HIP);
     }
 
-    private static void stride(float u, float travel, float hip, float[] out, int leg) {
+    static final float WALK_DUTY = 0.60f;
+
+    /** 踱步：负手而行，步子不大，身子不起伏，像在自家院子里走 */
+    static void walk(float phase, float travel, float dip, float slope, float[] out) {
+        float s = M.sin(phase), s2 = M.sin(phase * 2 + 0.6f);
+        float[] p = of(1, 1, 12 + 4 * s, 6, -2.4f - 1.1f * s2 - dip, -42, 8, 52, -44, 8, 54, 0, 5, 0, 0, 0, 5, 0, 0);
+        System.arraycopy(p, 0, out, 0, COUNT);
+        float hip = Rig.PELVIS_H + out[PY];
+        for (int leg = N_HIP, k = 0; k < 2; k++, leg = F_HIP) {
+            float u = phase / M.TAU + 0.5f * k, x, y, toe;
+            u -= (float) Math.floor(u);
+            if (u < WALK_DUTY) { // 足跟先着，滚到足尖离地
+                float q = u / WALK_DUTY;
+                x = travel * (0.54f - q);
+                y = 14 + 9 * M.smooth(0.70f, 1, q);
+                toe = 90 + 12 * M.smooth(0.16f, 0, q) - 34 * M.smooth(0.66f, 1, q);
+            } else {
+                float q = (u - WALK_DUTY) / (1 - WALK_DUTY);
+                x = travel * (-0.46f + M.smooth(-0.12f, 1.10f, q) * 1.02f);
+                y = 14 + 9 * (1 - q) + 13 * M.sin(M.PI * q);
+                toe = M.lerp(52, 102, M.smooth(0.1f, 0.95f, q));
+            }
+            reach(out, leg, x, y - hip + slope * x, toe + (float) Math.atan(slope) / M.DEG);
+        }
+    }
+
+    private static void stride(float u, float travel, float hip, float slope, float[] out, int leg) {
         u -= (float) Math.floor(u);
         float x, y, toe;
         if (u < DUTY) {
@@ -167,7 +208,7 @@ public final class Pose {
             y = hermite(k, 2, f, h, travel);
             toe = w < 0.4f ? M.lerp(42, 12, M.smooth(0, 0.35f, w)) : M.lerp(12, 98, M.smooth(0.4f, 0.92f, w));
         }
-        reach(out, leg, x, y - hip, toe);
+        reach(out, leg, x, y - hip + slope * x, toe + (float) Math.atan(slope) / M.DEG);
     }
 
     private static float key(int k, int axis, float travel) {
@@ -201,6 +242,23 @@ public final class Pose {
     }
 
     // ---------------------------------------------------------------- 跟随
+
+    /** 把姿势前后（近侧、远侧）对调：转过 180 度的那一瞬，看上去和没转时一模一样 */
+    void reflect() {
+        for (float[] a : new float[][]{v, vel}) {
+            for (int i = 0; i < 3; i++) swap(a, N_SH + i, F_SH + i);
+            for (int i = 0; i < 4; i++) swap(a, N_HIP + i, F_HIP + i);
+            a[TWIST] = -a[TWIST];
+            a[ROLL] = -a[ROLL];
+            a[YAW] = -a[YAW];
+        }
+    }
+
+    private static void swap(float[] a, int i, int j) {
+        float t = a[i];
+        a[i] = a[j];
+        a[j] = t;
+    }
 
     void snap(float[] target) {
         System.arraycopy(target, 0, v, 0, COUNT);
