@@ -823,9 +823,9 @@ public final class Game implements Hero.Events, Combat.Hooks {
         g.save();
         zoomTo(g, z, ox, oy);
         scene.platforms(g, view, world, w, h, hero);
-        arts.lotus(g, view, combat, w, h);
-        int shot = Camera.shotOf(combat.ultAge);
-        if (shot != 1 && shot != 3) arts.dummies(g, view, combat, w); // 特写里只留他一个人
+        boolean close = Camera.close(combat.ultAge); // 特写里只留他一个人
+        if (Camera.shotOf(combat.ultAge) == 0) arts.lotus(g, view, combat, w, h);
+        if (!close) arts.dummies(g, view, combat, w);
         shadow(g);
         fx.behind(g, view, body);
         fx.spear(g, view, hero.rig, hero.vx, hero.vy, spear);
@@ -841,10 +841,12 @@ public final class Game implements Hero.Events, Combat.Hooks {
         if (soft) g.closeLayer(lens.body, null);
         g.save();
         zoomTo(g, z, ox, oy);
-        arts.blades(g, view, combat);
-        arts.devour(g, view, combat);
-        arts.hat(g, view, combat, body, time);
-        arts.shreds(g, view, combat);
+        if (!close) {
+            arts.blades(g, view, combat);
+            arts.devour(g, view, combat);
+            arts.hat(g, view, combat, body, time);
+            arts.shreds(g, view, combat);
+        }
         fx.front(g, view);
         g.restore();
         arts.ultFront(g, combat, w, h);

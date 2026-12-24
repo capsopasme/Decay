@@ -36,7 +36,7 @@ final class HeroBody {
         this.as = as;
         robe = new Mantle(404, 38, 126, 88, 0.4f, 330, 2.1f);
         lining = new Mantle(330, 36, 96, 64, 3.9f, 360, 1.5f);
-        streamers[0] = new Streamer(150, 4.4f, 3.7f, 0xFFB49CEC); // 领后长绦
+        streamers[0] = new Streamer(96, 4.0f, 3.7f, 0xFF7E62C4); // 领后长绦
         streamers[1] = new Streamer(104, 3.4f, 4.4f, 0xFF7C66B4); // 腰后绦带
         skirt = new Skirt();
         sleeveN = new Sleeve(Rig.SH_N);

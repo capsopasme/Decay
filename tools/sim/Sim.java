@@ -313,6 +313,17 @@ public final class Sim {
         check(Math.abs(game.hero.x - hatX) < 1 && !game.combat.hatOut(), "应当换到斗笠所在处");
         check(1000 - d.hp > ground + 30, "换影应当再打一次");
         run(game, 1f);
+
+        where = "掷笠未归就开大";
+        game = fresh(assets);
+        game.press(6);
+        run(game, 0.5f);
+        check(game.combat.hatOut(), "斗笠应还在外面");
+        game.combat.energy = 1;
+        game.press(9);
+        run(game, 0.02f);
+        check(game.hero.state == Hero.ECLIPSE && !game.combat.hatOut(), "开大时斗笠应当回到头上");
+        run(game, 3.5f);
     }
 
     /** 墨莲：四面八方都打得到，伤害随距离单调递减，半径之外不受影响 */

@@ -196,6 +196,12 @@ final class Camera {
         return 0;
     }
 
+    /** 正在给特写：第一、第三个镜头 */
+    static boolean close(float ultAge) {
+        int shot = shotOf(ultAge);
+        return shot == 1 || shot == 3;
+    }
+
     /** 把镜头写进 view，返回本帧的倾斜角 */
     float place(View view, float heroX, float anchor, float time) {
         float s = trauma * trauma, n = time * 23;

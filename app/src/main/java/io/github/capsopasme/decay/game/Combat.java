@@ -287,6 +287,7 @@ final class Combat {
     void eclipse() {
         ultAge = 0;
         cleft = false;
+        hatPhase = HOME; // 斗笠先回到头上，特写里不能光着
         energy = 0;
     }
 
