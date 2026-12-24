@@ -6,7 +6,7 @@ package io.github.capsopasme.decay.game;
  */
 final class Skirt {
     static final int C = 9, R = 7;
-    static final float LENGTH = 104;
+    static final float LENGTH = 82 * Rig.S;
 
     final Verlet v = new Verlet(C * R);
     private final float[] target = new float[C * R * 3];
@@ -52,10 +52,10 @@ final class Skirt {
     /** sweep：疾行的程度 0..1。前襟被风掀开，露出迈步的腿；后摆向后拖 */
     private void aim(Rig rig, float sweep) {
         float[] ax = rig.ax;
-        float fx = ax[Rig.TORSO_F * 3], fy = ax[Rig.TORSO_F * 3 + 1], fz = ax[Rig.TORSO_F * 3 + 2];
-        float ux = ax[Rig.TORSO_U * 3], uy = ax[Rig.TORSO_U * 3 + 1], uz = ax[Rig.TORSO_U * 3 + 2];
+        float fx = ax[Rig.HIP_F * 3], fy = ax[Rig.HIP_F * 3 + 1], fz = ax[Rig.HIP_F * 3 + 2];
+        float ux = ax[Rig.HIP_U * 3], uy = ax[Rig.HIP_U * 3 + 1], uz = ax[Rig.HIP_U * 3 + 2];
         legDir(rig, Rig.HIP_N, Rig.AN_N, dirFront);
-        legDir(rig, Rig.HIP_F, Rig.AN_F, dirBack);
+        legDir(rig, Rig.HIP_FAR, Rig.AN_F, dirBack);
         if (dirFront[0] * fx + dirFront[1] * fy + dirFront[2] * fz < dirBack[0] * fx + dirBack[1] * fy + dirBack[2] * fz) {
             float[] t = dirFront;
             dirFront = dirBack;
@@ -63,7 +63,7 @@ final class Skirt {
         }
         for (int c = 0; c < C; c++) {
             float u = c / (C - 1f);
-            float off = (u - 0.52f) * 27, ring = M.sin(u * M.PI) * 8;
+            float off = (u - 0.52f) * 27 * Rig.S, ring = M.sin(u * M.PI) * 8 * Rig.S;
             float wx = rig.x(Rig.WAIST) + fx * off - ux * 3;
             float wy = rig.y(Rig.WAIST) + fy * off - uy * 3;
             float wz = rig.z(Rig.WAIST) + fz * off - uz * 3 + ring;
@@ -108,7 +108,7 @@ final class Skirt {
                 v.p[o + 2] += (target[o + 2] - v.p[o + 2]) * pull;
                 // 离目标太远就拽回来，翻滚时不会甩飞
                 float ex = v.p[o] - target[o], ey = v.p[o + 1] - target[o + 1];
-                float e = M.hypot(ex, ey), lim = 12 + 58 * t;
+                float e = M.hypot(ex, ey), lim = 10 + 48 * t;
                 if (e > lim) {
                     v.p[o] = target[o] + ex / e * lim;
                     v.p[o + 1] = target[o + 1] + ey / e * lim;

@@ -40,7 +40,7 @@ final class Band {
                 uv[k * 2] = i / (N - 1f) * (tex.w - 1);
                 uv[k * 2 + 1] = r / (ROWS - 1f) * (tex.h - 1);
                 if (i + 1 < N) v.link(k, k + ROWS, seg, 1, false);
-                if (i + 2 < N) v.link(k, k + 2 * ROWS, seg * 2, 0.10f, false);
+                if (i + 2 < N) v.link(k, k + 2 * ROWS, seg * 2, 0.26f, false); // 抗弯：急转时也是一道弧，不会折成碎片
                 if (r + 1 < ROWS) {
                     v.link(k, k + 1, width[i] / 2, 0.22f, true);
                     if (i + 1 < N) {
@@ -81,7 +81,7 @@ final class Band {
                 if (swirl > 0.01f) { // 翻身时气流绕身成环，把披风卷起来
                     float dx = v.p[k * 3] - cx, dy = v.p[k * 3 + 1] - cy;
                     float rad = M.hypot(dx, dy) + 1;
-                    float ring = 46 + 108 * t + (r - 1) * 20 * t;
+                    float ring = 44 + 88 * t + (r - 1) * 18 * t;
                     float spin = 10.5f * rad, pullIn = (ring - rad) * 9;
                     wx = M.lerp(wx, dy / rad * spin + dx / rad * pullIn, swirl);
                     wy = M.lerp(wy, -dx / rad * spin + dy / rad * pullIn, swirl);
@@ -124,27 +124,53 @@ final class Band {
         v.solve(3);
     }
 
+    /** 落到地上的部分铺在地面，不穿下去 */
+    void rest(float floor) {
+        for (int i = 1; i < N; i++) {
+            for (int r = 0; r < ROWS; r++) {
+                int o = (i * ROWS + r) * 3 + 1;
+                float low = floor + 9 + 7 * (ROWS - 1 - r);
+                if (v.p[o] < low) v.p[o] += (low - v.p[o]) * 0.5f;
+            }
+        }
+    }
+
     private final float[] gas = new float[7];
     private final float[] puffed = new float[N * ROWS * 2];
 
-    /** 气团要有翻涌的余地：网格比质点链宽一圈，扭转时也不让它收成一条线 */
+    private final float[] midX = new float[N], midY = new float[N], soft = new float[N];
+
+    private static void relax(float[] a, float[] tmp) {
+        for (int pass = 0; pass < 3; pass++) {
+            for (int i = 1; i + 1 < N; i++) tmp[i] = (a[i - 1] + 2 * a[i] + a[i + 1]) * 0.25f;
+            System.arraycopy(tmp, 1, a, 1, N - 2);
+        }
+    }
+
+    /** 气团要有翻涌的余地：网格比质点链宽一圈，扭转时也不让它收成一条线。中线先抹平，急转弯处才不起棱角 */
     private void swell(float[] p) {
         for (int i = 0; i < N; i++) {
-            int mid = (i * ROWS + 1) * 3;
-            int a = ((i > 0 ? i - 1 : i) * ROWS + 1) * 3, b = ((i < N - 1 ? i + 1 : i) * ROWS + 1) * 3;
-            float tx = p[b] - p[a], ty = p[b + 1] - p[a + 1];
+            midX[i] = p[(i * ROWS + 1) * 3];
+            midY[i] = p[(i * ROWS + 1) * 3 + 1];
+        }
+        relax(midX, soft);
+        relax(midY, soft);
+        for (int i = 0; i < N; i++) {
+            int a = Math.max(0, i - 2), b = Math.min(N - 1, i + 2);
+            float tx = midX[b] - midX[a], ty = midY[b] - midY[a];
             float d = M.hypot(tx, ty) + 1e-4f;
             tx /= d;
             ty /= d;
             float nx = ty, ny = -tx;
+            // 弯得越急，那一段就收得越窄，内侧的网格不会交叠
+            float squeeze = M.clamp(d / (seg * (b - a)) * 1.25f - 0.15f, 0.35f, 1);
             for (int r = 0; r < ROWS; r++) {
                 int k = i * ROWS + r, o = k * 3;
-                float dx = p[o] - p[mid], dy = p[o + 1] - p[mid + 1];
                 float side = 1 - r; // 上排 1，下排 -1
-                float along = dx * tx + dy * ty, across = (dx * nx + dy * ny) * side;
-                across = side == 0 ? 0 : Math.max(across, width[i] * 0.30f) * 1.24f;
-                puffed[k * 2] = p[mid] + tx * along + nx * across * side;
-                puffed[k * 2 + 1] = p[mid + 1] + ty * along + ny * across * side;
+                float across = ((p[o] - midX[i]) * nx + (p[o + 1] - midY[i]) * ny) * side;
+                across = side == 0 ? 0 : M.clamp(across, width[i] * 0.34f, width[i] * 0.62f) * 1.24f * squeeze;
+                puffed[k * 2] = midX[i] + nx * across * side;
+                puffed[k * 2 + 1] = midY[i] + ny * across * side;
             }
         }
     }

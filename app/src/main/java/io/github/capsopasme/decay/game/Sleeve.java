@@ -3,9 +3,9 @@ package io.github.capsopasme.decay.game;
 /** 广袖：上沿贴着手臂，下沿是几个垂着的质点，挥臂和下坠时慢半拍地飘起来 */
 final class Sleeve {
     private static final int N = 5;
-    private static final float[] DROP = {7, 19, 34, 42, 24};
+    private static final float[] DROP = {6, 16, 29, 35, 20};
 
-    private final Verlet v = new Verlet(N);
+    final Verlet v = new Verlet(N);
     private final float[] top = new float[N * 3];
     private final float[] xy = new float[N * 4], uv = new float[N * 4];
     private final int[] colors = new int[N * 4];
@@ -18,7 +18,7 @@ final class Sleeve {
         this.tex = tex;
         this.shoulder = shoulder;
         for (int i = 0; i + 1 < N; i++) {
-            v.link(i, i + 1, 19, 0.4f, true);
+            v.link(i, i + 1, 16, 0.4f, true);
             int a = i * 2;
             short[] q = {(short) a, (short) (a + 2), (short) (a + 1), (short) (a + 1), (short) (a + 2), (short) (a + 3)};
             System.arraycopy(q, 0, idx, i * 6, 6);
@@ -80,6 +80,8 @@ final class Sleeve {
         }
         ink[0] = tex.w;
         ink[1] = tex.h;
+        ink[6] *= 0.7f;
+        ink[8] = -6; // 袖子的上沿吃光
         g.shaded(Shaders.INK, ink, noise, tex, xy, uv, colors, N * 2, idx, idx.length, false);
     }
 }

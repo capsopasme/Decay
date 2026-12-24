@@ -8,6 +8,7 @@ final class HeroBody {
     private final Assets as;
     final Band capeA, capeB, capeC;
     private final Streamer[] streamers = new Streamer[7];
+    private final Band[] bands;
     final Skirt skirt;
     private final Sleeve sleeveN, sleeveF;
     final Smoke smoke = new Smoke();
@@ -22,41 +23,33 @@ final class HeroBody {
     float ink;
     /** 0..1，着地疾步时脚下的墨烟 */
     float groundInk;
+    /** 脚下地面的高度，披风不会垂进地里 */
+    float floor = -1e9f;
     /** 斗笠掷出去了 */
     boolean hatAway;
     private float smokeClock;
     private int smokeSteps;
     private final Rng rng = new Rng(31);
 
-    private static final int EYE_N = 18;
-    private final float[] eye = new float[EYE_N * 2];
-    private float eyeClock;
-
-    private final float[] strip = new float[EYE_N * 4];
-    private final int[] stripC = new int[EYE_N * 4];
-    private final short[] stripIdx = new short[(EYE_N - 1) * 6];
+    private static final float S = Rig.S;
 
     HeroBody(Assets as) {
         this.as = as;
         // 贴图上下各留了一圈气晕，所以网格比看上去的披风宽
-        capeA = new Band(as.capeA, 340, 34, 100, 92, 0.4f, 330, 0.9f);
-        capeC = new Band(as.capeC, 280, 46, 108, 128, 4.1f, 400, 0.86f);
-        capeB = new Band(as.capeB, 400, 56, 146, 128, 2.2f, 360, 1f);
-        streamers[0] = new Streamer(as.ribbon, 150, 5.5f, 0.3f, 0xFFB09AD8); // 笠后缎带
-        streamers[1] = new Streamer(as.ribbon, 108, 4.2f, 2.9f, 0xFF8C74B8);
-        streamers[2] = new Streamer(as.ribbon, 74, 5.0f, 1.4f, 0xFF4A3A66); // 鬓发
-        streamers[3] = new Streamer(as.ribbon, 92, 4.0f, 5.0f, 0xFF342850);
-        streamers[4] = new Streamer(as.ribbon, 190, 6.0f, 3.7f, 0xD0C4A8F0); // 领后长绦
-        streamers[5] = new Streamer(as.ribbon, 92, 4.6f, 1.9f, 0xFF9C80D0); // 腰绦（身前）
-        streamers[6] = new Streamer(as.ribbon, 118, 4.0f, 4.4f, 0xFF7A60A8); // 腰绦（身后）
+        capeA = new Band(as.capeA, 310, 30, 88, 80, 0.4f, 330, 0.9f);
+        capeC = new Band(as.capeC, 256, 40, 94, 110, 4.1f, 400, 0.86f);
+        capeB = new Band(as.capeB, 384, 48, 128, 112, 2.2f, 360, 1f);
+        bands = new Band[]{capeA, capeB, capeC};
+        streamers[0] = new Streamer(as.ribbon, 134, 4.6f, 0.3f, 0xFFB09AD8); // 笠后缎带
+        streamers[1] = new Streamer(as.ribbon, 96, 3.6f, 2.9f, 0xFF8C74B8);
+        streamers[2] = new Streamer(as.ribbon, 60, 4.0f, 1.4f, 0xFF4A3A66); // 鬓发
+        streamers[3] = new Streamer(as.ribbon, 76, 3.4f, 5.0f, 0xFF342850);
+        streamers[4] = new Streamer(as.ribbon, 176, 5.0f, 3.7f, 0xD0C4A8F0); // 领后长绦
+        streamers[5] = new Streamer(as.ribbon, 80, 3.8f, 1.9f, 0xFF9C80D0); // 腰绦（身前）
+        streamers[6] = new Streamer(as.ribbon, 104, 3.4f, 4.4f, 0xFF7A60A8); // 腰绦（身后）
         skirt = new Skirt(as.skirt);
         sleeveN = new Sleeve(as.sleeve, Rig.SH_N);
         sleeveF = new Sleeve(as.sleeve, Rig.SH_F);
-        for (int i = 0; i + 1 < EYE_N; i++) {
-            int a = i * 2;
-            short[] q = {(short) a, (short) (a + 2), (short) (a + 1), (short) (a + 1), (short) (a + 2), (short) (a + 3)};
-            System.arraycopy(q, 0, stripIdx, i * 6, 6);
-        }
     }
 
     // ---------------------------------------------------------------- 挂点
@@ -64,6 +57,9 @@ final class HeroBody {
     /** 身体系里的一个点：关节 + 前向 f + 上向 u + 右向 r */
     private static void at(Rig rig, int joint, int fAxis, float f, float u, float r, float[] out, int o) {
         float[] ax = rig.ax;
+        f *= S;
+        u *= S;
+        r *= S;
         int uAxis = fAxis == Rig.HEAD_F ? Rig.HEAD_U : Rig.TORSO_U;
         out[o] = rig.x(joint) + ax[fAxis * 3] * f + ax[uAxis * 3] * u + ax[Rig.TORSO_R * 3] * r;
         out[o + 1] = rig.y(joint) + ax[fAxis * 3 + 1] * f + ax[uAxis * 3 + 1] * u + ax[Rig.TORSO_R * 3 + 1] * r;
@@ -94,11 +90,6 @@ final class HeroBody {
         sleeveF.reset(rig);
         smoke.clear();
         wisps.reset(rig.x(Rig.CHEST), rig.y(Rig.WAIST));
-        float[] e = eyePos(rig);
-        for (int i = 0; i < EYE_N; i++) {
-            eye[i * 2] = e[0];
-            eye[i * 2 + 1] = e[1];
-        }
         for (int i = 0; i < 90; i++) step(rig, 0, 0, 0, i * Verlet.H, false);
     }
 
@@ -108,15 +99,13 @@ final class HeroBody {
         capeC.v.shift(dx, dy);
         for (Streamer s : streamers) s.v.shift(dx, dy);
         skirt.v.shift(dx, dy);
-        for (int i = 0; i < EYE_N; i++) {
-            eye[i * 2] += dx;
-            eye[i * 2 + 1] += dy;
-        }
+        sleeveN.v.shift(dx, dy);
+        sleeveF.v.shift(dx, dy);
     }
 
     private float[] eyePos(Rig rig) {
         float[] ax = rig.ax;
-        float f = 5f, u = 19.5f;
+        float f = 5f * S, u = 19.5f * S;
         tmp2[0] = rig.x(Rig.NECK) + ax[Rig.HEAD_F * 3] * f + ax[Rig.HEAD_U * 3] * u
                 - Rig.OBL_X * (rig.z(Rig.NECK) + ax[Rig.HEAD_F * 3 + 2] * f);
         tmp2[1] = rig.y(Rig.NECK) + ax[Rig.HEAD_F * 3 + 1] * f + ax[Rig.HEAD_U * 3 + 1] * u;
@@ -135,15 +124,17 @@ final class HeroBody {
         bx /= bd;
         by /= bd;
         float lift = spread * 170, wing = wings * 260; // 御风时三幅披风扇形张开
+        float low = groundInk * 120; // 疾走时披风压低，让出甩在身后的双臂
 
         capeAnchors(rig, Rig.NECK, -6, 5, Rig.NECK, -13, -8, Rig.CHEST, -14, 2, -7);
         float cx = rig.x(Rig.CHEST), cy = rig.y(Rig.WAIST) + 6;
-        capeA.step(anchors, bx, by + 0.18f, airX, airY + 34 + lift + wing, time, spread, swirl, cx, cy);
+        capeA.step(anchors, bx, by + 0.18f - 0.42f * groundInk, airX, airY + 34 + lift + wing - low, time, spread, swirl, cx, cy);
         capeAnchors(rig, Rig.NECK, -10, -5, Rig.CHEST, -14, -2, Rig.WAIST, -12, 8, 5);
-        capeB.step(anchors, bx, by, airX, airY + lift * 0.45f + wing * 0.12f, time, spread, swirl * 0.82f, cx, cy);
+        capeB.step(anchors, bx, by - 0.24f * groundInk, airX, airY + lift * 0.45f + wing * 0.12f - low * 0.75f, time, spread, swirl * 0.82f, cx, cy);
         capeAnchors(rig, Rig.CHEST, -12, -10, Rig.WAIST, -12, 0, Rig.PELVIS, -11, -5, -4);
-        capeC.step(anchors, bx, by - 0.22f, airX * 0.9f, airY - 24 - lift * 0.25f - wing * 0.95f, time, spread * 0.5f, swirl * 0.5f, cx, cy);
+        capeC.step(anchors, bx, by - 0.22f, airX * 0.9f, airY - 24 - lift * 0.25f - wing * 0.95f - low * 0.3f, time, spread * 0.5f, swirl * 0.5f, cx, cy);
 
+        for (Band b : bands) b.rest(floor);
         streamer(0, rig, Rig.NECK, Rig.HEAD_F, -36, 36, 0, airX, airY + 80, time);
         streamer(1, rig, Rig.NECK, Rig.HEAD_F, -26, 40, -8, airX, airY + 130, time);
         streamer(2, rig, Rig.NECK, Rig.HEAD_F, -8, 24, 6, airX, airY + 20, time);
@@ -166,26 +157,13 @@ final class HeroBody {
             smokeClock = 0;
             smokeSteps = 0;
         }
-
-        eyeClock += Verlet.H;
-        float[] e = eyePos(rig);
-        if (eyeClock >= 1f / 90) {
-            eyeClock = 0;
-            System.arraycopy(eye, 0, eye, 2, (EYE_N - 1) * 2);
-            for (int i = 1; i < EYE_N; i++) {
-                eye[i * 2] += (airX - 40) / 90f * 0.8f;
-                eye[i * 2 + 1] += (16 + 30 * M.sin(i * 1.7f - time * 17)) / 90f;
-            }
-        }
-        eye[0] = e[0];
-        eye[1] = e[1];
     }
 
     private static final int[] EMIT = {Rig.HEAD, Rig.CHEST, Rig.PELVIS, Rig.KN_N, Rig.KN_F, Rig.AN_N, Rig.AN_F,
             Rig.WR_N, Rig.WR_F};
-    private static final float[] EMIT_R = {19, 37, 39, 25, 25, 23, 23, 15, 15};
-    private static final float[] EMIT_DARK = {1.6f, 3.6f, 3.8f, 3.6f, 3.6f, 5.0f, 5.0f, 1.8f, 1.8f};
-    private static final float[] EMIT_VIOLET = {0, 0.4f, 0, 0, 0, 2.0f, 2.0f, 3.0f, 3.0f};
+    private static final float[] EMIT_R = {15, 30, 32, 20, 20, 18, 18, 12, 12};
+    private static final float[] EMIT_DARK = {0.9f, 2.4f, 2.4f, 1.7f, 1.7f, 2.6f, 2.6f, 0.9f, 0.9f};
+    private static final float[] EMIT_VIOLET = {0, 0.4f, 0, 0, 0, 1.8f, 1.8f, 0.8f, 0.8f};
 
     /** 各关节往烟场里吐气，强弱像呼吸一样起伏 */
     private void breathe(Rig rig, float dt, float time) {
@@ -200,12 +178,11 @@ final class HeroBody {
         // 三团绕身旋转的气旋：护身的那一圈
         for (int i = 0; i < 3; i++) {
             float a = time * 2.6f + i * M.TAU / 3;
-            float x = rig.x(Rig.WAIST) - 8 + M.cos(a) * (60 + 9 * M.sin(time * 1.7f + i));
-            float y = rig.y(Rig.WAIST) + 6 + M.sin(a) * 92;
-            smoke.emit(x, y, 15, 7.5f * dt * breath, i == 0 ? 4.2f * dt : 0);
+            float x = rig.x(Rig.WAIST) - 8 + M.cos(a) * (52 + 8 * M.sin(time * 1.7f + i));
+            float y = rig.y(Rig.WAIST) + 6 + M.sin(a) * 78;
+            smoke.emit(x, y, 13, 4.6f * dt * breath * (1 - 0.8f * groundInk), i == 0 ? 3.2f * dt * (1 - groundInk) : 0);
         }
         // 披风梢头不断脱出气团
-        Band[] bands = {capeA, capeB, capeC};
         for (int b = 0; b < bands.length; b++) {
             float[] p = bands[b].v.p;
             int i = Band.N - 2 - (int) (M.noise(time * 3.1f + b * 11) * 7);
@@ -259,8 +236,12 @@ final class HeroBody {
     // 墨分三层：近处焦墨、躯干重墨、远侧淡墨
     private static final float NEAR = 0, MID = 0.5f, FAR = 1;
 
-    private final float[] inkU = new float[6];
+    private final float[] inkU = new float[9];
     private float inkNow, inkTime;
+    /** 轮廓光的强弱：平时淡淡一道，蚀日时天全黑了，靠它把人勾出来 */
+    float rim = 0.7f;
+    /** 光从右上方来（屏幕方向，y 向下）；轮廓光大约这么宽 */
+    private static final float LIGHT_X = 0.55f, LIGHT_Y = -0.84f, RIM_W = 1.9f;
     /** 画残影时整体压成淡墨 */
     private boolean washOnly;
 
@@ -271,6 +252,8 @@ final class HeroBody {
         inkU[3] = washOnly ? 1 : inkNow;
         inkU[4] = washOnly ? FAR : layer;
         inkU[5] = bleed;
+        inkU[6] = washOnly ? 0 : rim * (1 - 0.62f * layer);
+        inkU[7] = inkU[8] = 0;
         return inkU;
     }
 
@@ -284,6 +267,8 @@ final class HeroBody {
      */
     private void sprite(Gfx g, Tex t, float[] meta, float sx, float sy, float fx, float fy, float ux, float uy,
                         float kw, float kl, int color, float layer) {
+        kw *= S;
+        kl *= S;
         float tux = meta[2], tuy = meta[3];
         for (int i = 0; i < 4; i++) {
             float cx = (i & 1) == 0 ? 0 : t.w, cy = i < 2 ? 0 : t.h;
@@ -295,7 +280,12 @@ final class HeroBody {
             quadUv[i * 2 + 1] = cy;
             quadC[i] = color;
         }
-        g.shaded(Shaders.INK, inkFor(layer, t.w, t.h, 2.6f), as.noise, t, quadXy, quadUv, quadC, 4, QUAD, 6, false);
+        float[] u = inkFor(layer, t.w, t.h, 2.6f);
+        // 把屏幕上的光向换算到贴图坐标
+        float lf = (LIGHT_X * fx + LIGHT_Y * fy) * RIM_W / kw, lu = (LIGHT_X * ux + LIGHT_Y * uy) * RIM_W / kl;
+        u[7] = -tuy * lf + tux * lu;
+        u[8] = tux * lf + tuy * lu;
+        g.shaded(Shaders.INK, u, as.noise, t, quadXy, quadUv, quadC, 4, QUAD, 6, false);
     }
 
     private static final int TN = 5;
@@ -323,6 +313,7 @@ final class HeroBody {
                 ty = cy - by;
                 w = i == 3 ? w3 : w4;
             }
+            w *= S;
             float d = M.hypot(tx, ty) + 1e-3f;
             float nx = -ty / d * w * 1.3f, ny = tx / d * w * 1.3f;
             tubeXy[i * 4] = x + nx;
@@ -334,8 +325,12 @@ final class HeroBody {
             tubeUv[i * 4 + 1] = tubeUv[i * 4 + 3] = 4 + i * (as.limb.h - 8) / (TN - 1f);
             tubeC[i * 2] = tubeC[i * 2 + 1] = color;
         }
-        g.shaded(Shaders.INK, inkFor(layer, as.limb.w, as.limb.h, 3), as.noise, as.limb, tubeXy, tubeUv, tubeC,
-                TN * 2, TUBE_IDX, TUBE_IDX.length, false);
+        float[] u = inkFor(layer, as.limb.w, as.limb.h, 3);
+        float dx = cx - ax, dy = cy - ay, len = M.hypot(dx, dy) + 1e-3f;
+        // u 从左缘走到右缘，也就是沿 -法线
+        u[7] = -(LIGHT_X * -dy / len + LIGHT_Y * dx / len) * RIM_W * as.limb.w / (2.6f * S * (w1 + w3) * 0.5f);
+        u[8] = (LIGHT_X * dx / len + LIGHT_Y * dy / len) * RIM_W * as.limb.h / Math.max(20, len);
+        g.shaded(Shaders.INK, u, as.noise, as.limb, tubeXy, tubeUv, tubeC, TN * 2, TUBE_IDX, TUBE_IDX.length, false);
     }
 
     private void arm(Gfx g, View v, Rig rig, int sh, Sleeve sleeve, int color, float layer, int alpha) {
@@ -345,8 +340,8 @@ final class HeroBody {
         // 缠带前臂：贴图顶端在肘、末端在腕
         float dx = ex - wx, dy = ey - wy, len = M.hypot(dx, dy) + 1e-3f;
         float ux = dx / len, uy = dy / len;
-        sprite(g, as.forearm, ArtMeta.FOREARM, ex + ux * 3, ey + uy * 3, -uy, ux, ux, uy, 0.56f,
-                Math.max(0.3f, len / 52), color, layer);
+        sprite(g, as.forearm, ArtMeta.FOREARM, ex + ux * 3 * S, ey + uy * 3 * S, -uy, ux, ux, uy, 0.56f,
+                Math.max(0.3f, len / S / 52), color, layer);
         // 手
         float hx = wx - px(v, rig, sh + 3), hy = wy - py(v, rig, sh + 3);
         float d = M.hypot(hx, hy) + 1e-3f;
@@ -368,21 +363,82 @@ final class HeroBody {
         float d = M.hypot(fx, fy) + 1e-3f;
         fx /= d;
         fy /= d;
-        sprite(g, as.boot, ArtMeta.BOOT, ax, ay, fx, fy, -sx, -sy, 0.4f, 0.4f, color, layer);
+        // 靴子以脚尖方向为准，靴筒只微微迁就小腿：绷脚尖时才不会被拉成一根刺
+        float bx = fy, by = -fx;
+        if (bx * sx + by * sy > 0.15f) {
+            bx = -bx;
+            by = -by;
+        }
+        bx = bx * 0.72f - sx * 0.40f;
+        by = by * 0.72f - sy * 0.40f;
+        d = M.hypot(bx, by) + 1e-3f;
+        sprite(g, as.boot, ArtMeta.BOOT, ax, ay, fx, fy, bx / d, by / d, 0.4f, 0.4f, color, layer);
     }
 
+    private static final int TR = 6;
+    private final float[] torsoXy = new float[TR * 4], torsoUv = new float[TR * 4];
+    private final int[] torsoC = new int[TR * 4];
+    private static final short[] TORSO_IDX = new short[(TR - 1) * 6];
+
+    static {
+        for (int i = 0; i + 1 < TR; i++) {
+            int a = i * 2;
+            short[] q = {(short) a, (short) (a + 1), (short) (a + 2), (short) (a + 2), (short) (a + 1), (short) (a + 3)};
+            System.arraycopy(q, 0, TORSO_IDX, i * 6, 6);
+        }
+    }
+
+    private final float[] hipFw = new float[2], hipUp = new float[2];
+
+    /** 躯干不是一块硬板：贴图沿着脊柱弯，挺胸和含胸都看得出来 */
     private void torso(Gfx g, View v, Rig rig, int color) {
         project(rig, Rig.TORSO_F, 0.66f, fw);
         project(rig, Rig.TORSO_U, 0.5f, up);
+        project(rig, Rig.HIP_F, 0.72f, hipFw);
+        project(rig, Rig.HIP_U, 0.5f, hipUp);
         float nx = px(v, rig, Rig.NECK), ny = py(v, rig, Rig.NECK);
-        sprite(g, as.torso, ArtMeta.TORSO, nx + up[0] * 2, ny + up[1] * 2, fw[0], fw[1], up[0], up[1], 0.45f, 0.45f,
-                color, MID);
+        float qx = px(v, rig, Rig.PELVIS), qy = py(v, rig, Rig.PELVIS);
+        float[] meta = ArtMeta.TORSO;
+        float tux = meta[2], tuy = meta[3], k = 0.45f * S;
+        Tex t = as.torso;
+        float top = -24, bottom = 150, span = 62 / 0.45f; // 贴图里从领口沿脊柱往下的距离；span 处正好是胯
+        float cl = M.hypot(qx - nx, qy - ny);
+        for (int i = 0; i < TR; i++) {
+            float d = M.lerp(top, bottom, i / (TR - 1f)), q = d / span, cx, cy;
+            // 三次曲线：上端顺着胸的方向出来，下端顺着胯的方向接进去
+            float c = M.clamp(q, 0, 1), c2 = c * c, c3 = c2 * c;
+            float h0 = 2 * c3 - 3 * c2 + 1, h1 = c3 - 2 * c2 + c, h2 = 3 * c2 - 2 * c3, h3 = c3 - c2;
+            cx = h0 * nx + h2 * qx - (h1 * up[0] + h3 * hipUp[0]) * cl;
+            cy = h0 * ny + h2 * qy - (h1 * up[1] + h3 * hipUp[1]) * cl;
+            if (q < 0) {
+                cx += up[0] * -d * k;
+                cy += up[1] * -d * k;
+            } else if (q > 1) {
+                cx -= hipUp[0] * (d - span) * k;
+                cy -= hipUp[1] * (d - span) * k;
+            }
+            float s = M.smooth(0.1f, 0.95f, q), fx = M.lerp(fw[0], hipFw[0], s), fy = M.lerp(fw[1], hipFw[1], s);
+            for (int side = 0; side < 2; side++) {
+                float w = side == 0 ? -62 : 72; // 贴图里往后、往前各取这么宽
+                int o = i * 2 + side;
+                torsoXy[o * 2] = cx + fx * w * k;
+                torsoXy[o * 2 + 1] = cy + fy * w * k;
+                torsoUv[o * 2] = meta[0] - tux * d - tuy * w;
+                torsoUv[o * 2 + 1] = meta[1] - tuy * d + tux * w;
+                torsoC[o] = color;
+            }
+        }
+        float[] u = inkFor(MID, t.w, t.h, 2.6f);
+        float lf = (LIGHT_X * fw[0] + LIGHT_Y * fw[1]) * RIM_W / k, lu = (LIGHT_X * up[0] + LIGHT_Y * up[1]) * RIM_W / k;
+        u[7] = -tuy * lf + tux * lu;
+        u[8] = tux * lf + tuy * lu;
+        g.shaded(Shaders.INK, u, as.noise, t, torsoXy, torsoUv, torsoC, TR * 2, TORSO_IDX, TORSO_IDX.length, false);
     }
 
     private void head(Gfx g, View v, Rig rig, int color) {
         project(rig, Rig.HEAD_F, 0.9f, fw);
         project(rig, Rig.HEAD_U, 0.62f, up);
-        float nx = px(v, rig, Rig.NECK) + up[0] * 4, ny = py(v, rig, Rig.NECK) + up[1] * 4;
+        float nx = px(v, rig, Rig.NECK) + up[0] * 4 * S, ny = py(v, rig, Rig.NECK) + up[1] * 4 * S;
         sprite(g, as.head, ArtMeta.HEAD, nx, ny, fw[0], fw[1], up[0], up[1], 0.4f, 0.4f, color, NEAR + 0.2f);
         if (!hatAway) sprite(g, as.hat, ArtMeta.HAT, nx, ny, fw[0], fw[1], up[0], up[1], 0.4f, 0.4f, color, NEAR);
     }
@@ -390,8 +446,8 @@ final class HeroBody {
     /** 斗笠脱手时的位置和缩放，供笠刃飞行用 */
     void hatHome(View v, Rig rig, float[] out) {
         project(rig, Rig.HEAD_U, 0.62f, up);
-        out[0] = px(v, rig, Rig.NECK) + up[0] * 22;
-        out[1] = py(v, rig, Rig.NECK) + up[1] * 22;
+        out[0] = px(v, rig, Rig.NECK) + up[0] * 22 * S;
+        out[1] = py(v, rig, Rig.NECK) + up[1] * 22 * S;
     }
 
     /** 飞行中的斗笠：以笠心为轴旋转 */
@@ -421,7 +477,7 @@ final class HeroBody {
         float hx = px(v, rig, Rig.PELVIS), hy = py(v, rig, Rig.PELVIS);
         float[] x = {M.lerp(nx, cx, 0.2f), cx, wx, hx, hx + (hx - wx) * 1.1f};
         float[] y = {M.lerp(ny, cy, 0.2f), cy, wy, hy, hy + (hy - wy) * 1.1f};
-        float[] w = {9, 19, 15, 17, 3};
+        float[] w = {7, 15, 12, 14, 2};
         spine.begin();
         for (int i = 0; i < x.length; i++) spine.add(x[i], y[i], w[i], M.alpha(0xF0120A22, amount));
         spine.draw(g, as.brush, false);
@@ -430,14 +486,16 @@ final class HeroBody {
     /** 不含披风和死气的本体；tint、alpha 供残影染色 */
     private void body(Gfx g, View v, Rig rig, boolean full, int tint, float alpha) {
         int a = (int) (M.clamp(alpha, 0, 1) * 255) << 24;
-        int near = tint & 0xFFFFFF | a, far = M.mix(0xFF000000, tint, 0.68f) & 0xFFFFFF | a;
+        int near = tint & 0xFFFFFF | a, far = M.mix(0xFF000000, tint, 0.78f) & 0xFFFFFF | a;
         float torsoZ = rig.z(Rig.CHEST);
         boolean nFront = rig.z(Rig.EL_N) >= torsoZ - 2, fFront = rig.z(Rig.EL_F) > torsoZ + 4;
         Sleeve sn = full ? sleeveN : null, sf = full ? sleeveF : null;
-        if (!fFront) arm(g, v, rig, Rig.SH_F, sf, far, FAR, far);
-        if (!nFront) arm(g, v, rig, Rig.SH_N, sn, far, FAR, far);
-        leg(g, v, rig, Rig.HIP_F, far, FAR);
-        leg(g, v, rig, Rig.HIP_N, near, NEAR);
+        if (full) { // 残影不带手脚：一排叠起来只会显乱
+            if (!fFront) arm(g, v, rig, Rig.SH_F, sf, far, FAR, far);
+            if (!nFront) arm(g, v, rig, Rig.SH_N, sn, far, FAR, far);
+            leg(g, v, rig, Rig.HIP_FAR, far, FAR);
+            leg(g, v, rig, Rig.HIP_N, near, NEAR);
+        }
         if (full) spineStroke(g, v, rig, a);
         if (full) {
             skirt.draw(g, v, as.noise, inkFor(MID, 1, 1, 3.5f), near);
@@ -446,8 +504,16 @@ final class HeroBody {
         torso(g, v, rig, near);
         if (full) streamers[5].draw(g, v, as.noise);
         head(g, v, rig, near);
-        if (fFront) arm(g, v, rig, Rig.SH_F, sf, near, MID, near);
-        if (nFront) arm(g, v, rig, Rig.SH_N, sn, near, NEAR, near);
+        if (full && fFront) arm(g, v, rig, Rig.SH_F, sf, near, MID, near);
+        if (full && nFront) arm(g, v, rig, Rig.SH_N, sn, near, NEAR, near);
+    }
+
+    /** 只画本体（姿势放大表用） */
+    void bare(Gfx g, View v, Rig rig) {
+        inkNow = ink;
+        inkTime = v.time % 64;
+        body(g, v, rig, true, 0xFFFFFFFF, 1);
+        eye(g, v, rig);
     }
 
     void draw(Gfx g, View v, Rig rig) {
@@ -455,7 +521,7 @@ final class HeroBody {
         inkTime = v.time % 64;
         smoke.upload();
         drawSmoke(g, v, 0.8f - 0.3f * ink);
-        wisps.draw(g, v, false);
+        wisps.draw(g, v, as.soft, false);
         capeC.draw(g, v, as.noise, 0xFFDCD0F0, 0.9f, 1.08f);
         capeA.draw(g, v, as.noise, 0xFFF0E8FF, 0.92f, 1f);
         streamers[1].draw(g, v, as.noise);
@@ -464,23 +530,15 @@ final class HeroBody {
         capeB.draw(g, v, as.noise, 0xFFFFFFFF, 0.96f, 0.92f);
         streamers[0].draw(g, v, as.noise);
         streamers[2].draw(g, v, as.noise);
-        if (ink > 0.05f) { // 淡墨底稿：错开一点先晕一层，浓淡就分出了前后
-            washOnly = true;
-            g.save();
-            g.translate(-17, 9);
-            body(g, v, rig, false, 0xFFC4B8DC, 0.62f * ink);
-            g.restore();
-            washOnly = false;
-        }
         for (Streamer s : streamers) s.thin = ink;
         body(g, v, rig, true, 0xFFFFFFFF, 1);
         if (ink < 0.95f) drawSmoke(g, v, 0.3f * (1 - ink)); // 薄薄一层罩在身前，烟和人就不分层了
-        eyeGlow(g, v);
-        wisps.draw(g, v, true);
+        eye(g, v, rig);
+        if (ink < 0.3f) wisps.draw(g, v, as.soft, true);
         // 脚下的紫焰
         for (int an : new int[]{Rig.AN_N, Rig.AN_F}) {
             float f = 0.7f + 0.3f * M.noise(v.time * 9 + an);
-            g.glow(px(v, rig, an) + 3, py(v, rig, an) + 7, 15 * f, 0x387A2CE0, true);
+            g.glow(px(v, rig, an) + 3, py(v, rig, an) + 5, 13 * f, 0x387A2CE0, true);
         }
     }
 
@@ -488,8 +546,8 @@ final class HeroBody {
     void groundWisp(Gfx g, View v, float x, float y) {
         if (groundInk < 0.02f) return;
         Tex t = as.ink;
-        float sx = v.sx(x, 0) + 34, sy = v.sy(y, 0) + 10;
-        float w = t.w * 0.86f, h = t.h * 0.56f * (1 + 0.1f * M.sin(v.time * 9));
+        float sx = v.sx(x, 0) + 22, sy = v.sy(y, 0) + 8;
+        float w = t.w * 0.74f, h = t.h * 0.42f * (1 + 0.1f * M.sin(v.time * 9));
         for (int i = 0; i < 4; i++) {
             boolean left = (i & 1) == 0, top = i < 2;
             quadXy[i * 2] = sx - (left ? w * (1.02f + 0.08f * M.sin(v.time * 7)) : 0);
@@ -515,32 +573,12 @@ final class HeroBody {
         g.effect(Shaders.SMOKE, l, t, l + Smoke.W * Smoke.CELL, t + Smoke.H * Smoke.CELL, smokeU, as.noise, smoke.tex);
     }
 
-    /** 紫瞳 + 眼尾电光：拖尾跟着头走，动作越快拉得越长 */
-    private void eyeGlow(Gfx g, View v) {
-        float ex = v.sx(eye[0], 0), ey = v.sy(eye[1], 0);
-        for (int pass = 0; pass < 2; pass++) {
-            float width = pass == 0 ? 4.2f : 1.3f;
-            int color = pass == 0 ? 0xB07A2CFF : 0xF0E0B8FF;
-            for (int i = 0; i < EYE_N; i++) {
-                int a = Math.max(0, i - 1) * 2, b = Math.min(EYE_N - 1, i + 1) * 2;
-                float x = v.sx(eye[i * 2], 0), y = v.sy(eye[i * 2 + 1], 0);
-                float dx = eye[b] - eye[a], dy = -(eye[b + 1] - eye[a + 1]);
-                float d = M.hypot(dx, dy) + 1e-3f;
-                float u = i / (EYE_N - 1f);
-                float jag = i == 0 ? 0 : (M.noise(v.time * 22 + i * 3.1f) - 0.5f) * 5 * Math.min(1, u * 3);
-                float nx = -dy / d, ny = dx / d;
-                float half = width * (1 - u) * (i == 0 ? 0.5f : 1);
-                strip[i * 4] = x + nx * (jag + half);
-                strip[i * 4 + 1] = y + ny * (jag + half);
-                strip[i * 4 + 2] = x + nx * (jag - half);
-                strip[i * 4 + 3] = y + ny * (jag - half);
-                stripC[i * 2] = stripC[i * 2 + 1] = M.alpha(color, 1 - u * u);
-            }
-            g.tris(null, strip, null, stripC, EYE_N * 2, stripIdx, stripIdx.length, 0, false);
-        }
-        float pulse = 0.85f + 0.15f * M.sin(v.time * 7);
-        g.glow(ex, ey, 15 * pulse, 0xAA8A30FF, true);
-        g.glow(ex, ey, 4.5f, 0xFFF4DCFF, true);
+    /** 笠檐下的一点紫瞳，只有光，不拖尾 */
+    private void eye(Gfx g, View v, Rig rig) {
+        float[] e = eyePos(rig);
+        float x = v.sx(e[0], 0), y = v.sy(e[1], 0), pulse = 0.88f + 0.12f * M.sin(v.time * 5);
+        g.glow(x, y, 9 * pulse, 0x9A8A30FF, true);
+        g.glow(x, y, 3.2f, 0xFFF0DCFF, true);
     }
 
     // ---------------------------------------------------------------- 残影

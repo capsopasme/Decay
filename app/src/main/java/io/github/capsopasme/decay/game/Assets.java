@@ -8,6 +8,8 @@ public final class Assets {
 
     public final Tex hat, head, torso, forearm, hand, boot, sleeve, skirt, cloth, limb;
     public final Tex capeA, capeB, capeC, ribbon, face, ink, brush, noise;
+    /** 运行时生成：soft 是两侧柔边的条带（一切细线、光带），dry 是低分辨率的枯笔（细笔触用，大图缩太小会起锯齿），puff 是一团洇开的淡墨 */
+    public final Tex soft, dry, puff;
 
     public Assets(Loader l) {
         hat = l.load("hat");
@@ -28,6 +30,55 @@ public final class Assets {
         ink = l.load("ink");
         brush = l.load("brush");
         noise = makeNoise(256);
+        soft = makeSoft();
+        dry = makeDry(noise);
+        puff = makePuff(128, noise);
+    }
+
+    private static Tex makeSoft() {
+        int w = 64, h = 32;
+        int[] px = new int[w * h];
+        for (int y = 0; y < h; y++) {
+            float v = Math.abs((y + 0.5f) / h * 2 - 1);
+            int a = (int) (255 * M.smooth(1, 0.25f, v));
+            for (int x = 0; x < w; x++) px[y * w + x] = a << 24 | 0xFFFFFF;
+        }
+        return new Tex("soft", w, h, px, false);
+    }
+
+    /** 枯笔：起笔饱满，越往收笔越分岔飞白，两缘带毛 */
+    private static Tex makeDry(Tex noise) {
+        int w = 160, h = 20;
+        int[] px = new int[w * h];
+        for (int y = 0; y < h; y++) {
+            float v = Math.abs((y + 0.5f) / h * 2 - 1);
+            for (int x = 0; x < w; x++) {
+                float u = (x + 0.5f) / w;
+                int s = noise.px[(y * 23 + 11) % noise.h * noise.w + x * 5 / 4 % noise.w];
+                float hair = (s >> 16 & 255) / 255f, edge = (s >> 8 & 255) / 255f;
+                float a = M.smooth(1.0f, 0.55f, v + 0.42f * (edge - 0.35f));
+                a *= M.smooth(u * u * 0.95f - 0.30f, u * u * 0.95f + 0.12f, hair);
+                px[y * w + x] = (int) (255 * M.clamp(a, 0, 1)) << 24 | 0xFFFFFF;
+            }
+        }
+        return new Tex("dry", w, h, px, false);
+    }
+
+    /** 一团淡墨：中间薄、边上积着一圈水痕，轮廓被噪声咬得参差 */
+    private static Tex makePuff(int n, Tex noise) {
+        int[] px = new int[n * n];
+        for (int y = 0; y < n; y++) {
+            for (int x = 0; x < n; x++) {
+                float dx = (x + 0.5f) / n * 2 - 1, dy = (y + 0.5f) / n * 2 - 1;
+                int s = noise.px[(y * 2 + 31) % noise.h * noise.w + (x * 2 + 77) % noise.w];
+                float a = (s >> 16 & 255) / 255f, b = (s >> 8 & 255) / 255f;
+                float d = 1 - M.hypot(dx, dy) - 0.62f * a;
+                float body = M.smooth(0, 0.34f, d), edge = M.smooth(0.01f, 0.09f, d) * M.smooth(0.26f, 0.09f, d);
+                float alpha = M.clamp(body * (0.34f + 0.46f * b) + edge * 0.34f, 0, 1);
+                px[y * n + x] = (int) (alpha * 255) << 24 | 0xFFFFFF;
+            }
+        }
+        return new Tex("puff", n, n, px, false);
     }
 
     /** 可平铺的值噪声，RGB 三个通道互相独立 */

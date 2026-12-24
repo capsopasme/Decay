@@ -8,6 +8,7 @@ final class Arts {
     private final int[] quadC = new int[8];
     private static final short[] QUAD = {0, 1, 2, 2, 1, 3};
     private final float[] poly = new float[72];
+    private final Batch batch = new Batch();
 
     Arts(Assets as) {
         this.as = as;
@@ -19,38 +20,41 @@ final class Arts {
 
     // ---------------------------------------------------------------- 刀光
 
-    private static final float[] RX = {178, 152, 228}, RY = {58, 160, 80}, TILT = {0.13f, 0, -0.09f},
-            FROM = {165, -64, 74}, TO = {395, 116, 440}, CX = {26, 16, 4}, CY = {100, 98, 98};
-    private static final float[] LAYER_R = {0.90f, 1.0f, 1.10f, 1.15f}, LAYER_W = {40, 23, 10, 3.2f};
-    private static final int[] LAYER_C = {0x802C2048, 0xF4120A20, 0xE89C4EF6, 0xFFFFF6FF};
+    private static final float[] RX = {172, 150, 214}, RY = {54, 160, 74}, TILT = {0.13f, 0, -0.09f},
+            FROM = {165, -64, 74}, TO = {395, 116, 440}, CX = {20, 12, 4}, CY = {84, 82, 82};
+    /** 由外到内：洇开的淡墨、实墨、枯笔、紫晕、白刃 */
+    private static final float[] LAYER_R = {0.93f, 0.99f, 1.05f, 1.075f, 1.09f}, LAYER_W = {40, 21, 13, 13, 2.6f};
+    private static final int[] LAYER_C = {0x6E2C2048, 0xF2110A1E, 0xC0301C54, 0x9C8A3CF0, 0xFFFFF8FF};
 
     void slashes(Gfx g, View v, Combat c, float hx, float hy) {
         for (int i = 0; i < Combat.SLASHES; i++) {
             float age = c.slashAge[i];
-            if (age >= 0.3f) continue;
+            if (age >= 0.34f) continue;
             int k = c.slashKind[i];
-            float sweep = smooth(-0.01f, k == 2 ? 0.14f : 0.06f, age), tail = smooth(0.07f, 0.3f, age);
-            float alpha = 1 - smooth(0.17f, 0.3f, age);
-            float head = M.lerp(FROM[k], TO[k], sweep) * M.DEG, end = M.lerp(FROM[k], TO[k], tail * 0.92f) * M.DEG;
+            float sweep = smooth(-0.012f, k == 2 ? 0.15f : 0.07f, age), tail = smooth(0.06f, 0.34f, age);
+            float alpha = 1 - smooth(0.16f, 0.34f, age);
+            float head = M.lerp(FROM[k], TO[k], sweep) * M.DEG, end = M.lerp(FROM[k], TO[k], tail * 0.94f) * M.DEG;
             if (Math.abs(head - end) < 0.05f) continue;
             float ct = M.cos(TILT[k]), st = M.sin(TILT[k]);
-            float cx = hx + CX[k], cy = hy + CY[k];
-            float size = k == 2 ? 1.25f : 1;
-            for (int layer = 0; layer < 4; layer++) {
+            float cx = hx + CX[k], cy = hy + CY[k], open = 1 + 0.10f * age / 0.34f; // 刀气离手后继续外扩
+            float size = k == 2 ? 1.2f : 1;
+            for (int layer = 0; layer < 5; layer++) {
                 brush.begin();
-                int n = 30;
+                int n = 44;
                 for (int p = 0; p < n; p++) {
                     float s = p / (n - 1f), a = M.lerp(head, end, s);
-                    float ex = M.cos(a) * RX[k] * LAYER_R[layer], ey = M.sin(a) * RY[k] * LAYER_R[layer];
-                    float w = LAYER_W[layer] * size * (s < 0.12f ? 0.35f + s / 0.12f * 0.65f : 1 - 0.7f * (s - 0.12f));
+                    float ex = M.cos(a) * RX[k] * LAYER_R[layer] * open, ey = M.sin(a) * RY[k] * LAYER_R[layer] * open;
+                    // 月牙：刃口先锐后丰，尾巴细下去
+                    float belly = M.smooth(0, 0.16f, s) * (float) Math.pow(1 - s, 0.75);
+                    float w = LAYER_W[layer] * size * belly * (layer >= 3 ? 1 - 0.5f * tail : 1) + 0.15f;
                     brush.add(v.sx(cx + ex * ct - ey * st, 0), v.sy(cy + ex * st + ey * ct, 0), w,
-                            M.alpha(LAYER_C[layer], alpha));
+                            M.alpha(LAYER_C[layer], alpha * (layer == 3 ? 0.8f : 1)));
                 }
-                brush.draw(g, as.brush, false);
+                brush.draw(g, layer == 1 ? as.brush : layer == 2 ? as.dry : as.soft, false);
             }
-            float ex = M.cos(head) * RX[k], ey = M.sin(head) * RY[k];
-            g.glow(v.sx(cx + ex * ct - ey * st, 0), v.sy(cy + ex * st + ey * ct, 0), 46 * size,
-                    M.alpha(0xB09040FF, alpha), true);
+            float ex = M.cos(head) * RX[k] * open, ey = M.sin(head) * RY[k] * open;
+            g.glow(v.sx(cx + ex * ct - ey * st, 0), v.sy(cy + ex * st + ey * ct, 0), 15 * size,
+                    M.alpha(0x909040FF, alpha), true);
         }
     }
 
@@ -58,24 +62,31 @@ final class Arts {
 
     void hat(Gfx g, View v, Combat c, HeroBody body) {
         if (!c.hatOut) return;
-        float spin = c.hatAge * 31;
-        for (int i = 2; i >= 0; i--) { // 旋转的虚影
-            body.flyingHat(g, v.sx(c.hatPast[i * 2], 0), v.sy(c.hatPast[i * 2 + 1], 0), spin - (i + 1) * 1.1f, 1.65f,
-                    M.alpha(0xFF9060E0, 0.34f - i * 0.09f));
-        }
+        float spin = c.hatAge * 34;
         float x = v.sx(c.hatX, 0), y = v.sy(c.hatY, 0);
-        for (int layer = 0; layer < 3; layer++) { // 割开空气的圆刃
-            float r = layer == 0 ? 70 : layer == 1 ? 86 : 93;
-            brush.begin();
-            for (int p = 0; p < 30; p++) {
-                float s = p / 29f, a = spin * 0.7f - s * 5.2f + layer * 2.1f;
-                brush.add(x + M.cos(a) * r, y + M.sin(a) * r * 0.42f, (layer == 0 ? 13 : layer == 1 ? 4.5f : 1.8f) * (1 - s * 0.8f),
-                        layer == 0 ? 0xB0180C2A : layer == 1 ? 0xD0964AF0 : 0xF0F6ECFF);
-            }
-            brush.draw(g, as.brush, false);
+        // 飞过的路上留一道细长的墨
+        brush.begin();
+        brush.add(x, y, 15, 0xA0180C2A);
+        for (int i = 0; i < 4; i++) {
+            float k = 1 - (i + 1) / 4.4f;
+            brush.add(v.sx(c.hatPast[i * 2], 0), v.sy(c.hatPast[i * 2 + 1], 0), 15 * k, M.alpha(0xA0180C2A, k));
         }
-        body.flyingHat(g, x, y, spin, 1.7f, 0xFFFFFFFF);
-        g.glow(x, y, 74, 0x708030E0, true);
+        brush.draw(g, as.soft, false);
+        for (int i = 1; i >= 0; i--) { // 旋转的虚影
+            body.flyingHat(g, x, y, spin - (i + 1) * 0.55f, 1.42f, M.alpha(0xFF6A48B0, 0.30f - i * 0.12f));
+        }
+        for (int layer = 0; layer < 3; layer++) { // 割开空气的圆刃
+            float r = layer == 0 ? 60 : layer == 1 ? 70 : 73;
+            brush.begin();
+            for (int p = 0; p < 44; p++) {
+                float s = p / 43f, a = spin * 0.8f - s * 5.0f + layer * 0.25f;
+                brush.add(x + M.cos(a) * r, y + M.sin(a) * r * 0.40f,
+                        (layer == 0 ? 11 : layer == 1 ? 6 : 1.7f) * M.smooth(0, 0.08f, s) * (1 - s) + 0.15f,
+                        layer == 0 ? 0xC0140A24 : layer == 1 ? 0xB0843CE8 : 0xFFF8F0FF);
+            }
+            brush.draw(g, layer == 0 ? as.dry : as.soft, false);
+        }
+        body.flyingHat(g, x, y, spin, 1.46f, 0xFFFFFFFF);
     }
 
     // ---------------------------------------------------------------- 鬼面
@@ -102,16 +113,18 @@ final class Arts {
 
     /** 鬼面身后拖的几股气 */
     private void trails(Gfx g, float x, float y, float k, float time, float alpha) {
-        for (int j = 0; j < 5; j++) {
+        for (int j = 0; j < 9; j++) {
+            float lane = j - 4;
+            boolean ink = j % 3 != 1;
             brush.begin();
-            for (int p = 0; p < 20; p++) {
-                float s = p / 19f;
-                float wave = M.sin(s * 7 - time * 17 + j * 1.9f) * 24 * s * k;
-                brush.add(x - (30 + s * (250 + 30 * j)) * k, y + ((j - 2) * 25 + wave + (j - 2) * 22 * s) * k,
-                        (j % 2 == 0 ? 20 : 9) * k * (1 - s * 0.7f),
-                        M.alpha(j % 2 == 0 ? 0xD81C1030 : 0xC09050E8, alpha));
+            for (int p = 0; p < 26; p++) {
+                float s = p / 25f;
+                float wave = M.sin(s * 5.5f - time * 15 + j * 1.3f) * 26 * s * k + M.sin(s * 11 - time * 24 + j * 2.7f) * 7 * s * k;
+                brush.add(x - (16 + s * (230 + 46 * M.hash(j * 7))) * k, y + (lane * 12 + lane * 13 * s) * k + wave,
+                        (ink ? 15 : 5) * k * M.smooth(-0.05f, 0.15f, s) * (1 - s) + 0.2f,
+                        M.alpha(ink ? 0xD4170C28 : 0xD09050E8, alpha * (1 - 0.5f * s)));
             }
-            brush.draw(g, as.brush, false);
+            brush.draw(g, as.soft, false);
         }
     }
 
@@ -133,55 +146,22 @@ final class Arts {
 
     // ---------------------------------------------------------------- 墨莲
 
-    void lotus(Gfx g, View v, Combat c, boolean front) {
-        float age = c.lotusAge;
-        if (age >= Combat.LOTUS_TIME) return;
-        float grow = 1 - (float) Math.pow(1 - M.clamp(age / 0.24f, 0, 1), 3);
-        float fade = 1 - smooth(0.55f, Combat.LOTUS_TIME, age);
-        int petals = front ? 6 : 7;
-        for (int i = 0; i < petals; i++) {
-            float spread = front ? -62 + i * 24.8f : -76 + i * 25.3f;
-            float a = spread * M.DEG * (0.75f + 0.25f * grow) + 0.02f * M.sin(age * 9 + i);
-            float len = (front ? 128 : 236) * grow * (0.86f + 0.28f * M.hash(i * 5 + (front ? 40 : 0)));
-            float bx = c.lotusX + M.sin(a) * 40, by = c.lotusY + (front ? -4 : 6);
-            float mx = c.lotusX + M.sin(a) * len * 1.12f, my = c.lotusY + M.cos(a) * len * 0.30f;
-            float tx = c.lotusX + M.sin(a) * len * 0.86f, ty = c.lotusY + M.cos(a) * len * 1.06f + age * 30;
-            float width = (front ? 24 : 36) * grow;
-            curve(g, v, bx, by, mx, my, tx, ty, width, M.alpha(front ? 0xF2120A20 : 0xE6241440, fade), 0);
-            curve(g, v, bx, by, mx, my, tx, ty, width * 0.34f, M.alpha(0xE09C50F4, fade), width * 0.62f * Math.signum(spread + 1));
-            curve(g, v, bx, by, mx, my, tx, ty, width * 0.10f, M.alpha(0xFFFAF0FF, fade), width * 0.80f * Math.signum(spread + 1));
-        }
-        if (!front) {
-            float x = v.sx(c.lotusX, 0), y = v.sy(c.lotusY, 0);
-            float r = 40 + 300 * smooth(0, 0.4f, age);
-            for (int layer = 0; layer < 2; layer++) {
-                brush.begin();
-                for (int p = 0; p < 40; p++) {
-                    float a = p / 39f * M.TAU * 1.05f + layer;
-                    brush.add(x + M.cos(a) * r, y + M.sin(a) * r * 0.2f, (layer == 0 ? 16 : 5) * fade,
-                            M.alpha(layer == 0 ? 0xD0160C28 : 0xE0A058F0, fade));
-                }
-                brush.draw(g, as.brush, false);
-            }
-            g.glow(x, y - 30, 170 * grow, M.alpha(0x907A28E0, fade), true);
-        }
-    }
+    private final float[] waveU = new float[5];
 
-    /** 二次曲线上的一瓣，offset 为沿法线外移 */
-    private void curve(Gfx g, View v, float x0, float y0, float x1, float y1, float x2, float y2, float width,
-                       int color, float offset) {
-        brush.begin();
-        for (int p = 0; p < 20; p++) {
-            float t = p / 19f, n = 1 - t;
-            float x = n * n * x0 + 2 * n * t * x1 + t * t * x2, y = n * n * y0 + 2 * n * t * y1 + t * t * y2;
-            float dx = n * (x1 - x0) + t * (x2 - x1), dy = n * (y1 - y0) + t * (y2 - y1);
-            float d = M.hypot(dx, dy) + 1e-3f;
-            float belly = M.sin(M.PI * (0.1f + 0.9f * t));
-            x += dy / d * offset * belly;
-            y -= dx / d * offset * belly;
-            brush.add(v.sx(x, 0), v.sy(y, 0), width * belly + 0.5f, color);
-        }
-        brush.draw(g, as.brush, false);
+    /** 墨莲绽开：人在花心，三重墨瓣向四面八方推出去，最外一重就是冲击波 */
+    void lotus(Gfx g, View v, Combat c, float w, float h) {
+        if (c.lotusAge >= Combat.LOTUS_TIME) return;
+        float x = v.sx(c.lotusX, 0), y = v.sy(c.lotusY, 0), r = c.lotusFront();
+        waveU[0] = x;
+        waveU[1] = y;
+        waveU[2] = r;
+        waveU[3] = c.lotusAge / Combat.LOTUS_TIME;
+        waveU[4] = v.time % 64;
+        float box = r * 1.05f + 20; // 只铺画面里看得到的那块
+        g.effect(Shaders.WAVE, Math.max(x - box, -w * 0.4f), Math.max(y - box, -h * 0.5f), Math.min(x + box, w * 1.4f),
+                Math.min(y + box, h * 1.5f), waveU, as.noise, null);
+        float k = 1 - smooth(0, 0.30f, c.lotusAge);
+        g.glow(x, y, 150 * (0.5f + 0.5f * (1 - k)), M.alpha(0xD8B080FF, k), true);
     }
 
     // ---------------------------------------------------------------- 纸偶与纸屑
@@ -191,7 +171,7 @@ final class Arts {
         for (Combat.Dummy d : c.dummies) {
             if (!d.alive) continue;
             float x = v.sx(d.x, 0), feet = v.sy(d.y, 0);
-            if (x < -80 || x > screenW + 80) continue;
+            if (x < -330 || x > screenW + 430) continue;
             boolean flash = d.hurt > 0.09f;
             int paper = flash ? 0xFFFFFFFF : 0xF2E6E0D4, shade = flash ? 0xFFD8C0F8 : 0x8A8C8298;
             int ink = flash ? 0xFF8A4AE0 : 0xF01C1426;
@@ -235,7 +215,7 @@ final class Arts {
                 float s = p / 25f, a = -2.0f + s * 6.0f;
                 brush.add(M.cos(a) * 15.5f, -37 + M.sin(a) * 15.5f, 3.4f * (1 - s * 0.6f), ink);
             }
-            brush.draw(g, as.brush, false);
+            brush.draw(g, as.dry, false);
             // 盖脸的长符
             float flap = sway * 1.6f;
             quad(-7.5f, -55, 7.5f, -56, 7 + flap, -14, -6 + flap, -13);
@@ -245,8 +225,13 @@ final class Arts {
             g.text("敕", flap * 0.45f, -31, 13, 0xF0A02418, Gfx.CENTER);
             stroke3(g, -1, -27, 3 + flap * 0.6f, -23, -1 + flap, -17, 1.6f, 0xF0A02418);
             g.restore();
-            if (d.hp < 3) {
-                for (int i = 0; i < 3; i++) g.circle(x - 14 + i * 14, feet - 126, 3.6f, i < d.hp ? 0xE0B8352C : 0x50201828);
+            if (d.hp < Combat.HP) { // 血条：一笔墨，掉的那截先泛红再消
+                float len = 58, left = x - len / 2, top = feet - 124;
+                batch.begin(g, as.soft, false);
+                batch.line(left - 3, top, left + len + 3, top, 4.2f, 4.2f, 0xB0140E1C, 0xB0140E1C);
+                batch.line(left, top, left + len * d.shown / Combat.HP + 1, top, 2.6f, 2.6f, 0xF0C8483A, 0xF0C8483A);
+                batch.line(left, top, left + len * Math.max(0, d.hp) / Combat.HP + 1, top, 2.6f, 2.6f, 0xFFB98CFF, 0xFFE8D8FF);
+                batch.end();
             }
         }
     }
@@ -259,7 +244,7 @@ final class Arts {
             brush.add(n * n * x0 + 2 * n * t * x1 + t * t * x2, n * n * y0 + 2 * n * t * y1 + t * t * y2,
                     width * (1 - 0.6f * t * t), color);
         }
-        brush.draw(g, as.brush, false);
+        brush.draw(g, as.dry, false);
     }
 
     private void quad(float x0, float y0, float x1, float y1, float x2, float y2, float x3, float y3) {
@@ -296,67 +281,67 @@ final class Arts {
         return smooth(0, 0.45f, t) * smooth(Hero.ULT_TIME + 0.2f, Hero.ULT_TIME - 0.6f, t);
     }
 
-    /** 盖在远景和石台上、角色之下 */
+    /** 角色之下：百鬼从人身后涌过 */
     void ultBack(Gfx g, Combat c, float w, float h) {
-        float e = eclipse(c);
-        if (e > 0.01f) g.rect(0, 0, w, h, M.alpha(0x8A0E0818, e));
+        if (c.ultAge < 0) return;
+        for (int i = 0; i < 8; i++) spirit(g, c.ultAge, i, w, h);
     }
 
-    /** 整屏的百鬼、巨笔和题字 */
-    void ultFront(Gfx g, View v, Combat c, float w, float h, float left) {
+    private void spirit(Gfx g, float t, int i, float w, float h) {
+        float p = (t - 0.45f - i * 0.11f) / 0.95f;
+        if (p <= 0 || p >= 1) return;
+        boolean near = i >= 8;
+        float x = -260 + p * (w + 620), y = 80 + M.hash(i * 5 + 2) * h * 0.56f + M.sin(p * 7 + i) * 34;
+        float k = near ? 1.7f : 0.40f + 0.65f * M.hash(i * 3 + 1);
+        float alpha = M.sin(M.PI * p) * (near ? 0.5f : 0.8f);
+        trails(g, x, y, k * 0.8f, t + i, alpha);
+        face(g, x, y, k, 1 + 0.1f * M.sin(t * 24 + i), M.sin(p * 5 + i) * 0.12f, M.alpha(0xFFFFFFFF, alpha), false);
+    }
+
+    /** 画面最前：两只贴着镜头掠过的，和横贯天地的一笔 */
+    void ultFront(Gfx g, View v, Combat c, float w, float h) {
         float t = c.ultAge;
         if (t < 0) return;
-        for (int i = 0; i < 12; i++) {
-            float p = (t - 0.5f - i * 0.085f) / 0.9f;
-            if (p <= 0 || p >= 1) continue;
-            float x = -220 + p * (w + 520), y = 90 + M.hash(i * 5 + 2) * h * 0.66f + M.sin(p * 7 + i) * 34;
-            float k = 0.45f + 0.75f * M.hash(i * 3 + 1);
-            float alpha = M.sin(M.PI * p) * 0.85f;
-            trails(g, x, y, k * 0.8f, t + i, alpha);
-            face(g, x, y, k, 1 + 0.1f * M.sin(t * 24 + i), M.sin(p * 5 + i) * 0.12f, M.alpha(0xFFFFFFFF, alpha), false);
+        spirit(g, t, 10, w, h);
+        float cut = t - Combat.CLEAVE_AT + 0.05f;
+        if (cut <= 0 || cut >= 0.9f) return;
+        cleaveU[0] = w;
+        cleaveU[1] = h;
+        cleaveU[2] = 1.12f * smooth(0, 0.11f, cut);
+        cleaveU[3] = smooth(0.30f, 0.9f, cut);
+        g.effect(Shaders.CLEAVE, -90, -90, w + 90, h + 90, cleaveU, as.noise, null);
+        batch.begin(g, as.soft, false); // 顺着笔势甩出去的墨点
+        for (int i = 0; i < 40; i++) {
+            float s = M.hash(i * 7), side = (M.hash(i * 3) - 0.5f) * 2, fly = cut * (0.6f + M.hash(i * 5));
+            if (s > cleaveU[2]) continue;
+            float x = -0.04f * w + s * 1.08f * w + side * 60 + fly * 260, y = h * (0.10f + 0.76f * s) + h * 0.24f * (s - s * s) + side * (110 + 300 * fly);
+            float r = (1.5f + 6 * M.hash(i)) * (1 - cut / 0.9f);
+            int color = i % 4 == 0 ? 0xF09A5CF0 : 0xF00E0716;
+            batch.line(x, y, x - 26 - 40 * M.hash(i * 9), y - 14 - side * 18, r, r * 0.2f, color, color);
         }
-        float cut = t - Combat.CLEAVE_AT + 0.06f;
-        if (cut > 0 && cut < 0.95f) {
-            float grow = smooth(0, 0.13f, cut), fade = 1 - smooth(0.42f, 0.95f, cut);
-            stroke(g, w, h, grow, 150 * fade, M.alpha(0xF4F4EEF8, fade), 0);
-            stroke(g, w, h, grow, 108 * fade, M.alpha(0xF08A38E8, fade), 0);
-            stroke(g, w, h, grow, 82 * fade, M.alpha(0xFF0C0614, fade), 0);
-            stroke(g, w, h, grow, 5 * fade, M.alpha(0xFFFFFFFF, fade), 26);
-            for (int i = 0; i < 46; i++) { // 甩出的墨点
-                float s = M.hash(i * 7) * grow, n = 1 - s;
-                float x = bezier(-80, w * 0.40f, w * 0.60f, w + 100, s), y = bezier(h * 0.05f, h * 0.22f, h * 0.80f, h * 0.90f, s);
-                float side = (M.hash(i * 3) - 0.5f) * 2;
-                float d = side * (90 + 190 * cut);
-                g.circle(x + d * 0.55f, y - d * 0.82f, (2 + 9 * M.hash(i)) * fade * (0.5f + 0.5f * n), M.alpha(0xF0100818, fade));
-            }
-        }
+        batch.end();
+    }
+
+    private final float[] cleaveU = new float[4];
+
+    /** 题字和电影黑边，不跟着镜头晃 */
+    void title(Gfx g, Combat c, float w, float h, float left) {
+        float t = c.ultAge;
+        if (t < 0) return;
+        float bar = 58 * smooth(0, 0.35f, t) * smooth(Hero.ULT_TIME + 0.2f, Hero.ULT_TIME - 0.4f, t);
+        g.rect(0, 0, w, bar, 0xFF08050C);
+        g.rect(0, h - bar, w, h, 0xFF08050C);
         float title = smooth(0.12f, 0.35f, t) * smooth(1.75f, 1.45f, t);
         if (title > 0.01f) {
             float x = left + 150 - (1 - title) * 40;
             for (int i = 0; i < 2; i++) {
                 String glyph = i == 0 ? "蚀" : "日";
-                g.text(glyph, x + 5, 243 + i * 118, 108, M.alpha(0xD08A38E8, title), Gfx.CENTER);
-                g.text(glyph, x, 238 + i * 118, 108, M.alpha(0xFFF6F0FA, title), Gfx.CENTER);
+                g.text(glyph, x + 5, 263 + i * 118, 108, M.alpha(0xD08A38E8, title), Gfx.CENTER);
+                g.text(glyph, x, 258 + i * 118, 108, M.alpha(0xFFF6F0FA, title), Gfx.CENTER);
             }
-            g.rect(x - 17, 392, x + 17, 426, M.alpha(0xF0B8352C, title));
-            g.text("朽", x, 419, 26, M.alpha(0xFFF6E8DC, title), Gfx.CENTER);
+            g.rect(x - 17, 412, x + 17, 446, M.alpha(0xF0B8352C, title));
+            g.text("朽", x, 439, 26, M.alpha(0xFFF6E8DC, title), Gfx.CENTER);
         }
-    }
-
-    private static float bezier(float a, float b, float c, float d, float t) {
-        float n = 1 - t;
-        return n * n * n * a + 3 * n * n * t * b + 3 * n * t * t * c + t * t * t * d;
-    }
-
-    private void stroke(Gfx g, float w, float h, float grow, float half, int color, float lift) {
-        brush.begin();
-        for (int p = 0; p < 40; p++) {
-            float s = p / 39f * grow;
-            float belly = (float) Math.pow(Math.max(0, M.sin(M.PI * (0.06f + 0.9f * s))), 0.55);
-            brush.add(bezier(-80, w * 0.40f, w * 0.60f, w + 100, s),
-                    bezier(h * 0.05f, h * 0.22f, h * 0.80f, h * 0.90f, s) - lift, half * belly + 0.5f, color);
-        }
-        brush.draw(g, as.brush, false);
     }
 
     // ---------------------------------------------------------------- 技能键
@@ -376,7 +361,7 @@ final class Arts {
             float s = p / 35f, a = -2.2f + s * 6.1f;
             brush.add(x + M.cos(a) * r, y + M.sin(a) * r, r * 0.11f * (1 - s * 0.55f), ready ? 0xF0F4EEF8 : 0x90C8C0D4);
         }
-        brush.draw(g, as.brush, false);
+        brush.draw(g, as.dry, false);
         g.text(glyph, x, y + r * 0.36f, r * 1.02f, ready ? 0xFFF6F0FA : 0x90F6F0FA, Gfx.CENTER);
         if (!ready) {
             int n = 2 + (int) (left * 30);

@@ -7,7 +7,7 @@ package io.github.capsopasme.decay.game;
  */
 final class Smoke {
     static final int W = 128, H = 96;
-    static final float CELL = 5;
+    static final float CELL = 4.4f;
 
     final Tex tex = new Tex("smoke", W, H, new int[W * H], false);
     private float[] d = new float[W * H], e = new float[W * H], d2 = new float[W * H], e2 = new float[W * H];

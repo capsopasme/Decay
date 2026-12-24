@@ -62,13 +62,31 @@ final class World {
         return best;
     }
 
-    /** 从 a 走到 b 时撞上的崖壁顶高；没有则 NaN */
-    float wallAt(float a, float b) {
+    /** 从 a 走到 b 时撞上的崖壁；没有则 null */
+    Platform wallAt(float a, float b) {
         for (int i = 0; i < list.size(); i++) {
             Platform p = list.get(i);
-            if (!p.ledge && p.x0 > a && p.x0 <= b) return p.top;
+            if (!p.ledge && p.x0 > a && p.x0 <= b) return p;
         }
-        return Float.NaN;
+        return null;
+    }
+
+    /** 掉在崖沿下面时，前方够得着的那道崖沿 */
+    Platform lip(float x, float y) {
+        for (int i = 0; i < list.size(); i++) {
+            Platform p = list.get(i);
+            if (!p.ledge && p.x0 > x - 20 && p.x0 - x < 270 && y < p.top - 8 && y > p.top - 640) return p;
+        }
+        return null;
+    }
+
+    /** 身后不远是不是刚掉下来的那道崖边 */
+    boolean edgeBehind(float x, float y) {
+        for (int i = 0; i < list.size(); i++) {
+            Platform p = list.get(i);
+            if (!p.ledge && x >= p.x1 && x - p.x1 < 190 && y < p.top + 10) return true;
+        }
+        return false;
     }
 
     /** x 之后第一座断崖 */

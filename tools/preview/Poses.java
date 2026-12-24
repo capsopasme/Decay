@@ -1,0 +1,74 @@
+package io.github.capsopasme.decay.game;
+
+/** 姿势放大表：把一组姿势并排画在一张图上，专门用来看轮廓好不好看 */
+public final class Poses {
+    /** @param what run / flip / vault / cut / cast / air / 逗号连接多个 */
+    public static void sheet(Gfx g, Assets as, String what, boolean cape) {
+        float[][][] all = {pick(what)};
+        float[][] list = all[0];
+        View v = new View();
+        v.base = 0;
+        g.rect(0, 0, 1600, 720, 0xFFECE9E4);
+        int cols = list.length <= 4 ? list.length : (list.length + 1) / 2, rows = list.length <= 4 ? 1 : 2;
+        float cellW = 1600f / cols, cellH = 720f / rows, k = Math.min(cellH / 215, cellW / 215);
+        for (int i = 0; i < list.length; i++) {
+            Rig rig = new Rig();
+            rig.solve(list[i], 0, 0);
+            HeroBody body = new HeroBody(as);
+            boolean run = what.startsWith("run");
+            body.ink = run ? 0 : 0.8f;
+            for (int s = 0; s < 150; s++) body.step(rig, 720, run ? 0 : -100, 0.3f, s / 120f, true);
+            g.save();
+            g.translate(cellW * (i % cols + 0.52f), cellH * (i / cols + 0.92f));
+            g.affine(k, 0, 0, k, 0, 0);
+            g.line(-90, 0, 90, 0, 1, 0x60000000);
+            v.time = 1.25f;
+            if (cape) body.draw(g, v, rig);
+            else body.bare(g, v, rig);
+            g.restore();
+            g.text(String.valueOf(i), cellW * (i % cols) + 8, cellH * (i / cols) + 26, 22, 0xFFC02020, Gfx.LEFT);
+        }
+    }
+
+    private static float[][] pick(String what) {
+        if (what.startsWith("run")) {
+            float[][] r = new float[8][];
+            for (int i = 0; i < 8; i++) {
+                r[i] = new float[Pose.COUNT];
+                Pose.run(i / 8f * M.TAU, 76, 0, r[i]);
+            }
+            return r;
+        }
+        switch (what) {
+            case "flip":
+                return clip(Hero.FLIP_CLIP, 0, Hero.FLIP_TIME, 10);
+            case "vault":
+                return clip(Hero.VAULT_CLIP, 0, 1, 10);
+            case "air":
+                float[] m = Pose.LEAP.clone();
+                Pose.swapLegs(m);
+                return new float[][]{Pose.LEAP_PUSH, Pose.LEAP, m, Pose.LEAP_FALL, Pose.DESCEND, Pose.REACH, Pose.GLIDE,
+                        Pose.WINDUP, Pose.DIVE, Pose.CLING};
+            case "ground":
+                return new float[][]{Pose.IDLE, Pose.SLAM, Pose.SLAM_HOLD, Pose.DASH_IN, Pose.DASH, Pose.SLIDE};
+            case "cut":
+                return new float[][]{Pose.CUT1_WIND, Pose.CUT1_HIT, Pose.CUT1_END, Pose.CUT2_WIND, Pose.CUT2_HIT,
+                        Pose.CUT2_END, Pose.SPIN_WIND, Pose.SPIN_HIT, Pose.SPIN_END, Pose.CATCH};
+            case "cast":
+                return new float[][]{Pose.HAT_WIND, Pose.HAT_THROW, Pose.HAT_END, Pose.CALL_WIND, Pose.CALL, Pose.CALL_END,
+                        Pose.LOTUS_GATHER, Pose.LOTUS_BURST, Pose.LOTUS_END, Pose.ULT_GATHER, Pose.ULT_SPREAD, Pose.ULT_RAISE,
+                        Pose.ULT_CUT, Pose.DESCEND};
+            default:
+                throw new IllegalArgumentException(what);
+        }
+    }
+
+    private static float[][] clip(Clip c, float a, float b, int n) {
+        float[][] r = new float[n][Pose.COUNT];
+        for (int i = 0; i < n; i++) c.sample(M.lerp(a, b, i / (n - 1f)), r[i]);
+        return r;
+    }
+
+    private Poses() {
+    }
+}
