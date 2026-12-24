@@ -10,12 +10,10 @@ final class Sleeve {
     private final float[] xy = new float[N * 4], uv = new float[N * 4];
     private final int[] colors = new int[N * 4];
     private final short[] idx = new short[(N - 1) * 6];
-    private final Tex tex;
     private final int shoulder;
     private boolean placed;
 
-    Sleeve(Tex tex, int shoulder) {
-        this.tex = tex;
+    Sleeve(int shoulder) {
         this.shoulder = shoulder;
         for (int i = 0; i + 1 < N; i++) {
             v.link(i, i + 1, 16, 0.4f, true);
@@ -23,12 +21,10 @@ final class Sleeve {
             short[] q = {(short) a, (short) (a + 2), (short) (a + 1), (short) (a + 1), (short) (a + 2), (short) (a + 3)};
             System.arraycopy(q, 0, idx, i * 6, 6);
         }
-        for (int i = 0; i < N; i++) {
-            float u = 1 + i / (N - 1f) * (tex.w - 2);
-            uv[i * 4] = u;
-            uv[i * 4 + 1] = 2;
-            uv[i * 4 + 2] = u;
-            uv[i * 4 + 3] = tex.h - 2;
+        for (int i = 0; i < N; i++) { // 袖褶顺着垂下去的方向：u 从手臂到袖摆，v 从肩到腕
+            uv[i * 4] = 40;
+            uv[i * 4 + 2] = Soul.CLOTH_W;
+            uv[i * 4 + 1] = uv[i * 4 + 3] = i / (N - 1f) * Soul.CLOTH_H;
         }
     }
 
@@ -69,7 +65,7 @@ final class Sleeve {
         v.solve(2);
     }
 
-    void draw(Gfx g, View view, Tex noise, float[] ink, int tint) {
+    void draw(Gfx g, View view, Tex noise, Soul soul, float stir, int tint) {
         for (int i = 0; i < N; i++) {
             float z = top[i * 3 + 2];
             xy[i * 4] = view.sx(top[i * 3], z);
@@ -78,10 +74,9 @@ final class Sleeve {
             xy[i * 4 + 3] = view.sy(v.p[i * 3 + 1], v.p[i * 3 + 2]);
             colors[i * 2] = colors[i * 2 + 1] = tint;
         }
-        ink[0] = tex.w;
-        ink[1] = tex.h;
-        ink[6] *= 0.7f;
-        ink[8] = -6; // 袖子的上沿吃光
-        g.shaded(Shaders.INK, ink, noise, tex, xy, uv, colors, N * 2, idx, idx.length, false);
+        int e = (N - 1) * 4, m = N / 2 * 4;
+        soul.drape(g, noise, view.time * (0.6f + 1.6f * stir), shoulder * 1.7f, 0.2f + 0.4f * stir, 1.6f,
+                xy[m + 2] - xy[m], xy[m + 3] - xy[m + 1], xy[e] - xy[0], xy[e + 1] - xy[1],
+                xy, uv, colors, N * 2, idx, idx.length);
     }
 }

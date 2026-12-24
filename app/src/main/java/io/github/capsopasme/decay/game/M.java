@@ -37,6 +37,10 @@ public final class M {
         return target + (v - target) * (float) Math.exp(-rate * dt);
     }
 
+    public static float sign(float v) {
+        return v < 0 ? -1 : 1;
+    }
+
     public static float hypot(float x, float y) {
         return (float) Math.sqrt(x * x + y * y);
     }

@@ -13,17 +13,19 @@ final class Hero {
     static final int CUT = 13, HAT = 14, DEVOUR = 15, LOTUS = 16, ECLIPSE = 17;
     static final String[] NAMES = {"", "疾走", "跃空", "翻云", "御风", "蓄势", "坠星", "镇地", "", "瞬步", "掠地",
             "攀壁", "翻崖", "", "笠刃", "鬼面噬", "墨莲葬", "蚀日"};
-    static final String[] CUT_NAMES = {"墨痕·横抹", "墨痕·反撩", "墨痕·回锋"};
-    static final float[] CUT_TIME = {0.30f, 0.32f, 0.48f}, CUT_HIT = {0.055f, 0.06f, 0.13f};
+    static final String[] CUT_NAMES = {"掷影·一线", "掷影·千本", "掷影·悬刃"};
+    static final float[] CUT_TIME = {0.32f, 0.34f, 0.72f}, CUT_HIT = {0.045f, 0.055f, 0.01f};
+    /** 第三段：几时一齐发出去、几时收指引爆 */
+    static final float LOOSE_AT = 0.27f, CLOSE_AT = 0.52f;
     /** 出刃之后再过这么久，下一刀就能接上 */
-    private static final float CHAIN = 0.06f;
-    private static final float[] CAST_TIME = {0.36f, 0.46f, 0.62f}, CAST_AT = {0.09f, 0.12f, 0.13f};
+    private static final float CHAIN = 0.07f;
+    private static final float[] CAST_TIME = {0.36f, 0.46f, 0.62f}, CAST_AT = {0.07f, 0.11f, 0.12f};
     static final float ULT_TIME = 2.9f;
 
     /** 跃空又低又远，翻云直冲高处：一步约 130，再翻约 +370 */
     static final float SPEED = 720, GRAVITY = 2250, JUMP_V = 735, FLIP_V = 1240, DIVE_V = -2150, FLIP_TIME = 0.66f;
     /** 每秒几个步态周期（一个周期两步） */
-    private static final float CADENCE = 3.0f;
+    private static final float CADENCE = 2.05f;
 
     /** 动作编号，和 {@link Game} 里的一致 */
     private static final int A_JUMP = 0, A_DOWN = 1, A_DASH = 2, A_ATTACK = 5, A_CAST = 6;
@@ -50,8 +52,11 @@ final class Hero {
         /** 攀着崖沿翻上去：起手和站稳各报一次 */
         void vaulted(float lipX, float lipY, boolean done);
 
-        /** 普攻出刃的那一刻，combo 0..2 */
+        /** 普攻出手的那一刻，combo 0..2 */
         void struck(int combo);
+
+        /** 第三段的两个后续：0 众刃齐发 1 收指引爆 */
+        void followed(int beat);
 
         /** 小招脱手：0 笠刃 1 鬼面 2 墨莲 */
         void released(int skill);
@@ -64,6 +69,7 @@ final class Hero {
     float t, phase, coyote, buffer, dashCd;
     int combo;
     private boolean queued, fired;
+    private int beat;
     private float comboKeep, ultY;
     boolean grounded = true, holding, airDashed, flipUsed;
     /** 腾空后是从高处下来的（翻过，或者掉得很快） */
@@ -124,6 +130,7 @@ final class Hero {
         set(s);
         fired = false;
         queued = false;
+        beat = 0;
     }
 
     void attack() {
@@ -290,11 +297,12 @@ final class Hero {
                 if (!holding) set(JUMP);
                 break;
             case CUT:
-                targetVx = SPEED * (combo == 2 && t < 0.2f ? 1.25f : 0.85f);
+                targetVx = SPEED * (combo == 2 ? 0.55f : 0.92f);
                 if (!fired && t >= CUT_HIT[combo]) {
                     fired = true;
                     events.struck(combo);
                 }
+                if (combo == 2 && (beat == 0 && t >= LOOSE_AT || beat == 1 && t >= CLOSE_AT)) events.followed(beat++);
                 if (queued && combo < 2 && t > CUT_HIT[combo] + CHAIN) {
                     combo++;
                     begin(CUT);
@@ -411,7 +419,7 @@ final class Hero {
 
     /** 脚下是否还在跑（出招时上身动、两腿不停） */
     boolean stride() {
-        return grounded && (state == RUN || state == SOFT || state == CUT && combo < 2 || state == HAT
+        return grounded && (state == RUN || state == SOFT || state == CUT || state == HAT
                 || state == DEVOUR);
     }
 
@@ -480,40 +488,38 @@ final class Hero {
 
     // ---------------------------------------------------------------- 动作
 
+    /** 收：双臂抱拢、两腿并紧，整个人裹成一支梭子疾旋一圈；放：转到头戛然而止，负手立在半空 */
     static final Clip FLIP_CLIP = new Clip(
-            0f, Pose.turn(Pose.of(12, -18, 12, 4, 4, -140, 30, 10, 138, 30, 10, 40, 6, 70, 50, -38, 7, 8, 56), 0, -10, 0),
-            0.10f, Pose.turn(Pose.of(4, -24, 6, 6, 4, -122, 44, 6, 150, 40, 6, 60, 7, 40, 54, -52, 7, 12, 56), 0, 36, 6),
-            // 倒悬：两腿一前一后劈开，双袖平展
-            0.27f, Pose.turn(Pose.of(0, -12, 0, 10, 0, 104, 82, 0, -100, 82, 0, 84, 8, 14, 58, -66, 8, 16, 62), 0, 182, 16),
-            0.42f, Pose.turn(Pose.of(16, 30, 4, -8, 0, 44, 52, 64, -30, 60, 60, 108, 10, 118, 34, 40, 12, 126, 40), 0, 292, 10),
-            0.56f, Pose.turn(Pose.of(6, -12, 12, 2, 4, -96, 58, 14, -120, 62, 14, 74, 9, 100, 34, -6, 8, 40, 54), 0, 352, 4),
+            0f, Pose.turn(Pose.of(10, -4, 10, -4, 2, -36, 10, 30, -40, 10, 32, 24, 5, 34, 50, -14, 5, 8, 60), 0, -8, 0),
+            0.09f, Pose.turn(Pose.of(4, 6, 6, 6, 4, 12, 10, 96, 4, 10, 100, 22, 4, 40, 54, 6, 4, 24, 58), 0, 20, 8),
+            0.26f, Pose.turn(Pose.of(2, 14, 0, 12, 4, 34, 10, 122, 28, 10, 124, 30, 3, 50, 54, 22, 3, 44, 56), 0, 196, 26),
+            0.42f, Pose.turn(Pose.of(2, 4, 8, 12, 4, 0, 12, 78, -8, 12, 80, 32, 5, 62, 48, 4, 5, 26, 56), 0, 350, 8),
+            0.50f, Pose.turn(Pose.DESCEND, 0, 360, 0),
             FLIP_TIME, Pose.turn(Pose.DESCEND, 0, 360, 0));
 
     /** 时刻是占全程的比例 */
     static final Clip VAULT_CLIP = new Clip(
-            0f, Pose.turn(Pose.of(10, -10, 10, 12, 0, 158, 16, 8, 128, 24, 20, 88, 10, 120, 10, -20, 8, 30, 50), 0, 0, 0),
-            0.26f, Pose.turn(Pose.of(8, -16, 6, 14, 0, 172, 12, 4, 160, 16, 6, 46, 8, 50, 40, -34, 7, 12, 60), 0, 34, 0),
-            // 双手撑住崖沿，倒立劈腿
-            0.48f, Pose.turn(Pose.of(0, -14, 0, 10, 0, 180, 12, 0, 172, 14, 0, 58, 8, 20, 56, -58, 8, 34, 60), 0, 180, 10),
-            0.70f, Pose.turn(Pose.of(14, 18, 4, -8, 0, 96, 40, 30, 40, 46, 40, 96, 9, 84, 24, 24, 9, 96, 40), 0, 292, 6),
-            0.88f, Pose.turn(Pose.of(34, 10, 6, -30, -8, -60, 40, 14, -74, 40, 12, 66, 6, 58, 4, -30, 6, 76, 46), 0, 350, 0),
-            1f, Pose.turn(Pose.of(46, 10, 4, -40, -20, -102, 18, 6, -96, 20, 6, 40, 5, 40, 0, -44, 5, 60, 50), 0, 360, 0));
+            0f, Pose.turn(Pose.CLING, 0, 0, 0),
+            0.26f, Pose.turn(Pose.of(6, -6, 8, 10, 2, 172, 10, 4, -44, 8, 54, 26, 5, 44, 46, 2, 5, 22, 56), 0, 26, 0),
+            // 单手撑住崖沿，身子收拢着翻过去
+            0.48f, Pose.turn(Pose.of(0, 6, 0, 10, 0, 180, 8, 0, -30, 10, 76, 30, 4, 48, 54, 16, 4, 34, 58), 0, 180, 14),
+            0.72f, Pose.turn(Pose.of(8, 6, 6, -2, 0, 60, 14, 36, -40, 9, 60, 58, 5, 66, 30, 16, 5, 56, 48), 0, 316, 6),
+            1f, Pose.turn(Pose.of(38, 8, 6, -34, -14, -80, 10, 8, -94, 12, 10, 34, 5, 32, 0, -36, 5, 50, 48), 0, 360, 0));
 
-    private static final Clip DIVE_CLIP = new Clip(0f, Pose.WINDUP, 0.08f, Pose.DIVE);
-    private static final Clip SLAM_CLIP = new Clip(0f, Pose.SLAM, 0.20f, Pose.SLAM_HOLD, 0.42f, Pose.LEAP_FALL);
-    private static final Clip DASH_CLIP = new Clip(0f, Pose.DASH_IN, 0.05f, Pose.DASH, 0.17f, Pose.DASH, 0.24f, Pose.LEAP);
+    private static final Clip DIVE_CLIP = new Clip(0f, Pose.WINDUP, 0.06f, Pose.DIVE);
+    private static final Clip SLAM_CLIP = new Clip(0f, Pose.SLAM, 0.10f, Pose.SLAM, 0.42f, Pose.SLAM_HOLD);
+    private static final Clip DASH_CLIP = new Clip(0f, Pose.DASH_IN, 0.04f, Pose.DASH, 0.24f, Pose.DASH);
     static final Clip[] CUT_CLIP = {
-            new Clip(0f, Pose.CUT1_WIND, 0.035f, Pose.CUT1_WIND, 0.085f, Pose.CUT1_HIT, 0.17f, Pose.CUT1_END),
-            new Clip(0f, Pose.CUT2_WIND, 0.04f, Pose.CUT2_WIND, 0.095f, Pose.CUT2_HIT, 0.19f, Pose.CUT2_END),
-            new Clip(0f, Pose.SPIN_WIND, 0.08f, Pose.SPIN_WIND, 0.18f, Pose.turn(Pose.SPIN_HIT, 0, 0, 170),
-                    0.34f, Pose.turn(Pose.SPIN_END, 0, 0, 360))};
+            new Clip(0f, Pose.FLICK_WIND, 0.03f, Pose.FLICK_WIND, 0.07f, Pose.FLICK, 0.18f, Pose.FLICK, 0.32f, Pose.FLICK_END),
+            new Clip(0f, Pose.SWEEP_WIND, 0.03f, Pose.SWEEP_WIND, 0.08f, Pose.SWEEP, 0.20f, Pose.SWEEP, 0.34f, Pose.SWEEP_END),
+            new Clip(0f, Pose.SEAL, 0.24f, Pose.SEAL, 0.29f, Pose.POINT, 0.44f, Pose.POINT, 0.52f, Pose.CLOSE, 0.72f, Pose.CLOSE)};
     static final Clip[] CAST_CLIP = {
-            new Clip(0f, Pose.HAT_WIND, 0.06f, Pose.HAT_WIND, 0.12f, Pose.HAT_THROW, 0.26f, Pose.HAT_END),
-            new Clip(0f, Pose.CALL_WIND, 0.09f, Pose.CALL_WIND, 0.16f, Pose.CALL, 0.36f, Pose.CALL_END),
-            new Clip(0f, Pose.LOTUS_GATHER, 0.10f, Pose.LOTUS_GATHER, 0.18f, Pose.LOTUS_BURST, 0.40f, Pose.LOTUS_BURST,
+            new Clip(0f, Pose.HAT_WIND, 0.05f, Pose.HAT_WIND, 0.10f, Pose.HAT_THROW, 0.24f, Pose.HAT_THROW, 0.36f, Pose.HAT_END),
+            new Clip(0f, Pose.CALL_WIND, 0.08f, Pose.CALL_WIND, 0.14f, Pose.CALL, 0.46f, Pose.CALL_END),
+            new Clip(0f, Pose.LOTUS_GATHER, 0.10f, Pose.LOTUS_GATHER, 0.16f, Pose.LOTUS_BURST, 0.46f, Pose.LOTUS_BURST,
                     0.62f, Pose.LOTUS_END)};
-    static final Clip ULT_CLIP = new Clip(0f, Pose.ULT_GATHER, 0.42f, Pose.ULT_GATHER, 0.72f, Pose.ULT_SPREAD,
-            1.30f, Pose.ULT_SPREAD, 1.52f, Pose.ULT_RAISE, 1.64f, Pose.ULT_RAISE, 1.74f, Pose.ULT_CUT, 2.4f, Pose.ULT_CUT,
+    static final Clip ULT_CLIP = new Clip(0f, Pose.ULT_GATHER, 0.62f, Pose.ULT_GATHER, 0.92f, Pose.ULT_SPREAD,
+            1.28f, Pose.ULT_SPREAD, 1.42f, Pose.ULT_RAISE, 1.66f, Pose.ULT_RAISE, 1.73f, Pose.ULT_CUT, 2.4f, Pose.ULT_CUT,
             2.85f, Pose.DESCEND);
 
     /** 斗笠飞回来时抬手接住；由 Game 置位 */
@@ -531,9 +537,8 @@ final class Hero {
             case IDLE:
                 System.arraycopy(Pose.IDLE, 0, aim, 0, Pose.COUNT);
                 float b = M.sin(time * 1.9f);
-                aim[Pose.PY] += 1.6f * b;
-                aim[Pose.N_SA] += 3 * b;
-                aim[Pose.HEAD] += 2 * M.sin(time * 0.8f);
+                aim[Pose.PY] += 0.8f * b;
+                aim[Pose.HEAD] += 1.5f * M.sin(time * 0.6f);
                 omega = 7;
                 break;
             case RUN:
@@ -541,8 +546,8 @@ final class Hero {
                 Pose.run(phase, travel, dip, aim);
                 if (state == SOFT) { // 落地瞬间两袖还扬着
                     float k = 1 - M.smooth(0, 0.16f, t);
-                    aim[Pose.N_SA] += 40 * k;
-                    aim[Pose.F_SA] += 40 * k;
+                    aim[Pose.N_SA] += 14 * k;
+                    aim[Pose.F_SA] += 14 * k;
                 }
                 if (catching > 0) {
                     aim[Pose.N_SH] = Pose.CATCH[Pose.N_SH];
@@ -553,9 +558,7 @@ final class Hero {
             case JUMP:
                 if (high) {
                     blend(Pose.DESCEND, Pose.REACH, M.smooth(-700, -1350, vy), aim);
-                    aim[Pose.N_SA] += 5 * M.sin(time * 9);
-                    aim[Pose.F_SA] += 5 * M.sin(time * 9 + 1);
-                    omega = 11;
+                    omega = 13;
                 } else {
                     blend(Pose.LEAP_PUSH, Pose.LEAP, M.smooth(0.03f, 0.16f, t), aim);
                     float k = M.smooth(120, -560, vy);
@@ -572,21 +575,19 @@ final class Hero {
             case GLIDE:
                 target = Pose.GLIDE;
                 System.arraycopy(target, 0, aim, 0, Pose.COUNT);
-                aim[Pose.PITCH] = 4 * M.sin(time * 2.2f);
-                aim[Pose.YAW] = 10;
-                aim[Pose.N_SA] += 5 * M.sin(time * 3.1f);
-                aim[Pose.F_SA] += 5 * M.sin(time * 3.1f + 0.6f);
+                aim[Pose.PITCH] = 2 * M.sin(time * 1.4f);
+                aim[Pose.YAW] = 8;
                 target = aim;
                 omega = 9;
                 break;
             case WINDUP:
                 System.arraycopy(Pose.WINDUP, 0, aim, 0, Pose.COUNT);
-                aim[Pose.PITCH] = -22;
+                aim[Pose.PITCH] = -8;
                 omega = 30;
                 break;
             case DIVE:
                 DIVE_CLIP.sample(t, aim);
-                aim[Pose.PITCH] = 8;
+                aim[Pose.PITCH] = 6;
                 omega = 36;
                 spin = 26;
                 break;
@@ -604,7 +605,6 @@ final class Hero {
                 break;
             case WALL:
                 System.arraycopy(Pose.CLING, 0, aim, 0, Pose.COUNT);
-                aim[Pose.N_HIP] += 5 * M.sin(time * 13);
                 omega = 26;
                 break;
             case VAULT:
@@ -626,7 +626,7 @@ final class Hero {
             case ECLIPSE:
                 ULT_CLIP.sample(t, aim);
                 aim[Pose.YAW] = t < 1.6f ? 16 : 0;
-                omega = t < 1.62f ? 12 : 40;
+                omega = t < 1.28f ? 12 : t < 1.62f ? 34 : 40;
                 break;
             default:
                 break;
@@ -674,6 +674,23 @@ final class Hero {
             rig.p[i * 3] += dx;
             rig.p[i * 3 + 1] += dy;
         }
+    }
+
+    /** 换位：人消失，下一刻已在斗笠之下 */
+    void blink(float nx, float ny) {
+        x = nx;
+        y = Math.max(ny, world.groundBelow(nx, ny + 60));
+        vx = SPEED * 0.4f;
+        vy = 330;
+        grounded = false;
+        airborne();
+        high = true;
+        mirror = false;
+        wall = null;
+        shift = 0;
+        set(JUMP);
+        pose.snap(Pose.CATCH);
+        rig.solve(pose.v, x, y);
     }
 
     void rebirth(float nx, float ny) {

@@ -3,8 +3,9 @@
 只重做“抹掉眼尾电光”这一步（不需要原画）: python3 tools/art/make_art.py calm
 
 原画（不入库，放在 tools/art/ 下）：
-  body.jpeg  不带披风的全身      head.jpeg  斗笠和头      cape.jpeg  单独铺开的披风
+  body.jpeg  不带披风的全身      head.jpeg  斗笠和头      cape.jpeg  单独铺开的披风（只取里面那张鬼面）
 产物：app/src/main/assets/art/*.webp，以及记录各部件锚点的 game/ArtMeta.java
+重做部件后要再跑一遍 make_volume.py。披风、袖、下摆没有贴图，全由着色器画。
 """
 import os
 import sys
@@ -85,66 +86,6 @@ def sprite(name, rgba, pts, scale, anchor, up=(0, -1), extra=None):
     meta.append((name, (anchor[0] - x0) * scale + PAD, (anchor[1] - y0) * scale + PAD, ux / d, uy / d))
 
 
-def smooth_path(pts, n=200):
-    """Catmull-Rom 加密后按弧长重新取样"""
-    p = np.array(pts, np.float32)
-    p = np.vstack([2 * p[0] - p[1], p, 2 * p[-1] - p[-2]])
-    dense = []
-    for i in range(1, len(p) - 2):
-        a, b, c, d = p[i - 1], p[i], p[i + 1], p[i + 2]
-        for t in np.linspace(0, 1, 40, endpoint=False):
-            dense.append(0.5 * ((2 * b) + (-a + c) * t + (2 * a - 5 * b + 4 * c - d) * t * t
-                                + (-a + 3 * b - 3 * c + d) * t ** 3))
-    dense.append(p[-2])
-    dense = np.array(dense)
-    s = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(dense, axis=0), axis=1))])
-    u = np.linspace(0, s[-1], n)
-    return np.stack([np.interp(u, s, dense[:, 0]), np.interp(u, s, dense[:, 1])], axis=1)
-
-
-def gasify(f):
-    """把摊平的布面改成“凝聚的气”：越往梢越沿气流方向拉成丝，四周烘一层墨晕。"""
-    h, w = f.shape[:2]
-    streak = cv2.blur(f, (47, 1), borderType=cv2.BORDER_CONSTANT)
-    u = np.linspace(0, 1, w, dtype=np.float32)
-    mix = (np.clip((u - 0.08) / 0.8, 0, 1) * 0.72)[None, :, None]
-    f = f * (1 - mix) + streak * mix
-    padv, padu = int(h * 0.28), 20
-    f = np.pad(f, ((padv, padv), (padu, padu), (0, 0)))
-    wide = cv2.GaussianBlur(cv2.blur(f, (61, 1)), (0, 0), h * 0.085)
-    halo = np.zeros_like(f)
-    ha = np.clip(wide[..., 3] / 255 * 0.85, 0, 0.62)
-    halo[..., :3] = np.array([58, 38, 96], np.float32) * ha[..., None]
-    halo[..., 3] = ha * 255
-    out = f + halo * (1 - f[..., 3:] / 255)
-    # 最外一圈必须全透明，着色器扭曲采样时才不会拖出硬边
-    hh, ww = out.shape[:2]
-    edge = np.minimum(np.minimum(np.arange(hh), np.arange(hh)[::-1])[:, None],
-                      np.minimum(np.arange(ww), np.arange(ww)[::-1])[None, :])
-    return out * np.clip(edge / 10.0, 0, 1)[..., None]
-
-
-def unwrap(name, rgba, rail0, rail1, w, h, fade_v=0.0, fade_u=0.0, gas=False):
-    """把两条曲线之间的布面摊平成矩形：u 沿曲线，v 从 rail0 到 rail1。"""
-    a, b = smooth_path(rail0, w), smooth_path(rail1, w)
-    v = np.linspace(0, 1, h, dtype=np.float32)[:, None, None]
-    grid = (a[None] * (1 - v) + b[None] * v).astype(np.float32)
-    pre = rgba.astype(np.float32)
-    pre[..., :3] *= pre[..., 3:] / 255
-    f = cv2.remap(pre, grid[..., 0], grid[..., 1], cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT)
-    if fade_v > 0:  # 切在布面中间的那条边要化开，否则是一道硬线
-        vv = np.linspace(0, 1, h)
-        f *= np.clip(np.minimum(vv, 1 - vv) / fade_v, 0, 1)[:, None, None]
-    if fade_u > 0:
-        uu = np.linspace(0, 1, w)
-        f *= np.clip((1 - uu) / fade_u, 0, 1)[None, :, None]
-    if gas:
-        f = gasify(f)
-    al = np.maximum(f[..., 3:], 1e-3)
-    f[..., :3] = np.clip(f[..., :3] * 255 / al, 0, 255)
-    save(name, np.clip(f, 0, 255).astype(np.uint8))
-
-
 def head_and_hat():
     rgb = load("head.jpeg")
     rgba = matte(rgb, keep=[(1522, 826, 34)])
@@ -208,22 +149,6 @@ def body():
     # 靴
     sprite("boot", rgba, [(1108, 2030), (1190, 2026), (1206, 2096), (1270, 2138), (1330, 2158), (1334, 2196),
                           (1260, 2205), (1150, 2194), (1095, 2160), (1098, 2090)], 0.3, anchor=(1148, 2050))
-    # 广袖：上沿贴着手臂（肩→小臂），下沿是破碎的袖摆
-    unwrap("sleeve", rgba, [(735, 600), (790, 750), (780, 900), (735, 1050)],
-           [(640, 620), (520, 850), (420, 970), (500, 1130)], 256, 160, fade_v=0.1)
-    # 长袍下摆：腰线到破摆，u 从身后到身前。先把垂在前面的手臂补掉
-    hole = np.zeros(rgb.shape[:2], np.uint8)
-    cv2.fillPoly(hole, [np.array([(585, 985), (715, 985), (740, 1160), (780, 1290), (740, 1375), (635, 1350),
-                                  (590, 1260), (600, 1100)])], 255)
-    feather = cv2.GaussianBlur(hole, (0, 0), 7).astype(np.float32)[..., None] / 255
-    below = np.roll(rgb, (-360, -25), axis=(0, 1))  # 手下方的布面挪上来盖住
-    clean = (rgb * (1 - feather) + below * feather).astype(np.uint8)
-    unwrap("skirt", matte(clean), [(760, 1015), (870, 1005), (990, 1000), (1060, 995), (1125, 1005)],
-           [(200, 1800), (470, 2030), (800, 2090), (1100, 2060), (1420, 1900)], 384, 384)
-    # 裤管与袖筒用的布纹
-    cloth = rgba[1500:1900, 880:1000].copy()
-    cloth[..., 3] = 255
-    save("cloth", resize(cloth, 0.4))
     # 脚下那股墨烟
     ink = rgba.astype(np.float32)
     ink[..., 3] *= poly_mask(rgba.shape, [(36, 1895), (130, 1915), (215, 2028), (310, 2036), (372, 2096),
@@ -233,23 +158,8 @@ def body():
     save("ink", resize(ink.astype(np.uint8), 0.5))
 
 
-def cape():
+def face():
     rgb = load("cape.jpeg")
-    rgba = matte(rgb)
-    # 三幅气带。u=0 在领口，u=1 在梢
-    unwrap("cape_a", rgba, [(1950, 370), (1560, 470), (1300, 545), (1020, 430), (700, 385), (420, 420), (220, 500)],
-           [(1960, 640), (1640, 770), (1350, 775), (1040, 640), (720, 600), (460, 640), (300, 660)], 640, 160,
-           fade_v=0.12, fade_u=0.14, gas=True)
-    unwrap("cape_b", rgba, [(1985, 560), (1700, 760), (1380, 790), (1080, 670), (760, 650), (430, 690), (60, 660)],
-           [(2030, 760), (1800, 1020), (1520, 1060), (1200, 1070), (880, 1130), (560, 1090), (180, 950)], 640, 192,
-           fade_v=0.12, fade_u=0.12, gas=True)
-    unwrap("cape_c", rgba, [(2030, 700), (1780, 1030), (1420, 1140), (1100, 1170), (800, 1280), (520, 1270),
-                            (200, 1140)],
-           [(2150, 1000), (1900, 1460), (1500, 1540), (1180, 1570), (900, 1440), (600, 1460), (260, 1270)], 640, 192,
-           fade_v=0.12, fade_u=0.12, gas=True)
-    unwrap("ribbon", rgba, [(1800, 312), (1620, 268), (1420, 244), (1240, 262), (1100, 310), (1000, 340)],
-           [(1780, 392), (1600, 328), (1420, 296), (1270, 322), (1140, 372), (1010, 388)], 512, 48, fade_u=0.12,
-           gas=True)
     # 披风里那张鬼面：按亮度从深紫布面里提出来
     crop = rgb[760:975, 430:690].astype(np.float32)
     lum = crop @ np.array([0.299, 0.587, 0.114], np.float32)
@@ -323,7 +233,7 @@ if __name__ == "__main__":
         sys.exit()
     head_and_hat()
     body()
-    cape()
+    face()
     brush()
     limb()
     write_meta()

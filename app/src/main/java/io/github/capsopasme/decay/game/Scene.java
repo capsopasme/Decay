@@ -111,7 +111,7 @@ final class Scene {
         rockU[2] = p.seed % 97;
         rockU[3] = p.ledge ? 1 : 0;
         java.util.Arrays.fill(rockC, M.gray(1 - 0.62f * night, 1));
-        g.shaded(Shaders.ROCK, rockU, as.noise, as.noise, rockXy, rockUv, rockC, 4, QUAD, 6, false);
+        g.shaded(Shaders.ROCK, rockU, as.noise, null, null, rockXy, rockUv, rockC, 4, QUAD, 6, false);
         batch.begin(g, as.soft, false);
         int n = Math.min(60, (int) (w / 46) + 1);
         float x0 = l - 2, y0 = t + 2;

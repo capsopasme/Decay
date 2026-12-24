@@ -94,6 +94,9 @@ def work():
     crop = [float(v) for v in os.environ.get("CROP", "0,0,1600,720").split(",")]
     w, h = int(crop[2] * scale) // 2 * 2, int(crop[3] * scale) // 2 * 2
     surface = skia.Surface(w, h)
+    pad = 90
+    lw, lh = int((crop[2] + pad * 2) * scale), int((crop[3] + pad * 2) * scale)
+    layers = []  # (上一层的画布, 本层的 surface)，和安卓端的 RenderNode 对应
     r = Reader(path)
     images, shaders, effects = {}, {}, {}
     typeface = face()
@@ -133,7 +136,7 @@ def work():
         for spec in floats:
             name, n = spec.split(":")
             n = int(n)
-            builder.setUniform(name, float(u[k]) if n == 1 else skia.V2(u[k], u[k + 1]))
+            builder.setUniform(name, float(u[k]) if n == 1 else (skia.V2 if n == 2 else skia.V4)(*u[k:k + n]))
             k += n
         return builder, children
 
@@ -217,7 +220,7 @@ def work():
         elif op == 16:
             sid = r.i()
             u = r.floats(r.i()).tolist()
-            tids = [r.i(), r.i()]
+            tids = [r.i(), r.i(), r.i()]
             builder, children = build(sid, u)
             for name, tid in zip(children, tids):
                 builder.setChild(name, shaders[tid])
@@ -258,6 +261,38 @@ def work():
             frame += 1
             drawing = mine(frame)
             canvas = begin() if drawing else blank
+        elif op == 20:
+            sheet = skia.Surface(lw, lh) if drawing else None
+            layers.append((canvas, sheet))
+            if drawing:
+                canvas = sheet.getCanvas()
+                canvas.translate(pad * scale, pad * scale)
+                canvas.scale(scale, scale)
+                canvas.translate(-crop[0], -crop[1])
+        elif op == 21:
+            blur = r.f()
+            u = r.floats(r.i()).tolist()
+            canvas, sheet = layers.pop()
+            if drawing:
+                image = sheet.makeImageSnapshot()
+                canvas.save()
+                canvas.translate(crop[0], crop[1])
+                canvas.scale(1 / scale, 1 / scale)
+                canvas.translate(-pad * scale, -pad * scale)
+                p = skia.Paint()
+                if u:
+                    u[0], u[1], u[2] = scale, (pad - crop[0]) * scale, (pad - crop[1]) * scale
+                    builder, _ = build(8, u)
+                    builder.setChild("content", image.makeShader(skia.TileMode.kClamp, skia.TileMode.kClamp, FLAT))
+                    p.setShader(builder.makeShader())
+                    canvas.drawRect(skia.Rect(0, 0, lw, lh), p)
+                else:
+                    if blur > 0:
+                        # 安卓的 createBlurEffect 收的是半径，换算成标准差约为 0.577 倍
+                        sigma = blur * scale * 0.57735 + 0.5
+                        p.setImageFilter(skia.ImageFilters.Blur(sigma, sigma, skia.TileMode.kClamp))
+                    canvas.drawImage(image, 0, 0, skia.SamplingOptions(), p)
+                canvas.restore()
         elif op == 18:
             tid, tw, th, repeat = r.i(), r.i(), r.i(), r.i()
             name = r.s()

@@ -182,15 +182,16 @@ final class RecordGfx implements Gfx {
         i(add ? 1 : 0);
     }
 
-    public void shaded(int shader, float[] u, Tex noise, Tex tex, float[] xy, float[] uv, int[] colors, int verts,
+    public void shaded(int shader, float[] u, Tex noise, Tex tex, Tex map, float[] xy, float[] uv, int[] colors, int verts,
                        short[] idx, int count, boolean add) {
-        int a = tex(noise), c = tex(tex);
+        int a = tex(noise), c = tex(tex), m = tex(map);
         op(16);
         i(shader);
         i(u.length);
         floats(u, u.length);
         i(a);
         i(c);
+        i(m);
         i(verts);
         floats(xy, verts * 2);
         floats(uv, verts * 2);
@@ -211,6 +212,17 @@ final class RecordGfx implements Gfx {
         floats(u, u.length);
         i(a);
         i(c);
+    }
+
+    public void openLayer() {
+        op(20);
+    }
+
+    public void closeLayer(float blur, float[] lens) {
+        op(21);
+        f(blur);
+        i(lens == null ? 0 : lens.length);
+        if (lens != null) floats(lens, lens.length);
     }
 
     public void text(String s, float x, float y, float size, int color, int align) {

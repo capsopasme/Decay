@@ -29,6 +29,20 @@ final class Camera {
         punch = Math.max(punch, amount);
     }
 
+    /** 人瞬间挪了地方：镜头先留在原处，再急甩过去 */
+    void carry(float dx) {
+        off += dx;
+        whip = 0.35f;
+    }
+
+    private float whip;
+    private int shot;
+
+    /** 让世界高度 worldY 落在画面高度 screenY 处，镜头该升到多高 */
+    private static float frame(float worldY, float screenY, float z) {
+        return worldY - (570 - screenY) / z;
+    }
+
     void snap(float height) {
         ref = height;
         y = height * 0.8f;
@@ -44,11 +58,11 @@ final class Camera {
      * @param pit    脚下是空的
      * @param wave   墨莲放出后的时间，没在放给一个大数
      */
-    void step(float dt, float time, Hero h, float ground, boolean pit, float wave, float ultAge) {
+    void step(float dt, Hero h, float ground, boolean pit, float wave, float ultAge, float width, float anchor) {
         ref = M.approach(ref, ground, 5, dt);
         float rise = Math.max(0, h.y - ref);
-        float wantZoom = M.lerp(Z0, 0.80f, M.smooth(130, 520, rise));
-        float wantY = ref * 0.8f + Math.max(0, rise - 80) * 0.56f;
+        float wantZoom = M.lerp(Z0, 0.78f, M.smooth(130, 500, rise));
+        float wantY = ref * 0.8f + Math.max(0, rise - 80) * 0.72f;
         float wantOff = 0, wantRoll = 0, zw = 4.6f, yw = 7.5f, ow = 4.2f, rw = 6;
         switch (h.state) {
             case Hero.RUN:
@@ -62,7 +76,19 @@ final class Camera {
                 break;
             case Hero.FLIP:
                 wantOff = 40;
-                wantRoll = -2.2f * M.smooth(0, 0.3f, h.t);
+                wantRoll = -1.8f * M.smooth(0, 0.3f, h.t);
+                break;
+            case Hero.CUT:
+                if (h.combo < 2) break;
+                if (h.t < Hero.LOOSE_AT) { // 众刃悬着：推近、屏息
+                    wantZoom = 1.20f;
+                    wantOff = 30;
+                    zw = ow = 11;
+                } else { // 齐发：镜头急甩向目标那一侧
+                    wantZoom = 0.98f;
+                    wantOff = -170;
+                    zw = ow = 12;
+                }
                 break;
             case Hero.GLIDE:
                 wantZoom -= 0.05f;
@@ -76,12 +102,12 @@ final class Camera {
                 break;
             case Hero.DIVE: // 镜头抢在前面往下甩
                 wantY = ref * 0.8f + rise * 0.30f;
-                wantRoll = 3.0f;
+                wantRoll = 2.4f;
                 rw = 10;
                 yw = 10;
                 break;
             case Hero.LAND:
-                wantZoom = 1.12f;
+                wantZoom = 1.08f;
                 break;
             case Hero.WALL:
                 wantZoom = 1.10f;
@@ -98,28 +124,51 @@ final class Camera {
         }
         if (pit && h.y < ref) wantY = Math.max(ref * 0.8f - 380, h.y + 40);
         if (h.state == Hero.LOTUS && h.t < 0.13f) { // 莲：先收后放
-            wantZoom = 1.16f;
-            zw = 12;
+            wantZoom = 1.34f;
+            zw = 16;
         } else if (wave < 0.8f) {
             wantZoom = Math.min(wantZoom, 0.84f);
             zw = 7;
         }
-        if (ultAge >= 0) {
-            float cut = Combat.CLEAVE_AT;
-            zw = ultAge < cut ? 3.2f : 11;
-            if (ultAge < cut) {
-                wantZoom = 1.0f + 0.30f * M.smooth(0.1f, cut, ultAge);
-                wantOff = 190 * M.smooth(0, 0.8f, ultAge);
-                wantRoll = -4.2f * M.smooth(0.5f, cut, ultAge);
-                wantY = h.y - 128;
-            } else if (ultAge < Hero.ULT_TIME) {
-                wantZoom = 0.90f;
-                wantRoll = 1.4f * M.smooth(Hero.ULT_TIME, cut, ultAge);
-                wantY = h.y - 170;
-                rw = 14;
-                yw = 5;
-            }
+        if (whip > 0) {
+            whip -= dt;
+            ow = 11;
         }
+        int now = shotOf(ultAge);
+        if (now > 0) {
+            float u = ultAge - SHOTS[now - 1], at = 0.5f;
+            zw = ow = yw = 3;
+            if (now == 1) { // 特写：笠檐下的眼
+                wantZoom = 5.4f + 1.2f * u;
+                wantY = frame(h.y + 158, 350, wantZoom);
+                wantRoll = -3;
+                at = 0.40f;
+            } else if (now == 2) { // 全景：人悬在日轮前
+                wantZoom = 0.94f + 0.16f * M.smooth(0, 0.8f, u);
+                wantY = frame(h.y + 92, 322, wantZoom);
+                wantRoll = 2.2f - 5 * M.smooth(0, 0.8f, u);
+            } else if (now == 3) { // 特写：抬起的那一指
+                wantZoom = 2.7f + 0.6f * u;
+                wantY = frame(h.y + 196, 300, wantZoom);
+                wantRoll = 4;
+            } else { // 大全景：一笔落下
+                wantZoom = 0.84f + 0.05f * u;
+                wantY = frame(h.y + 80, 300, wantZoom);
+                wantRoll = -1.6f + 2 * u;
+                at = 0.36f;
+            }
+            wantOff = width * at - anchor;
+            if (now != shot) { // 硬切
+                roll = wantRoll * M.DEG;
+                rollV = kx = ky = kvx = kvy = 0;
+            }
+            // 分镜里构图锁死在人身上，不受弹簧迟滞
+            zoom = wantZoom;
+            y = wantY;
+            off = wantOff;
+            zoomV = yV = offV = 0;
+        }
+        shot = now;
         offV += accel(off, offV, wantOff, ow) * dt;
         off += offV * dt;
         yV += accel(y, yV, wantY, yw) * dt;
@@ -136,6 +185,17 @@ final class Camera {
         punch = M.approach(punch, 0, 7, dt);
     }
 
+    /** 蚀日的四个镜头从何时切起 */
+    static final float[] SHOTS = {0.14f, 0.64f, 1.40f, 1.665f, 2.55f};
+
+    /** 0 表示不在分镜里 */
+    static int shotOf(float ultAge) {
+        for (int i = SHOTS.length - 1; i >= 0; i--) {
+            if (ultAge >= SHOTS[i]) return i == SHOTS.length - 1 ? 0 : i + 1;
+        }
+        return 0;
+    }
+
     /** 把镜头写进 view，返回本帧的倾斜角 */
     float place(View view, float heroX, float anchor, float time) {
         float s = trauma * trauma, n = time * 23;
@@ -143,9 +203,9 @@ final class Camera {
         float drift = M.noise(time * 0.55f) - 0.5f, sway = M.noise(time * 0.43f + 50) - 0.5f;
         view.camX = heroX - anchor - off;
         view.camY = y;
-        view.shakeX = 30 * s * (M.noise(n) - 0.5f) + 5 * drift + kx;
-        view.shakeY = 26 * s * (M.noise(n + 91) - 0.5f) + 5 * sway + ky;
-        return roll + (2.4f * s * (M.noise(n + 37) - 0.5f) + 0.35f * drift) * M.DEG;
+        view.shakeX = 30 * s * (M.noise(n) - 0.5f) + 3 * drift + kx;
+        view.shakeY = 26 * s * (M.noise(n + 91) - 0.5f) + 3 * sway + ky;
+        return roll + (2.4f * s * (M.noise(n + 37) - 0.5f) + 0.2f * drift) * M.DEG;
     }
 
     float scale() {

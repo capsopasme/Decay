@@ -63,6 +63,7 @@ key 84 612; key 84 612; key 84 612
 shot 8-combo
 sleep 2
 key 232 650; shot 9-hat
+key 232 650; shot 9-swap   # 斗笠还在外面时再点：换影
 sleep 1
 key 208 540; shot 10-ghost
 sleep 1

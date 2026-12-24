@@ -85,7 +85,7 @@ final class GameView extends View implements Choreographer.FrameCallback {
     protected void onDraw(Canvas canvas) {
         canvas.save();
         canvas.scale(scale, scale);
-        gfx.begin(canvas);
+        gfx.begin(canvas, scale, getWidth(), getHeight());
         game.render(gfx);
         canvas.restore();
         if (!drawn) {

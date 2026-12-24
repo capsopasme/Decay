@@ -69,10 +69,11 @@ public final class Sim {
             for (int i = 0; i < count; i++) check(idx[i] >= 0 && idx[i] < verts, "索引越界");
         }
 
-        public void shaded(int shader, float[] u, Tex noise, Tex tex, float[] xy, float[] uv, int[] colors, int verts,
+        public void shaded(int shader, float[] u, Tex noise, Tex tex, Tex map, float[] xy, float[] uv, int[] colors, int verts,
                            short[] idx, int count, boolean add) {
             finite(u);
             check(u.length >= floatsOf(shader), "着色器参数太少");
+            check(Shaders.CHILDREN[shader].length < 3 || map != null, "缺体积图");
             tris(tex, xy, uv, colors, verts, idx, count, 0, add);
         }
 
@@ -85,6 +86,23 @@ public final class Sim {
         public void effect(int shader, float l, float t, float r, float b, float[] u, Tex t0, Tex t1) {
             finite(l, t, r, b);
             finite(u);
+        }
+
+        private int layers;
+
+        public void openLayer() {
+            layers++;
+            depth += 1000;
+        }
+
+        public void closeLayer(float blur, float[] lens) {
+            finite(blur);
+            if (lens != null) {
+                finite(lens);
+                check(lens.length >= floatsOf(Shaders.LENS), "镜片参数太少");
+            }
+            check(--layers >= 0, "层没有配对");
+            depth -= 1000;
         }
 
         public void text(String s, float x, float y, float size, int color, int align) {
@@ -148,6 +166,7 @@ public final class Sim {
         game.up();
         arts(assets);
         cancels(assets);
+        blades(assets);
         cliffs(assets);
         lotus(assets);
     }
@@ -245,6 +264,57 @@ public final class Sim {
         check(vaults >= 20 && clings > 0, "翻崖用例没有覆盖到 " + vaults + " / " + clings);
     }
 
+    /** 摆一个血厚的靶子在前方 */
+    private static Combat.Dummy target(Game game, float ahead, float hp) {
+        for (Combat.Dummy d : game.combat.dummies) d.alive = false;
+        Combat.Dummy d = game.combat.dummies[0];
+        d.alive = true;
+        d.x = game.hero.x + ahead;
+        d.base = d.y = d.hover = 0;
+        d.hp = d.shown = hp;
+        d.vx = d.vy = 0;
+        d.thrown = false;
+        return d;
+    }
+
+    /** 三段掷影都是平射、都打得到；第三段收指引爆比单纯扎中更疼。换影能把人送到斗笠那里 */
+    private static void blades(Assets assets) {
+        where = "掷影";
+        Game game = fresh(assets);
+        game.hero.x = 0;
+        Combat.Dummy d = target(game, 380, 1000);
+        float[] mark = new float[4];
+        mark[0] = d.hp;
+        for (int i = 0; i < 3; i++) {
+            game.press(5);
+            for (int f = 0; f < (i == 2 ? 130 : 26); f++) {
+                float[] y = new float[game.combat.blades.length];
+                for (int k = 0; k < y.length; k++) y[k] = game.combat.blades[k].phase == Combat.Blade.FLY ? game.combat.blades[k].y : Float.NaN;
+                game.update(1f / 120);
+                for (int k = 0; k < y.length; k++) {
+                    Combat.Blade b = game.combat.blades[k];
+                    check(Float.isNaN(y[k]) || b.phase != Combat.Blade.FLY || b.y == y[k], "影刃应当水平飞行");
+                }
+            }
+            mark[i + 1] = d.hp;
+        }
+        check(mark[1] < mark[0] && mark[2] < mark[1] && mark[3] < mark[2] - 80, "三段伤害不对 " + java.util.Arrays.toString(mark));
+        System.out.printf("掷影伤害：一线 %.0f  千本 %.0f  悬刃含引爆 %.0f%n", mark[0] - mark[1], mark[1] - mark[2], mark[2] - mark[3]);
+
+        where = "换影";
+        game = fresh(assets);
+        game.hero.x = 0;
+        d = target(game, 640, 1000);
+        game.press(6);
+        run(game, 0.8f);
+        float ground = 1000 - d.hp, hatX = game.combat.hatX;
+        check(ground > 60, "绞杀伤害太低 " + ground);
+        game.press(6);
+        check(Math.abs(game.hero.x - hatX) < 1 && !game.combat.hatOut(), "应当换到斗笠所在处");
+        check(1000 - d.hp > ground + 30, "换影应当再打一次");
+        run(game, 1f);
+    }
+
     /** 墨莲：四面八方都打得到，伤害随距离单调递减，半径之外不受影响 */
     private static void lotus(Assets assets) {
         where = "墨莲";
@@ -294,19 +364,21 @@ public final class Sim {
         press(game, 0);
         expect(game, Hero.CUT, "斩");
         press(game, 0);
-        run(game, 0.14f);
+        run(game, 0.16f);
         check(game.hero.state == Hero.CUT && game.hero.combo == 1, "连按应接第二段");
         press(game, 0);
-        run(game, 0.14f);
+        run(game, 0.16f);
         check(game.hero.state == Hero.CUT && game.hero.combo == 2, "连按应接第三段");
-        run(game, 0.8f);
+        run(game, 1.2f);
         game.hero.x = 0;
         press(game, 1);
         expect(game, Hero.HAT, "笠");
-        run(game, 0.3f);
-        check(game.combat.hatOut, "斗笠应已脱手");
-        run(game, 1.2f);
-        check(!game.combat.hatOut, "斗笠应已飞回");
+        run(game, 0.2f);
+        check(game.combat.hatPhase == Combat.OUT, "斗笠应已脱手");
+        run(game, 0.5f);
+        check(game.combat.hatPhase == Combat.DWELL, "斗笠应停在远处绞杀");
+        run(game, 2.0f);
+        check(!game.combat.hatOut(), "斗笠应已飞回");
         check(!game.combat.ready(0), "笠刃应在冷却");
         game.hero.x = 0;
         press(game, 2);
@@ -321,7 +393,7 @@ public final class Sim {
         check(ahead < 100000, "前方应该有靶子");
         press(game, 4);
         expect(game, Hero.ECLIPSE, "蚀");
-        run(game, 2.6f); // 落笔前后有慢动作，比动作本身的时长要久
+        run(game, 3.0f); // 落笔前后有慢动作，比动作本身的时长要久
         check(game.combat.energy < 1, "蚀日应耗掉蓄力");
         for (Combat.Dummy d : game.combat.dummies) check(!d.alive || d.x > 1000, "蚀日应扫清身前的靶子");
         run(game, 1.8f);

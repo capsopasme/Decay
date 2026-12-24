@@ -83,8 +83,57 @@ final class CanvasGfx implements Gfx {
         return h;
     }
 
-    void begin(Canvas c) {
+    /** @param s 每个逻辑像素对应多少物理像素；w、h 为画布的物理尺寸 */
+    void begin(Canvas c, float s, int w, int h) {
         canvas = c;
+        scale = s;
+        screenW = w;
+        screenH = h;
+        used = 0;
+        depth = 0;
+    }
+
+    private float scale = 1;
+    private int screenW, screenH, used, depth;
+    private final java.util.ArrayList<RenderNode> nodes = new java.util.ArrayList<>();
+    private final RenderNode[] open = new RenderNode[4];
+    private final Canvas[] parents = new Canvas[4];
+
+    private int pad() {
+        return Math.round(LAYER_PAD * scale);
+    }
+
+    @Override
+    public void openLayer() {
+        if (used == nodes.size()) nodes.add(new RenderNode("decay" + used));
+        RenderNode n = nodes.get(used++);
+        int pad = pad();
+        n.setPosition(-pad, -pad, screenW + pad, screenH + pad);
+        parents[depth] = canvas;
+        open[depth++] = n;
+        canvas = n.beginRecording();
+        canvas.translate(pad, pad);
+        canvas.scale(scale, scale);
+    }
+
+    @Override
+    public void closeLayer(float blur, float[] lens) {
+        RenderNode n = open[--depth];
+        n.endRecording();
+        RenderEffect effect = null;
+        if (lens != null) {
+            lens[0] = scale;
+            lens[1] = lens[2] = pad();
+            effect = RenderEffect.createRuntimeShaderEffect(prepare(Shaders.LENS, lens, null, null, null), "content");
+        } else if (blur > 0) {
+            effect = RenderEffect.createBlurEffect(blur * scale, blur * scale, Shader.TileMode.CLAMP);
+        }
+        n.setRenderEffect(effect);
+        canvas = parents[depth];
+        canvas.save();
+        canvas.scale(1 / scale, 1 / scale); // 层里已经按物理像素录好
+        canvas.drawRenderNode(n);
+        canvas.restore();
     }
 
     @Override
@@ -191,9 +240,9 @@ final class CanvasGfx implements Gfx {
     }
 
     @Override
-    public void shaded(int id, float[] u, Tex noise, Tex tex, float[] xy, float[] uv, int[] colors, int verts,
+    public void shaded(int id, float[] u, Tex noise, Tex tex, Tex map, float[] xy, float[] uv, int[] colors, int verts,
                        short[] idx, int count, boolean add) {
-        mesh.setShader(prepare(id, u, noise, tex));
+        mesh.setShader(prepare(id, u, noise, tex, map));
         mesh.setColorFilter(null);
         draw(xy, uv, colors, verts, idx, count, add);
     }
@@ -205,28 +254,32 @@ final class CanvasGfx implements Gfx {
     }
 
     /** 给着色器填好参数。绘制指令在记录时会快照参数，所以同一帧可以反复用同一个对象 */
-    private RuntimeShader prepare(int id, float[] u, Tex t0, Tex t1) {
+    private RuntimeShader prepare(int id, float[] u, Tex t0, Tex t1, Tex t2) {
         RuntimeShader s = shaders[id];
         int k = 0;
         for (String spec : Shaders.FLOATS[id]) {
             int colon = spec.indexOf(':');
             String name = spec.substring(0, colon);
-            if (spec.charAt(colon + 1) == '1') {
-                s.setFloatUniform(name, u[k]);
-                k += 1;
-            } else {
-                s.setFloatUniform(name, u[k], u[k + 1]);
-                k += 2;
+            switch (spec.charAt(colon + 1)) {
+                case '1':
+                    s.setFloatUniform(name, u[k++]);
+                    break;
+                case '2':
+                    s.setFloatUniform(name, u[k++], u[k++]);
+                    break;
+                default:
+                    s.setFloatUniform(name, u[k++], u[k++], u[k++], u[k++]);
+                    break;
             }
         }
         String[] children = Shaders.CHILDREN[id];
-        for (int i = 0; i < children.length; i++) s.setInputShader(children[i], holder(i == 0 ? t0 : t1).shader);
+        for (int i = 0; id != Shaders.LENS && i < children.length; i++) s.setInputShader(children[i], holder(i == 0 ? t0 : i == 1 ? t1 : t2).shader);
         return s;
     }
 
     @Override
     public void effect(int id, float l, float t, float r, float b, float[] u, Tex t0, Tex t1) {
-        effect.setShader(prepare(id, u, t0, t1));
+        effect.setShader(prepare(id, u, t0, t1, null));
         canvas.drawRect(l, t, r, b, effect);
     }
 

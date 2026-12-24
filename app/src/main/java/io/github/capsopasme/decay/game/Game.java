@@ -19,12 +19,18 @@ public final class Game implements Hero.Events, Combat.Hooks {
     private final HeroBody body;
     private final View view = new View();
     private final Camera camera = new Camera();
+    private final Lens lens = new Lens();
 
     private float width = 1600, safeLeft, safeRight;
     private float acc, time, spread, hitStop, warp = 1, spear;
     private float ghostClock, waveClock, distance;
     /** 最近踩过（或正悬在其上方）的地面高度 */
     private float footing;
+    /** 镜头焦点（世界坐标），在人和目标之间切换 */
+    private float focusX, focusY;
+    /** 坠星落地后，震波慢半拍才到 */
+    private float quake = -1, quakeX, quakeY;
+    private float lamp;
     private int moveName;
     private String shownName = "";
     private float moveAge = 9;
@@ -176,12 +182,7 @@ public final class Game implements Hero.Events, Combat.Hooks {
             if (jumpSent && downAge > 0.2f) hero.holding = true;
         }
         float scale = slow ? 0.3f : 1;
-        // 升格：翻云倒悬、翻崖撑手的一瞬，和大招落笔前，时间稍稍变稠
-        float want = 1;
-        if (hero.state == Hero.FLIP && hero.t > 0.16f && hero.t < 0.40f) want = 0.72f;
-        else if (hero.state == Hero.VAULT && !hero.locked()) want = 0.80f;
-        else if (combat.ultAge > 1.44f && combat.ultAge < Combat.CLEAVE_AT) want = 0.45f;
-        warp = M.approach(warp, want, 16, dt);
+        warp = M.approach(warp, pace(), 18, dt);
         scale *= warp;
         if (hitStop > 0) {
             hitStop -= dt;
@@ -192,15 +193,105 @@ public final class Game implements Hero.Events, Combat.Hooks {
             acc -= STEP;
             tick(STEP);
         }
+        lens.update(dt);
+        direct(dt);
         moveAge += dt;
         hintAge += dt;
         view.time = time;
     }
 
+    /** 时间的快慢：该屏息的地方变稠，出手后立刻放开 */
+    private float pace() {
+        float t = hero.t;
+        switch (hero.state) {
+            case Hero.FLIP:
+                return t > 0.40f && t < 0.62f ? 0.55f : 1; // 立定的一瞬
+            case Hero.VAULT:
+                return hero.locked() ? 1 : 0.80f;
+            case Hero.CUT:
+                return hero.combo == 2 && t > 0.14f && t < Hero.LOOSE_AT ? 0.55f : 1;
+            case Hero.LOTUS:
+                return t > 0.04f && t < 0.12f ? 0.45f : 1;
+            case Hero.ECLIPSE:
+                float a = combat.ultAge;
+                return a > 1.45f && a < Combat.CLEAVE_AT ? 0.5f : a > Combat.CLEAVE_AT && a < 1.80f ? 0.18f : 1;
+            default:
+                return 1;
+        }
+    }
+
+    /** 导演：每帧决定焦点给谁、远景虚到什么程度 */
+    private void direct(float dt) {
+        float t = hero.t, back = 0, soft = 0, rate = 7, grey = 0;
+        float fx0 = hero.x, fy0 = hero.y + 84;
+        int shot = Camera.shotOf(combat.ultAge);
+        if (combat.ultAge >= 0) {
+            float[] blur = {0, 11, 0, 9, 0};
+            back = blur[shot];
+            if (shot != lastShot) lens.cut(back, 0);
+        } else if (hero.state == Hero.FLIP) {
+            back = t > 0.12f && t < 0.60f ? 4.5f : 0; // 倒悬到立定，焦点全在人身上，随后落回天地
+            rate = 12;
+        } else if (hero.state == Hero.CUT && hero.combo == 2) {
+            if (t < Hero.LOOSE_AT) back = 6;
+            else if (t < Hero.CLOSE_AT + 0.12f) { // 焦点切到靶上，人反而虚了
+                soft = 3.2f;
+                fx0 = hero.x + Math.min(560, combat.nearest(hero.x, hero.y));
+            }
+            rate = 17;
+        } else if (hero.state == Hero.LOTUS && t < 0.12f) {
+            back = 8;
+            grey = 0.75f;
+            rate = 24;
+        } else if (hero.state == Hero.DEVOUR && t < 0.11f || hero.state == Hero.VAULT) {
+            back = 3.5f;
+            rate = 12;
+        } else if (hero.state == Hero.DIVE) {
+            back = 3;
+            lens.rush(0.10f);
+            fy0 = hero.y - 60;
+        } else if (combat.hatPhase == Combat.DWELL && combat.hatAge < 0.42f) {
+            soft = 2.2f;
+            fx0 = combat.hatX;
+            fy0 = combat.hatY;
+            rate = 11;
+        }
+        if (hero.state == Hero.DASH) lens.smear(-74, 0);
+        if (quake >= 0) grey = 0.85f;
+        lastShot = shot;
+        lens.focus(back, soft, rate);
+        lens.fade(grey);
+        focusX = M.approach(focusX, fx0, 14, dt);
+        focusY = M.approach(focusY, fy0, 14, dt);
+        if (combat.lotusAge < 0.5f) lens.wave(combat.lotusX, combat.lotusY, combat.lotusFront(), 34 * (1 - combat.lotusAge / 0.55f));
+        lamp = M.approach(lamp, 0, 5, dt);
+        body.soul.lamp = lamp;
+        if (shot == 2 || shot == 4) { // 日轮在背后：只勾轮廓
+            body.soul.lampX = 0.1f;
+            body.soul.lampY = -0.55f;
+            body.soul.lampZ = 0.05f;
+            if (shot == 4) { // 身后换成了浓墨：正面也要亮出来
+                body.soul.lampX = 0.5f;
+                body.soul.lampZ = 0.35f;
+            }
+            body.soul.lamp = (shot == 4 ? 1.5f : 1.1f) * scene.sunLit;
+        }
+    }
+
+    private int lastShot;
+
+    /** 招式打在角色身上的光；(x,y) 朝向光源，屏幕方向 */
+    private void shine(float amount, float x, float y) {
+        lamp = Math.max(lamp, amount);
+        body.soul.lampX = x;
+        body.soul.lampY = y;
+        body.soul.lampZ = 0.6f;
+    }
+
     private void tick(float dt) {
         time += dt;
         if (auto) drive(dt);
-        hero.catching = combat.hatOut && combat.hatAge > Combat.HAT_TIME * 0.80f ? 1 : 0;
+        hero.catching = combat.hatPhase == Combat.BACK && combat.hatX - hero.x < 260 ? 1 : 0;
         hero.step(dt, time);
         int state = hero.state;
         boolean gliding = state == Hero.GLIDE, flipping = state == Hero.FLIP, ulting = state == Hero.ECLIPSE;
@@ -210,17 +301,17 @@ public final class Game implements Hero.Events, Combat.Hooks {
         body.wings = M.approach(body.wings, gliding || ulting && hero.t < 2.2f ? 1 : 0, 5, dt);
         float u = flipping ? M.clamp(hero.t / Hero.FLIP_TIME, 0, 1) : 1;
         body.swirl = M.approach(body.swirl, 0.75f * M.smooth(0, 0.15f, u) * M.smooth(0.95f, 0.55f, u), 14, dt);
-        boolean airborne = !hero.grounded || state == Hero.LAND;
-        body.ink = M.approach(body.ink, airborne ? 0.8f : 0, airborne ? 14 : 7, dt);
         body.groundInk = M.approach(body.groundInk, hero.stride() ? 1 : 0, 9, dt);
+        rouse(dt, state);
         float under = world.groundBelow(hero.x, hero.y + 6);
         body.floor = under;
         body.step(hero.rig, hero.vx, hero.grounded ? 0 : hero.vy, spread, time, true);
-        fx.track(hero.rig, flipping && hero.t > 0.03f && hero.t < 0.50f ? 1 : vaulting ? 0.8f
+        fx.track(hero.rig, flipping && hero.t > 0.06f && hero.t < 0.40f ? 0.7f : vaulting ? 0.5f
                 : state == Hero.LAND && hero.t < 0.05f ? 0.6f : 0, dt);
         fx.step(dt);
         combat.step(dt, world, hero.x, hero.y, view.camX + width);
-        body.hatAway = combat.hatOut;
+        body.hatAway = combat.hatOut();
+        if (quake >= 0 && (quake -= dt) < 0) quake();
         ghosting(dt, state);
         wake(dt, state);
         int name = state == Hero.CUT ? 100 + hero.combo : state;
@@ -234,11 +325,27 @@ public final class Game implements Hero.Events, Combat.Hooks {
         float ground = world.groundBelow(hero.x, hero.y + 2);
         boolean pit = ground < -9999;
         if (!pit) footing = ground;
-        camera.step(dt, time, hero, footing, pit, combat.lotusAge, combat.ultAge);
+        camera.step(dt, hero, footing, pit, combat.lotusAge, combat.ultAge, width, anchor());
         view.camX = hero.x - anchor();
         world.update(view.camX, width);
         if (hero.y < footing - 640) rebirth();
         if (hero.x > 60000) rebase();
+    }
+
+    /** 各状态下的激荡底数。平时压得很低，动静的反差全靠它 */
+    private static final float[] CALM = {0, 0.05f, 0.10f, 0.42f, 0.12f, 0.20f, 0.70f, 0.30f, 0.12f, 0.95f, 0.22f, 0.10f, 0.40f,
+            0.10f, 0.12f, 0.15f, 0.25f, 0.18f};
+
+    private void rouse(float dt, int state) {
+        float want = CALM[state];
+        body.stir = M.approach(body.stir, want, want > body.stir ? 14 : 2.4f, dt);
+    }
+
+    /** 出手的一瞬：大氅猛地抖开 */
+    private void surge(float amount, float gustX, float gustY) {
+        body.stir = Math.max(body.stir, amount);
+        body.robe.gust(gustX, gustY);
+        body.lining.gust(gustX * 0.8f, gustY * 0.8f);
     }
 
     /** 残影只留给真正快的动作：瞬步、坠星 */
@@ -287,6 +394,8 @@ public final class Game implements Hero.Events, Combat.Hooks {
         view.camX = nx - anchor();
         body.reset(hero.rig);
         combat.clear(nx);
+        lens.clear();
+        quake = -1;
         body.hatAway = false;
         body.burst(nx, hero.y + 70, 40, 50, 80, 0.5f);
         fx.shift(0, 0);
@@ -309,23 +418,24 @@ public final class Game implements Hero.Events, Combat.Hooks {
     /** 每个招式：{时刻, 动作}，动作 0 跳 1 下 2 冲 3 按住 4 松开 5 斩 6 笠 7 噬 8 莲 9 蚀 */
     private static final float[][] SCRIPT = { // 开场先把招式过一遍，再演身法
             {0, 0},
-            {0, 0, 0.26f, 0},
-            {0, 5, 0.14f, 5, 0.32f, 5},
+            {0, 0, 0.28f, 0},
+            {0, 5, 0.12f, 5, 0.30f, 5},
             {0, 8},
-            {0, 6},
+            {0, 6, 0.74f, 6}, // 掷笠，再换影过去
             {0, 7},
-            {0, 0, 0.24f, 0, 0.80f, 1},
+            {0, 0, 0.26f, 0, 0.92f, 1},
             {0, 9},
-            {0, 5, 0.10f, 2, 0.24f, 0, 0.36f, 5, 0.50f, 0}, // 一气呵成：斩、瞬步、跃空、斩、翻云，招招打断
+            {0, 5, 0.10f, 2, 0.24f, 0, 0.36f, 5, 0.50f, 0}, // 一气呵成：招招打断
+            {0, 6},
             {0, 0, 0.1f, 3, 1.15f, 4},
             {0, 2},
             {0, 1},
-            {0, 0, 0.26f, 0, 0.70f, 8},
+            {0, 0, 0.26f, 0, 0.80f, 8},
     };
     /** 出手时前方靶子应在的距离区间；0 表示不挑 */
     private static final float[][] RANGE = {
-            {0, 0}, {0, 0}, {170, 330}, {40, 420}, {250, 560}, {260, 620}, {0, 0}, {200, 800}, {150, 420},
-            {0, 0}, {0, 0}, {0, 0}, {0, 0},
+            {0, 0}, {0, 0}, {320, 780}, {40, 420}, {380, 760}, {260, 620}, {0, 0}, {200, 800}, {300, 700},
+            {420, 720}, {0, 0}, {0, 0}, {0, 0}, {0, 0},
     };
     /** 演示时每隔几道沟故意跑空一次，演一回翻崖 */
     private int pits;
@@ -407,7 +517,8 @@ public final class Game implements Hero.Events, Combat.Hooks {
             case 6:
             case 7:
             case 8:
-                if (combat.ready(a - 6)) hero.cast(a - 6);
+                if (a == 6 && combat.hatOut()) swap();
+                else if (combat.ready(a - 6)) hero.cast(a - 6);
                 break;
             case 9:
                 if (combat.energy >= 1 && hero.eclipse()) combat.eclipse();
@@ -417,6 +528,53 @@ public final class Game implements Hero.Events, Combat.Hooks {
         }
     }
 
+    /** 换影：再按一次「笠」，人已站在斗笠之下，绞着的力道就地放尽 */
+    private void swap() {
+        if (hero.locked() || combat.hatPhase == Combat.BACK || combat.hatPhase == Combat.OUT && combat.hatAge < 0.12f) return;
+        float ox = hero.x, oy = hero.y, hx = combat.hatX, hy = combat.hatY;
+        fx.ghost(body, hero.rig, 0xFFB090F0, 0.5f, 0.8f);
+        fx.burst(ox, oy + 76, 14, 300, 18, 0.5f);
+        hero.blink(hx, hy - 118);
+        body.shift(hero.x - ox, hero.y - oy);
+        combat.burstHat();
+        body.hatAway = false;
+        camera.carry(hero.x - ox);
+        surge(1, 0, -500);
+        fx.pop(hx, hy, 190);
+        fx.burst(hx, hy, 18, 560, 22, 0.6f);
+        fx.ring(hx, hy - 60, 260);
+        fx.splash(hx, hy, 30, 720, 1, 0.5f);
+        lens.still(0.055f);
+        lens.wave(hx, hy, 70, 40);
+        lens.smear(-110, 0);
+        shine(1.5f, 0, -1);
+        hitStop = Math.max(hitStop, 0.05f);
+        camera.shake(0.7f);
+        platform.haptic(3);
+        shownName = "换影";
+        moveAge = 0;
+        moveName = Hero.JUMP;
+    }
+
+    private void quake() {
+        hitStop = 0.09f;
+        lens.still(0.05f);
+        lens.wave(quakeX, quakeY + 20, 60, 46);
+        lens.rush(0.09f);
+        lens.split(9);
+        camera.shake(0.95f);
+        camera.punch(0.14f);
+        camera.kick(0, 16);
+        fx.ring(quakeX, quakeY, 340);
+        fx.ring(quakeX, quakeY, 190);
+        fx.splash(quakeX, quakeY, 60, 760, 0.9f, 0.4f);
+        for (int i = 0; i < 3; i++) fx.dust(quakeX, quakeY, 1, 0);
+        body.burst(quakeX, quakeY + 34, 30, 150, 22, 0.3f);
+        combat.slam(quakeX, quakeY);
+        surge(1, 0, 1100);
+        platform.haptic(3);
+    }
+
     // ---------------------------------------------------------------- 事件
 
     @Override
@@ -424,12 +582,14 @@ public final class Game implements Hero.Events, Combat.Hooks {
         fx.dust(hero.x - 10, hero.y, 0.25f, -0.4f);
         fx.splash(hero.x, hero.y, 6, 240, 0.6f, 0.35f);
         fx.ring(hero.x, hero.y, 44);
+        surge(0.45f, -120, -420);
         camera.kick(0, -3);
     }
 
     @Override
     public void flipped() {
         // 蹬空而起：脚下炸开一圈墨，人直冲上去
+        surge(0.8f, -200, -700);
         fx.kickOff(hero.x, hero.y + 6);
         body.burst(hero.x, hero.y + 60, 18, 40, 40, 0.6f);
         camera.kick(0, -7);
@@ -450,26 +610,21 @@ public final class Game implements Hero.Events, Combat.Hooks {
 
     @Override
     public void slammed() {
-        hitStop = 0.12f;
-        fx.flash = 0.55f;
-        camera.shake(0.95f);
-        camera.punch(0.16f);
-        camera.kick(0, 16);
-        fx.ring(hero.x + 8, hero.y, 250);
-        fx.ring(hero.x + 8, hero.y, 140);
-        fx.splash(hero.x, hero.y, 60, 700, 0.9f, 0.4f);
-        fx.dust(hero.x, hero.y, 1, 0);
-        fx.dust(hero.x, hero.y, 1, 0);
-        body.burst(hero.x, hero.y + 18, 60, 140, 30, 0.55f);
-        combat.slam(hero.x, hero.y);
-        platform.haptic(3);
+        // 足尖点地，先是一片寂静；震波随后才到
+        quake = 0.075f;
+        quakeX = hero.x + 8;
+        quakeY = hero.y;
+        hitStop = 0.03f;
+        platform.haptic(1);
     }
 
     @Override
     public void dashed() {
         fx.streakFrom(hero.x - 20, hero.y + 62, 34);
+        surge(1, -700, 0);
         fx.burst(hero.x, hero.y + 60, 10, 240, 16, 0.5f);
         fx.splash(hero.x, hero.y + 50, 10, 240, 1, 0.7f);
+        lens.split(6);
         platform.haptic(2);
     }
 
@@ -510,19 +665,81 @@ public final class Game implements Hero.Events, Combat.Hooks {
 
     @Override
     public void struck(int combo) {
-        combat.cut(combo, hero.x, hero.y);
-        fx.splash(hero.x + 140, hero.y + 80, combo == 2 ? 16 : 6, 460, 1, 0.45f);
-        body.burst(hero.x + 80, hero.y + 84, combo == 2 ? 12 : 5, 80, 24, 0.55f);
-        camera.kick(combo == 1 ? 3 : 6, combo == 1 ? -5 : 1);
-        if (combo == 2) camera.shake(0.34f);
+        if (combo == 0) {
+            combat.single(hero.x, hero.y);
+            fx.pop(hero.x + 78, hero.y + 104, 46);
+            surge(0.42f, -260, 60);
+            camera.kick(5, 0);
+        } else if (combo == 1) {
+            combat.volley(hero.x, hero.y);
+            fx.pop(hero.x + 72, hero.y + 94, 54);
+            surge(0.55f, -320, 160);
+            camera.kick(5, -2);
+        } else {
+            combat.gather(hero.x, hero.y, Hero.LOOSE_AT - 0.01f);
+            surge(0.25f, 0, -260);
+        }
+        platform.haptic(1);
+    }
+
+    @Override
+    public void followed(int beat) {
+        if (beat == 0) {
+            fx.pop(hero.x + 40, hero.y + 130, 80);
+            surge(1, -620, 200);
+            shine(1.1f, 0.6f, -0.6f);
+            camera.kick(9, 0);
+            camera.shake(0.3f);
+            lens.smear(-46, 0);
+            lens.split(5);
+            platform.haptic(2);
+        } else {
+            combat.detonate();
+            surge(0.5f, 0, -200);
+        }
+    }
+
+    @Override
+    public void pierced(float x, float y) {
+        fx.splash(x, y, 3, 380, 1, 0.5f);
+        fx.pop(x, y, 26);
+    }
+
+    @Override
+    public void burst(float x, float y, boolean hot) {
+        fx.pop(x, y, hot ? 118 : 46);
+        if (!hot) return;
+        fx.burst(x, y, 6, 320, 13, 0.5f);
+        fx.splash(x, y, 6, 520, 1, 0.5f);
+        lens.split(5);
+        camera.kick(3, 3);
+        camera.shake(0.42f);
+        hitStop = Math.max(hitStop, 0.018f);
+        platform.haptic(1);
+    }
+
+    @Override
+    public void hatOpened(float x, float y) {
+        fx.pop(x, y, 120);
+        fx.ring(x, y - 70, 200);
+        lens.wave(x, y, 60, 22);
+        camera.shake(0.45f);
+        platform.haptic(2);
+    }
+
+    @Override
+    public void hatCaught() {
+        surge(0.5f, -260, 200);
+        fx.pop(hero.x + 6, hero.y + 142, 40);
         platform.haptic(1);
     }
 
     @Override
     public void released(int skill) {
         combat.cool[skill] = Combat.COOLDOWN[skill];
+        surge(1, skill == 2 ? -650 : -480, skill == 2 ? 420 : 100);
         if (skill == 0) {
-            combat.throwHat(hero.x, hero.y);
+            combat.throwHat(hero.x, hero.y, world);
             body.hatAway = true;
             camera.kick(7, 0);
         } else if (skill == 1) {
@@ -542,8 +759,10 @@ public final class Game implements Hero.Events, Combat.Hooks {
             }
             fx.burst(hero.x, hero.y + 76, 18, 620, 22, 0.6f);
             fx.splash(hero.x, hero.y + 60, 40, 760, 1, 0.5f);
-            fx.flash = Math.max(fx.flash, 0.7f);
-            hitStop = Math.max(hitStop, 0.06f);
+            shine(1.7f, 0, -0.5f);
+            lens.still(0.045f);
+            lens.rush(0.08f);
+            hitStop = Math.max(hitStop, 0.05f);
             camera.shake(0.85f);
         }
         platform.haptic(skill == 2 ? 3 : 2);
@@ -551,6 +770,7 @@ public final class Game implements Hero.Events, Combat.Hooks {
 
     @Override
     public void eclipsed() {
+        surge(1, -300, 700);
         fx.burst(hero.x, hero.y + 60, 20, 420, 24, 0.7f);
         fx.ring(hero.x, hero.y, 220);
         body.burst(hero.x, hero.y + 60, 50, 80, 100, 0.8f);
@@ -563,18 +783,21 @@ public final class Game implements Hero.Events, Combat.Hooks {
     public void hit(float x, float y, boolean kill, int weight) {
         fx.splash(x, y, 3 + weight * 4 + (kill ? 8 : 0), 420, 1, 0.45f);
         if (kill) fx.burst(x, y, 7, 230, 13, 0.4f);
-        hitStop = Math.max(hitStop, 0.022f * weight + (kill ? 0.02f : 0));
-        camera.shake(0.16f + 0.10f * weight);
+        hitStop = Math.max(hitStop, 0.018f * weight + (kill ? 0.02f : 0));
+        if (weight > 0) camera.shake(0.12f + 0.10f * weight);
         hero.refresh();
-        platform.haptic(Math.min(3, weight));
+        if (weight > 0) platform.haptic(Math.min(3, weight));
     }
 
     @Override
     public void cleaved() {
-        fx.flash = 1;
+        surge(1, -1100, 200);
+        lens.still(0.11f);
+        lens.smear(-120, -60);
+        lens.split(14);
         camera.shake(1);
         camera.kick(22, 14);
-        hitStop = 0.2f;
+        hitStop = 0.12f;
         platform.haptic(3);
     }
 
@@ -585,48 +808,68 @@ public final class Game implements Hero.Events, Combat.Hooks {
         view.time = time;
         float dark = Arts.eclipse(combat);
         float tilt = camera.place(view, hero.x, anchor(), time);
-        body.rim = 0.7f + 0.35f * dark;
+        body.soul.warm = 1 - dark;
+        float z = camera.scale(), ox = view.sx(hero.x, 0), oy = view.base;
+        boolean bent = lens.active();
+        if (bent) g.openLayer();
         g.save();
         // 倾斜以画面偏下的中心为轴，天和地一起歪
         float c = M.cos(tilt), s = M.sin(tilt), mx = w / 2, my = h * 0.62f;
         g.affine(c, s, -s, c, mx - c * mx + s * my, my - s * mx - c * my);
-        float z = camera.scale(), ox = view.sx(hero.x, 0), oy = view.base;
         sun(w, z, ox, oy);
+        boolean soft = Lens.soft(lens.back);
+        if (soft) g.openLayer();
         scene.sky(g, view, w, h, dark);
-        g.save();
-        g.translate(ox * (1 - z), oy * (1 - z));
-        g.affine(z, 0, 0, z, 0, 0);
-        scene.platforms(g, view, world, w, h, hero);
-        g.restore();
         arts.ultBack(g, combat, w, h);
+        if (soft) g.closeLayer(lens.back, null);
         g.save();
-        g.translate(ox * (1 - z), oy * (1 - z));
-        g.affine(z, 0, 0, z, 0, 0);
+        zoomTo(g, z, ox, oy);
+        scene.platforms(g, view, world, w, h, hero);
         arts.lotus(g, view, combat, w, h);
         arts.dummies(g, view, combat, w);
         shadow(g);
         fx.behind(g, view, body);
         fx.spear(g, view, hero.rig, hero.vx, hero.vy, spear);
+        g.restore();
+        arts.ultStroke(g, combat, w, h);
+        soft = Lens.soft(lens.body);
+        if (soft) g.openLayer();
+        g.save();
+        zoomTo(g, z, ox, oy);
         body.groundWisp(g, view, hero.x, hero.y);
         body.draw(g, view, hero.rig);
-        arts.slashes(g, view, combat, hero.x, hero.y);
+        g.restore();
+        if (soft) g.closeLayer(lens.body, null);
+        g.save();
+        zoomTo(g, z, ox, oy);
+        arts.blades(g, view, combat);
         arts.devour(g, view, combat);
-        arts.hat(g, view, combat, body);
+        arts.hat(g, view, combat, body, time);
         arts.shreds(g, view, combat);
         fx.front(g, view);
         g.restore();
-        arts.ultFront(g, view, combat, w, h);
+        arts.ultFront(g, combat, w, h);
         fx.screen(g, view, w, h);
         scene.motes(g, view, w, h);
         g.restore();
+        if (bent) {
+            g.closeLayer(0, lens.params(ox + (view.sx(focusX, 0) - ox) * z, oy + (view.sy(focusY, 0) - oy) * z,
+                    ox + (view.sx(lens.waveX(), 0) - ox) * z, oy + (view.sy(lens.waveY(), 0) - oy) * z, z));
+        }
         scene.film(g, view, w, h, dark);
         arts.title(g, combat, w, h, safeLeft);
         hud(g);
     }
 
+    /** 世界层以角色脚下为中心缩放 */
+    private static void zoomTo(Gfx g, float z, float ox, float oy) {
+        g.translate(ox * (1 - z), oy * (1 - z));
+        g.affine(z, 0, 0, z, 0, 0);
+    }
+
     /** 残日平时挂在右上；蚀日时移到角色身后，把人衬成剪影 */
     private void sun(float w, float z, float ox, float oy) {
-        float t = combat.ultAge, k = t < 0 ? 0 : M.smooth(0.15f, 1.15f, t) * M.smooth(Hero.ULT_TIME + 0.2f, Hero.ULT_TIME - 0.7f, t);
+        float t = combat.ultAge, k = t < 0 ? 0 : (t < Camera.SHOTS[1] ? 0.5f * M.smooth(0.10f, 0.64f, t) : 1) * M.smooth(Hero.ULT_TIME + 0.2f, Hero.ULT_TIME - 0.7f, t);
         float bodyY = oy + z * (view.sy(hero.y + 96, 0) - oy);
         scene.sunX = M.lerp(w * 0.70f, ox + 16, k);
         scene.sunY = M.lerp(196 + view.camY * 0.12f, bodyY, k);
@@ -647,7 +890,7 @@ public final class Game implements Hero.Events, Combat.Hooks {
 
     private void hud(Gfx g) {
         float right = width - safeRight - 36, left = safeLeft + 40;
-        float dark = Arts.eclipse(combat);
+        float dark = Camera.shotOf(combat.ultAge) > 0 ? 1 : Arts.eclipse(combat); // 进了分镜，界面全部收起
         if (dark < 0.5f) {
             button(g, right - 34, 46, "慢", slow);
             button(g, right - 140, 46, "演", auto);
@@ -664,11 +907,11 @@ public final class Game implements Hero.Events, Combat.Hooks {
                 if (i >= 1 && i <= 3) {
                     wait = M.clamp(combat.cool[i - 1] / Combat.COOLDOWN[i - 1], 0, 1);
                     seconds = combat.cool[i - 1];
-                    if (i == 1 && combat.hatOut) wait = 1;
+                    if (i == 1 && combat.hatOut()) wait = combat.hatPhase == Combat.BACK ? 1 : 0;
                 } else if (i == 4) {
                     wait = 1 - combat.energy;
                 }
-                arts.button(g, buttonX(i), BUTTON_Y[i], BUTTON_R[i], GLYPH[i], wait, seconds, time, buttonPointer[i] >= 0);
+                arts.button(g, buttonX(i), BUTTON_Y[i], BUTTON_R[i], i == 1 && combat.hatOut() ? "换" : GLYPH[i], wait, seconds, time, buttonPointer[i] >= 0);
             }
             arts.charge(g, buttonX(4), BUTTON_Y[4], BUTTON_R[4], combat.energy);
         }

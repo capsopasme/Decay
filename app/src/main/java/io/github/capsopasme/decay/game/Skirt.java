@@ -13,17 +13,15 @@ final class Skirt {
     private final float[] xy = new float[C * R * 2], uv = new float[C * R * 2];
     private final int[] colors = new int[C * R * 2];
     private final short[] idx = new short[(C - 1) * (R - 1) * 6];
-    private final Tex tex;
     private final float seg = LENGTH / (R - 1);
 
-    Skirt(Tex tex) {
-        this.tex = tex;
+    Skirt() {
         int n = 0;
         for (int c = 0; c < C; c++) {
             for (int r = 0; r < R; r++) {
                 int k = c * R + r;
-                uv[k * 2] = 1 + c / (C - 1f) * (tex.w - 3);
-                uv[k * 2 + 1] = 1 + r / (R - 1f) * (tex.h - 3);
+                uv[k * 2] = r / (R - 1f) * Soul.CLOTH_W;
+                uv[k * 2 + 1] = c / (C - 1f) * Soul.CLOTH_H;
                 if (r + 1 < R) v.link(k, k + 1, seg * 1.06f, 0.9f, true);
                 if (r + 2 < R) v.link(k, k + 2, seg * 2, 0.08f, false);
                 if (c + 1 < C && r + 1 < R) {
@@ -135,21 +133,17 @@ final class Skirt {
         v.solve(2);
     }
 
-    void draw(Gfx g, View view, Tex noise, float[] ink, int tint) {
+    void draw(Gfx g, View view, Tex noise, Soul soul, float stir, int tint) {
         float[] p = v.p;
         for (int k = 0; k < C * R; k++) {
             float z = p[k * 3 + 2];
             xy[k * 2] = view.sx(p[k * 3], z);
             xy[k * 2 + 1] = view.sy(p[k * 3 + 1], z);
         }
-        for (int c = 0; c < C; c++) {
-            for (int r = 0; r < R; r++) {
-                float fold = 0.86f + 0.14f * M.sin(c * 1.9f + r * 0.5f + view.time * 2);
-                colors[c * R + r] = M.gray(fold, 1) & 0xFFFFFF & tint | tint & 0xFF000000;
-            }
-        }
-        ink[0] = tex.w;
-        ink[1] = tex.h;
-        g.shaded(Shaders.INK, ink, noise, tex, xy, uv, colors, C * R, idx, idx.length, false);
+        java.util.Arrays.fill(colors, tint);
+        int back = 3, front = (C - 1) * R + 3, hem = C / 2 * R + R - 1, belt = C / 2 * R;
+        soul.drape(g, noise, view.time * (0.6f + 1.6f * stir), 2.6f, 0.10f + 0.5f * stir, 1.35f,
+                xy[hem * 2] - xy[belt * 2], xy[hem * 2 + 1] - xy[belt * 2 + 1],
+                xy[front * 2] - xy[back * 2], xy[front * 2 + 1] - xy[back * 2 + 1], xy, uv, colors, C * R, idx, idx.length);
     }
 }
