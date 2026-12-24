@@ -297,24 +297,24 @@ public final class Game implements Hero.Events, Combat.Hooks {
     // ---------------------------------------------------------------- 演示脚本
 
     /** 每个招式：{时刻, 动作}，动作 0 跳 1 下 2 冲 3 按住 4 松开 5 斩 6 笠 7 噬 8 莲 9 蚀 */
-    private static final float[][] SCRIPT = {
+    private static final float[][] SCRIPT = { // 开场先把招式过一遍，再演身法
             {0, 5, 0.19f, 5, 0.4f, 5},
             {0, 0, 0.24f, 0},
             {0, 6},
-            {0, 0, 0.2f, 0, 0.68f, 1},
             {0, 7},
-            {0, 2},
             {0, 8},
-            {0, 0, 0.1f, 3, 1.15f, 4},
-            {0, 0, 0.22f, 0, 0.62f, 5, 0.8f, 5},
-            {0, 1},
             {0, 9},
+            {0, 0, 0.2f, 0, 0.68f, 1},
+            {0, 0, 0.22f, 0, 0.62f, 5, 0.8f, 5},
+            {0, 0, 0.1f, 3, 1.15f, 4},
+            {0, 2},
+            {0, 1},
             {0, 0, 0.3f, 2},
     };
     /** 出手时前方靶子应在的距离区间；0 表示不挑 */
     private static final float[][] RANGE = {
-            {190, 330}, {0, 0}, {250, 560}, {0, 0}, {260, 620}, {0, 0}, {60, 260}, {0, 0}, {280, 620}, {0, 0},
-            {200, 800}, {0, 0},
+            {190, 330}, {0, 0}, {250, 560}, {260, 620}, {60, 260}, {200, 800},
+            {0, 0}, {280, 620}, {0, 0}, {0, 0}, {0, 0}, {0, 0},
     };
     private float waitClock;
 
@@ -338,15 +338,16 @@ public final class Game implements Hero.Events, Combat.Hooks {
             if (planStep * 2 >= s.length && hero.grounded && hero.state == Hero.RUN) {
                 planStep = -1;
                 plan = (plan + 1) % SCRIPT.length;
-                autoWait = 0.6f;
+                autoWait = 0.35f;
                 waitClock = 0;
             }
         } else if (hero.grounded && hero.state == Hero.RUN) {
             autoWait -= dt;
-            if (autoWait <= 0 && room > 700) {
+            // 原地施术的几套占地小，短台子上也放得开
+            if (autoWait <= 0 && room > (plan >= 2 && plan <= 5 ? 380 : 700)) {
                 float d = combat.nearest(hero.x, hero.y);
                 waitClock += dt;
-                if (RANGE[plan][1] == 0 || d >= RANGE[plan][0] && d <= RANGE[plan][1] || waitClock > 2.2f) {
+                if (RANGE[plan][1] == 0 || d >= RANGE[plan][0] && d <= RANGE[plan][1] || waitClock > 0.9f) {
                     planStep = 0;
                     planClock = 0;
                     combat.energy = 1;
