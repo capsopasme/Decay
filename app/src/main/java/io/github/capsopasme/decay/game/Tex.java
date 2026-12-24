@@ -9,6 +9,8 @@ public final class Tex {
     public final boolean repeat;
     /** 像素改过一次就加一，后端据此重新上传 */
     public int version = 1;
+    /** 同尺寸的体积图（法线与厚度），见 tools/art/make_volume.py；没有则 null */
+    public Tex vol;
     /** 后端自己的缓存 */
     public Object cache;
 

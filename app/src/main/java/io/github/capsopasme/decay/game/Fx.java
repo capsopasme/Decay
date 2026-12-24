@@ -32,6 +32,11 @@ final class Fx {
             ky1 = new float[STREAKS], kage = new float[STREAKS], kw = new float[STREAKS];
     private int streak;
 
+    /** 影刃炸开的那一下：一簇尖刺和一点白光 */
+    private static final int POPS = 16;
+    private final float[] px = new float[POPS], py = new float[POPS], page = new float[POPS], psize = new float[POPS];
+    private int nextPop;
+
     private final Brush brush = new Brush();
     private final Batch batch = new Batch();
     private final Rng rng = new Rng(9);
@@ -47,6 +52,7 @@ final class Fx {
         java.util.Arrays.fill(rage, 9);
         java.util.Arrays.fill(kage, 9);
         java.util.Arrays.fill(qage, 9);
+        java.util.Arrays.fill(page, 9);
     }
 
     // ---------------------------------------------------------------- 发出
@@ -91,6 +97,14 @@ final class Fx {
         kx1[streak] = x;
         ky1[streak] = y;
         kage[streak] = 0;
+    }
+
+    void pop(float x, float y, float size) {
+        px[nextPop] = x;
+        py[nextPop] = y;
+        page[nextPop] = 0;
+        psize[nextPop] = size;
+        nextPop = (nextPop + 1) % POPS;
     }
 
     /** 墨点飞溅 */
@@ -171,6 +185,7 @@ final class Fx {
         for (int i = 0; i < TRAIL; i++) trailLive[i] = Math.max(0, trailLive[i] - dt * 5.4f);
         for (int i = 0; i < RINGS; i++) rage[i] += dt;
         for (int i = 0; i < STREAKS; i++) kage[i] += dt;
+        for (int i = 0; i < POPS; i++) page[i] += dt;
         for (int k = 0; k < DROPS; k++) {
             if (life[k] <= 0) continue;
             life[k] -= dt;
@@ -212,6 +227,7 @@ final class Fx {
             kx0[i] += x;
             kx1[i] += x;
         }
+        for (int i = 0; i < POPS; i++) px[i] += x;
     }
 
     // ---------------------------------------------------------------- 绘制
@@ -245,7 +261,21 @@ final class Fx {
             int c = M.alpha(dcol[k], u);
             batch.line(x + dvx[k] * 0.004f + w, y - dvy[k] * 0.004f, x - dvx[k] * 0.022f, y + dvy[k] * 0.022f, w * 1.3f, w * 0.3f, c, c);
         }
+        for (int i = 0; i < POPS; i++) {
+            float u = page[i] / 0.26f;
+            if (u >= 1) continue;
+            float x = v.sx(px[i], 0), y = v.sy(py[i], 0), e = 1 - (1 - u) * (1 - u) * (1 - u);
+            for (int k = 0; k < 11; k++) {
+                float a = k * M.TAU / 11 + M.hash(i * 13 + k) * 0.5f, far = psize[i] * (0.55f + 0.75f * M.hash(i * 7 + k * 3));
+                float r0 = far * e * 0.45f, r1 = far * e, w = (k % 3 == 0 ? 3.4f : 7) * psize[i] / 90 * (1 - u);
+                int c = M.alpha(k % 3 == 0 ? 0xFFF6EEFF : k % 3 == 1 ? 0xE0823CF0 : 0xF0160C28, 1 - u * u);
+                batch.line(x + M.cos(a) * r0, y + M.sin(a) * r0, x + M.cos(a) * r1, y + M.sin(a) * r1, w, 0.3f, c, c);
+            }
+        }
         batch.end();
+        for (int i = 0; i < POPS; i++) {
+            if (page[i] < 0.10f) g.glow(v.sx(px[i], 0), v.sy(py[i], 0), psize[i] * 0.42f, M.alpha(0x9CC8A0FF, 1 - page[i] / 0.10f), true);
+        }
     }
 
     /** 手脚划出的弧：外面一层洇开的淡墨，中间一道实墨，再压一丝紫光 */

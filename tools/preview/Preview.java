@@ -18,8 +18,12 @@ public final class Preview {
     static Tex load(File dir, String name) {
         try {
             byte[] b = Files.readAllBytes(new File(dir, name + ".webp").toPath());
+            if (b[15] == 'X') { // 有损带透明：扩展头里 24 位的宽-1、高-1
+                return new Tex(name, 1 + ((b[24] & 255) | (b[25] & 255) << 8 | (b[26] & 255) << 16),
+                        1 + ((b[27] & 255) | (b[28] & 255) << 8 | (b[29] & 255) << 16));
+            }
             // VP8L 头：签名 0x2f 之后 14 位宽-1、14 位高-1
-            if (b[12] != 'V' || b[15] != 'L') throw new IOException("需要无损 webp: " + name);
+            if (b[12] != 'V' || b[15] != 'L') throw new IOException("看不懂的 webp: " + name);
             int v = (b[21] & 255) | (b[22] & 255) << 8 | (b[23] & 255) << 16 | (b[24] & 255) << 24;
             return new Tex(name, (v & 0x3FFF) + 1, ((v >> 14) & 0x3FFF) + 1);
         } catch (IOException e) {

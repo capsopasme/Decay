@@ -6,7 +6,8 @@ final class View {
     float camX, camY;
     /** 地面基准线在屏幕上的高度 */
     float base = 570;
-    float time, shakeX, shakeY;
+    /** time 是天地的钟，时停时不走；clock 是主角自己的钟 */
+    float time, clock, shakeX, shakeY;
 
     float sx(float x, float z) {
         return x - camX - Rig.OBL_X * z + shakeX;

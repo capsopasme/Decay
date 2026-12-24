@@ -38,14 +38,30 @@ public interface Gfx {
     void tris(Tex t, float[] xy, float[] uv, int[] colors, int verts, short[] idx, int count, int lift, boolean add);
 
     /**
-     * 套着色器的三角形网格（{@link Shaders#GAS}、{@link Shaders#INK}）：着色器的子贴图固定叫 noise 和 tex，
-     * uv 是 tex 的像素坐标，colors 与着色结果相乘。
+     * 套着色器的三角形网格：子贴图依次对应 {@link Shaders#CHILDREN} 里的名字（用不到的给 null），
+     * uv 是贴图的像素坐标，colors 与着色结果相乘。
      */
-    void shaded(int shader, float[] u, Tex noise, Tex tex, float[] xy, float[] uv, int[] colors, int verts,
+    void shaded(int shader, float[] u, Tex noise, Tex tex, Tex map, float[] xy, float[] uv, int[] colors, int verts,
                 short[] idx, int count, boolean add);
 
     /** 用 {@link Shaders} 里的着色器填一个矩形 */
     void effect(int shader, float l, float t, float r, float b, float[] u, Tex t0, Tex t1);
+
+    /** 层向四周多录这么宽（逻辑像素），倾斜和模糊时边上才有东西 */
+    float LAYER_PAD = 90;
+
+    /** 接下来画的先收进一张离屏的层里（可以嵌套）。打开和关闭时画布上只能有整屏的平移旋转 */
+    void openLayer();
+
+    /**
+     * 收尾并落到画面上。
+     *
+     * @param blur 高斯模糊半径，0 为不模糊
+     * @param lens  整层过一遍的着色器：{@link Shaders#LENS} 或 {@link Shaders#HALT}
+     * @param u     它的参数，null 为不用；前三格由后端填像素比例和原点
+     * @param noise 着色器要噪声时给，否则 null
+     */
+    void closeLayer(float blur, int lens, float[] u, Tex noise);
 
     void text(String s, float x, float y, float size, int color, int align);
 }

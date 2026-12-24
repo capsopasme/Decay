@@ -16,13 +16,14 @@ public final class Poses {
             rig.solve(list[i], 0, 0);
             HeroBody body = new HeroBody(as);
             boolean run = what.startsWith("run");
-            body.ink = run ? 0 : 0.8f;
+            body.stir = Float.parseFloat(System.getProperty("stir", "0.1"));
+            body.groundInk = run ? 1 : 0;
             for (int s = 0; s < 150; s++) body.step(rig, 720, run ? 0 : -100, 0.3f, s / 120f, true);
             g.save();
             g.translate(cellW * (i % cols + 0.52f), cellH * (i / cols + 0.92f));
             g.affine(k, 0, 0, k, 0, 0);
             g.line(-90, 0, 90, 0, 1, 0x60000000);
-            v.time = 1.25f;
+            v.time = v.clock = 1.25f;
             if (cape) body.draw(g, v, rig);
             else body.bare(g, v, rig);
             g.restore();
@@ -52,12 +53,14 @@ public final class Poses {
             case "ground":
                 return new float[][]{Pose.IDLE, Pose.SLAM, Pose.SLAM_HOLD, Pose.DASH_IN, Pose.DASH, Pose.SLIDE};
             case "cut":
-                return new float[][]{Pose.CUT1_WIND, Pose.CUT1_HIT, Pose.CUT1_END, Pose.CUT2_WIND, Pose.CUT2_HIT,
-                        Pose.CUT2_END, Pose.SPIN_WIND, Pose.SPIN_HIT, Pose.SPIN_END, Pose.CATCH};
+                return new float[][]{Pose.FLICK_WIND, Pose.FLICK, Pose.FLICK_END, Pose.SWEEP_WIND, Pose.SWEEP,
+                        Pose.SWEEP_END, Pose.SEAL, Pose.POINT, Pose.CLOSE, Pose.CATCH};
             case "cast":
                 return new float[][]{Pose.HAT_WIND, Pose.HAT_THROW, Pose.HAT_END, Pose.CALL_WIND, Pose.CALL, Pose.CALL_END,
-                        Pose.LOTUS_GATHER, Pose.LOTUS_BURST, Pose.LOTUS_END, Pose.ULT_GATHER, Pose.ULT_SPREAD, Pose.ULT_RAISE,
-                        Pose.ULT_CUT, Pose.DESCEND};
+                        Pose.LOTUS_GATHER, Pose.LOTUS_BURST, Pose.LOTUS_END};
+            case "ult":
+                return new float[][]{Pose.ULT_RISE, Pose.RITE_A, Pose.RITE_B, Pose.RITE_C, Pose.ULT_HALT, Pose.ULT_AIM, Pose.ULT_CUT,
+                        Pose.ULT_SHUT, Pose.ULT_REST};
             default:
                 throw new IllegalArgumentException(what);
         }

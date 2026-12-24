@@ -62,6 +62,16 @@ final class World {
         return best;
     }
 
+    /** x 处山体的顶面（悬台不算）；低于它就是在石头里。没有山体则返回一个很低的数 */
+    float rock(float x) {
+        float best = -100000;
+        for (int i = 0; i < list.size(); i++) {
+            Platform p = list.get(i);
+            if (!p.ledge && x >= p.x0 && x <= p.x1 && p.top > best) best = p.top;
+        }
+        return best;
+    }
+
     /** 从 a 走到 b 时撞上的崖壁；没有则 null */
     Platform wallAt(float a, float b) {
         for (int i = 0; i < list.size(); i++) {

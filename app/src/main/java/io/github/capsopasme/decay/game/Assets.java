@@ -6,26 +6,29 @@ public final class Assets {
         Tex load(String name);
     }
 
-    public final Tex hat, head, torso, forearm, hand, boot, sleeve, skirt, cloth, limb;
-    public final Tex capeA, capeB, capeC, ribbon, face, ink, brush, noise;
+    public final Tex hat, head, torso, forearm, hand, limb;
+    /** 立绘上的披风、领巾、靴筒、靴面 */
+    public final Tex cape, shawl, shaft, foot;
+    /** 三种小怪的图集，部件见 {@link FoeArt} */
+    public final Tex shroom, frost, drake;
+    public final Tex face, ink, brush, noise;
     /** 运行时生成：soft 是两侧柔边的条带（一切细线、光带），dry 是低分辨率的枯笔（细笔触用，大图缩太小会起锯齿），puff 是一团洇开的淡墨 */
     public final Tex soft, dry, puff;
 
     public Assets(Loader l) {
-        hat = l.load("hat");
-        head = l.load("head");
-        torso = l.load("torso");
-        forearm = l.load("forearm");
-        hand = l.load("hand");
-        boot = l.load("boot");
-        sleeve = l.load("sleeve");
-        skirt = l.load("skirt");
-        cloth = l.load("cloth");
-        limb = l.load("limb");
-        capeA = l.load("cape_a");
-        capeB = l.load("cape_b");
-        capeC = l.load("cape_c");
-        ribbon = l.load("ribbon");
+        hat = solid(l, "hat");
+        head = solid(l, "head");
+        torso = solid(l, "torso");
+        forearm = solid(l, "forearm");
+        hand = solid(l, "hand");
+        limb = solid(l, "limb");
+        cape = solid(l, "cape");
+        shawl = solid(l, "shawl");
+        shaft = solid(l, "shaft");
+        foot = solid(l, "foot");
+        shroom = l.load("shroom");
+        frost = l.load("frost");
+        drake = l.load("drake");
         face = l.load("face");
         ink = l.load("ink");
         brush = l.load("brush");
@@ -33,6 +36,13 @@ public final class Assets {
         soft = makeSoft();
         dry = makeDry(noise);
         puff = makePuff(128, noise);
+    }
+
+    /** 带体积图的部件 */
+    private static Tex solid(Loader l, String name) {
+        Tex t = l.load(name);
+        t.vol = l.load(name + "_v");
+        return t;
     }
 
     private static Tex makeSoft() {
