@@ -527,6 +527,19 @@ public final class Sim {
         d.cool = 9;
         run(game, 0.8f);
         check(d.hp < d.max && game.souls == Game.SOULS, "走着的怒菇只会被撞开，不该伤到人");
+        where = "背后来敌";
+        game = fresh(assets);
+        game.press(12);
+        run(game, 0.6f);
+        put(game, 0);
+        sweep(game);
+        d = foe(game, 0, Foe.FROST, -330);
+        d.cool = 1e9f;
+        game.press(5);
+        check(game.world.side == -1, "没推摇杆时应当转向背后的小怪");
+        run(game, 0.5f);
+        check(d.hp < d.max, "转过身来应当打得到");
+        check(game.wounded(game.hero.x, game.hero.y) && game.souls < Game.SOULS, "站着也该会挨打");
         where = "魂火灭尽";
         for (int i = 0; i < Game.SOULS; i++) {
             check(game.souls > 0, "还没灭尽就重聚了");
