@@ -50,6 +50,7 @@ public final class Game implements Hero.Events, Combat.Hooks {
     /** 坠星落地后，震波慢半拍才到 */
     private float quake = -1, quakeX, quakeY;
     private float lamp;
+    private float tapX, tapY;
     /** 出手点按体型缩放 */
     private static final float U = Rig.S / 0.84f;
     private int moveName;
@@ -109,6 +110,8 @@ public final class Game implements Hero.Events, Combat.Hooks {
         focusX = hero.x;
         focusY = hero.y;
         region = next = null;
+        moveName = Hero.JUMP; // 刚落地，不报名字
+        moveAge = 9;
         for (int i = 0; i < 60; i++) scene.mood(world.regionAt(hero.x, hero.y), 0.1f);
     }
 
@@ -327,15 +330,17 @@ public final class Game implements Hero.Events, Combat.Hooks {
             } else if (ult < Eclipse.DRAW) { // 又拉回来：人是实的，冻住的天地是虚的
                 back = 6;
                 rate = 9;
-            } else if (ult < Eclipse.TEAR + 0.42f) { // 裂隙崩开：焦点猛地砸到裂口上
+            } else if (ult < Eclipse.TEAR + 0.30f) { // 裂隙崩开：焦点猛地砸到裂口上
                 soft = 6;
                 rate = 34;
             } else if (ult < Eclipse.SHUT) { // 越张越慢，焦点也慢慢挪回人
-                back = 2.6f * M.smooth(Eclipse.TEAR + 0.6f, Eclipse.SHUT - 0.1f, ult);
-                rate = 3.6f;
+                back = 3.4f * M.smooth(Eclipse.TEAR + 0.55f, Eclipse.SHUT - 0.2f, ult);
+                rate = 7;
+            } else if (ult < Eclipse.SHUT + Eclipse.CLOSE) { // 两指一合，焦点又回到裂口上
+                rate = 14;
             } else if (ult < Eclipse.FLOW) {
-                soft = 3.6f;
-                rate = 12;
+                back = 5;
+                rate = 24;
             } else {
                 rate = 5;
             }
@@ -404,6 +409,10 @@ public final class Game implements Hero.Events, Combat.Hooks {
             eclipse.rootX = hero.x;
             eclipse.rootY = hero.y;
             eclipse.trace(hero.rig, hero.x, hero.y, ult);
+            if (ult < Eclipse.STOP + 0.06f) { // 指尖落定的那一处，涟漪从此以它为心
+                tapX = hero.rig.x(Rig.HAND_N) - hero.rig.oblX * hero.rig.z(Rig.HAND_N);
+                tapY = hero.rig.y(Rig.HAND_N) - Rig.OBL_Y * hero.rig.z(Rig.HAND_N);
+            }
         }
         if (auto) drive(dt);
         float go = steer * world.side;
@@ -1044,7 +1053,7 @@ public final class Game implements Hero.Events, Combat.Hooks {
         float swell = M.clamp((t - Eclipse.STOP) / Eclipse.SPREAD, 0, 1);
         if (swell > 0.1f && swell < 1) {
             camera.rumble(0.18f + 0.62f * swell * swell);
-            lens.rush(0.10f * swell * swell);
+            lens.rush(0.045f * swell * swell);
         }
         if (t > Eclipse.TEAR && t < Eclipse.SHUT) camera.rumble(0.62f * (float) Math.exp(-3.0f * (t - Eclipse.TEAR)));
         float shut = M.clamp((t - Eclipse.SHUT) / Eclipse.CLOSE, 0, 1);
@@ -1065,8 +1074,8 @@ public final class Game implements Hero.Events, Combat.Hooks {
         } else if (rite == 4 && t >= Eclipse.STOP + Eclipse.SPREAD * 0.93f) { // 涟漪撞上画面的边
             rite++;
             surge(1, -1000, 200);
-            lens.split(12);
-            lens.rush(0.20f);
+            lens.split(9);
+            lens.rush(0.13f);
             camera.shake(0.95f);
             camera.kick(-16, 5);
             platform.haptic(3);
@@ -1079,8 +1088,8 @@ public final class Game implements Hero.Events, Combat.Hooks {
             rite++;
             surge(1, -1300, 300);
             lens.still(0.05f);
-            lens.split(16);
-            lens.rush(0.26f);
+            lens.split(14);
+            lens.rush(0.17f);
             camera.shake(1);
             camera.punch(0.16f);
             camera.kick(-10, 24);
@@ -1220,7 +1229,7 @@ public final class Game implements Hero.Events, Combat.Hooks {
         float chest = hero.y + 88 * U;
         if (halted) {
             scene.motes(g, land, w, h);
-            float palmX = real(ox + (view.sx(hero.rig.x(Rig.HAND_N), hero.rig.z(Rig.HAND_N)) - ox) * z), palmY = oy + (view.sy(hero.rig.y(Rig.HAND_N), hero.rig.z(Rig.HAND_N)) - oy) * z;
+            float palmX = real(ox + (view.sx(tapX, 0) - ox) * z), palmY = oy + (view.sy(tapY, 0) - oy) * z;
             float riftX = real(ox + (view.sx(hero.x + 30, 0) - ox) * z), riftY = oy + (view.sy(chest, 0) - oy) * z;
             g.closeLayer(0, Shaders.HALT, eclipse.lens(ult, side, palmX, palmY, riftX, riftY, z, time), as.noise);
             eclipse.shards(g, ult, false);
@@ -1374,6 +1383,14 @@ public final class Game implements Hero.Events, Combat.Hooks {
         if (region == null || regionAge > 4.2f) return;
         float a = M.smooth(0.1f, 0.7f, regionAge) * M.smooth(4.2f, 3.2f, regionAge), cx = width / 2, slide = 14 * (1 - M.smooth(0, 0.9f, regionAge));
         int day = M.mix(0xFF1B1228, 0xFFF2ECF8, M.smooth(0.3f, 0.6f, scene.gloom)), n = region.name.length();
+        int paper = M.mix(0xFFF1EDE6, 0xFF0C0814, M.smooth(0.3f, 0.6f, scene.gloom));
+        for (int i = 0; i < 3; i++) { // 垫一片淡淡的雾，压在山石上也认得清
+            g.save();
+            g.translate(cx + (i - 1) * 120, 152);
+            g.affine(1, 0, 0, 0.42f, 0, 0);
+            g.glow(0, 0, 230, M.alpha(paper, 0.46f * a), false);
+            g.restore();
+        }
         for (int i = 0; i < n; i++) g.text(region.name.substring(i, i + 1), cx + (i - (n - 1) / 2f) * 74, 150 + slide, 56, M.alpha(day, a), Gfx.CENTER);
         float half = 170 * M.smooth(0.2f, 1.0f, regionAge);
         g.line(cx - half, 172, cx + half, 172, 1.6f, M.alpha(day, a * 0.7f));

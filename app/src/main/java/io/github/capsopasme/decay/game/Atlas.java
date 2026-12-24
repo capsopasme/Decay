@@ -38,7 +38,7 @@ final class Atlas {
         World.Region here = world.regionAt(hx * side, hy);
         for (World.Region q : world.regions) {
             float x = px((Math.max(q.x0, world.left) + Math.min(q.x1, world.right)) / 2), y = q.gloom > 0.5f ? py(-1530) : q.gloom > 0 ? -99 : 196 + 26 * (world.regions.indexOf(q) % 2);
-            if (y > 0) g.text(q.name, x, y, q == here ? 25 : 21, M.alpha(q == here ? 0xFF8E2A24 : 0xFF3A3048, a), Gfx.CENTER);
+            if (y > 0) g.text(q.name, x, y, q == here ? 25 : 21, M.alpha(q == here ? 0xFFB03A30 : q.gloom > 0.5f ? 0xFFCFC6DA : 0xFF3A3048, a), Gfx.CENTER);
         }
         float x = px(hx), y = py(hy), beat = 0.5f + 0.5f * M.sin(age * 5);
         g.glow(x, y - 5, 26 + 8 * beat, M.alpha(0xB07A3CF0, a), false);
@@ -51,19 +51,19 @@ final class Atlas {
         poly[5] = y;
         g.poly(poly, 3, M.alpha(0xFFB02E26, a));
         g.text("舆图", l + 62, t + 46, 30, M.alpha(0xFF2A2036, a), Gfx.LEFT);
-        g.text("点一下收起", r - 40, b - 22, 19, M.alpha(0xFF6A6074, a), Gfx.RIGHT);
+        g.text("点一下收起", r - 40, b - 22, 19, M.alpha(0xFFB8AEC6, a), Gfx.RIGHT);
     }
 
     private void mass(Gfx g, World.Mass m, float floor, int color) {
         int n = 0, cols = Math.min(56, Math.max(2, (int) ((m.x1 - m.x0) * kx / 5)));
         for (int i = 0; i <= cols; i++) {
             float x = M.lerp(m.x0, m.x1, i / (float) cols);
-            poly[n++] = px(x);
+            poly[n++] = px(x) + (i == cols ? 0.8f : 0); // 相邻两块搭上一点，不留白缝
             poly[n++] = Math.min(floor, py(m.topAt(x)));
         }
         for (int i = m.under == null ? 0 : cols; i >= 0; i--) {
             float x = m.under == null ? i == 0 ? m.x1 : m.x0 : M.lerp(m.x0, m.x1, i / (float) cols);
-            poly[n++] = px(x);
+            poly[n++] = px(x) + (i > 0 || m.under == null ? 0.8f : 0);
             poly[n++] = m.under == null ? floor : Math.min(floor, py(m.underAt(x)));
             if (m.under == null) {
                 poly[n++] = px(m.x0);

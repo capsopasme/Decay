@@ -72,13 +72,13 @@ final class Eclipse {
 
     /** 先猛后缓：头一下就崩开大半，剩下的越走越慢 */
     private static float burst(float k) {
-        return k <= 0 ? 0 : 0.62f * out(k / 0.085f) + 0.38f * (1 - (float) Math.exp(-2.6f * k));
+        return k <= 0 ? 0 : 0.56f * out(k / 0.085f) + 0.44f * (1 - (float) Math.exp(-2.2f * k));
     }
 
     /** 裂隙开到多宽（逻辑像素，半宽） */
     private static float width(float t) {
         if (t < DRAW) return 0;
-        float k = M.clamp((t - SHUT) / CLOSE, 0, 1), open = t < TEAR ? 0.9f : 0.9f + 56 * burst(t - TEAR);
+        float k = M.clamp((t - SHUT) / CLOSE, 0, 1), open = t < TEAR ? 0.9f : 0.9f + 60 * burst(t - TEAR);
         return open * (1 - k * k * k); // 合拢时反过来，由慢到快
     }
 
@@ -106,7 +106,7 @@ final class Eclipse {
 
     /**
      * @param side  画面此刻朝哪边
-     * @param hx,hy 点出去的指尖在屏幕上的位置
+     * @param hx,hy 指尖点过的那一处在屏幕上的位置
      * @param cx,cy 裂隙穿过的那一点在屏幕上的位置
      */
     float[] lens(float t, int side, float hx, float hy, float cx, float cy, float z, float clock) {
@@ -115,14 +115,10 @@ final class Eclipse {
         zoom = z;
         ex = side * M.cos(DIR);
         nx = -side * M.sin(DIR);
-        if (t < STOP + 0.10f) { // 指尖落定之后，涟漪的圆心就不再动
-            heartX = hx;
-            heartY = hy;
-        }
         float k = (t - STOP) / SPREAD;
         u[3] = clock % 64;
-        u[4] = heartX;
-        u[5] = heartY;
+        u[4] = hx;
+        u[5] = hy;
         u[6] = k > 1.12f ? 0 : front(k);
         u[7] = k < 0.34f ? 0 : k > 1.6f ? 6000 : front(k - 0.34f);
         u[8] = t < FLOW ? 0 : front((t - FLOW) / 0.86f + 0.12f);
@@ -146,8 +142,6 @@ final class Eclipse {
         u[24] = 30 + 0.070f * u[8];
         return u;
     }
-
-    private float heartX, heartY;
 
     // ---------------------------------------------------------------- 日晷（画在世界层里，跟着一起冻住、一起被撕开）
 

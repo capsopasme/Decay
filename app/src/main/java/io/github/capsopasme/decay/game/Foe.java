@@ -250,7 +250,8 @@ final class Foe {
             float pace = near ? h.vx * 0.90f + way * M.clamp((430 - off) * 1.6f, -240, 240) : tired ? way * 90 : -way * (off < 1100 ? 60 : 0);
             vx = M.approach(vx, pace, 5, dt);
             x += vx * dt;
-            y = M.approach(y, sky, 3, dt);
+            float over = world.clear(x + vx * 0.25f, sky - 60); // 前面是山就飞过去，不往石头里钻
+            y = M.approach(y, Math.max(sky, over + 120), over > sky - 60 ? 6 : 3, dt);
             tilt = near ? -0.10f : 0.04f;
             if (tired) {
                 if (t > 3.2f) { // 歇够了再来
