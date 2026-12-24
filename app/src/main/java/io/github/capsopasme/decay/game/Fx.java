@@ -1,91 +1,55 @@
 package io.github.capsopasme.decay.game;
 
-/** 动作特效：残影、弧光、流星尾、速度线、冲击波、墨点 */
+/** 动作特效：残影、手足划出的墨弧、瞬步与坠星的一笔、墨烟、墨点、地面的冲击圈 */
 final class Fx {
-    private static final int GHOSTS = 12, TRAIL = 24, DROPS = 140, RINGS = 4;
+    private static final int GHOSTS = 8, TRAIL = 44, DROPS = 150, RINGS = 4, PUFFS = 110, STREAKS = 4;
 
     private final HeroBody.Ghost[] ghosts = new HeroBody.Ghost[GHOSTS];
     private int nextGhost;
 
-    /** 两只脚各一条弧光 */
-    private final float[][] arc = new float[2][TRAIL * 2];
-    private final float[] arcAge = new float[TRAIL];
-    private final float[] strip = new float[TRAIL * 4];
-    private final int[] stripC = new int[TRAIL * 4];
-    private final short[] stripIdx = new short[(TRAIL - 1) * 6];
+    /** 只跟两只脚：手也拖线的话满屏都是细丝 */
+    private static final int[] JOINTS = {Rig.TOE_N, Rig.TOE_F};
+    private final float[][] trail = new float[JOINTS.length][TRAIL * 2];
+    private final float[] trailLive = new float[TRAIL];
+    private float trailGain;
 
     private final float[] dx = new float[DROPS], dy = new float[DROPS], dvx = new float[DROPS], dvy = new float[DROPS],
             life = new float[DROPS], max = new float[DROPS], size = new float[DROPS];
     private final int[] dcol = new int[DROPS];
     private int nextDrop;
 
+    private final float[] qx = new float[PUFFS], qy = new float[PUFFS], qvx = new float[PUFFS], qvy = new float[PUFFS],
+            qage = new float[PUFFS], qlife = new float[PUFFS], qsize = new float[PUFFS], qgrow = new float[PUFFS],
+            qrot = new float[PUFFS], qspin = new float[PUFFS], qflat = new float[PUFFS];
+    private final int[] qcol = new int[PUFFS];
+    private int nextPuff;
+
     private final float[] rx = new float[RINGS], ry = new float[RINGS], rage = new float[RINGS], rsize = new float[RINGS];
     private int nextRing;
 
-    private static final int INK_N = 20, MARKS = 14;
-    private final float[][] ink = new float[4][INK_N * 2];
-    private final float[] inkAge = new float[INK_N];
-    private float inkClock;
+    /** 一笔长墨：瞬步、坠星经过的路 */
+    private final float[] kx0 = new float[STREAKS], ky0 = new float[STREAKS], kx1 = new float[STREAKS],
+            ky1 = new float[STREAKS], kage = new float[STREAKS], kw = new float[STREAKS];
+    private int streak;
+
     private final Brush brush = new Brush();
-
-    private float ensoAge = 9, ensoRoll, ensoX, ensoY;
-
-    private final float[] mx = new float[MARKS], my = new float[MARKS], mage = new float[MARKS];
-    private int nextMark;
-
-    private final float[] shape = new float[64];
+    private final Batch batch = new Batch();
     private final Rng rng = new Rng(9);
-    float shake, flash, speedLines;
+    float flash, rush;
+    /** 速度线的方向（屏幕） */
+    private float rushX = -1, rushY;
 
     private final Assets as;
 
     Fx(Assets as) {
         this.as = as;
         for (int i = 0; i < GHOSTS; i++) ghosts[i] = new HeroBody.Ghost();
-        for (int i = 0; i + 1 < TRAIL; i++) {
-            int a = i * 2;
-            short[] q = {(short) a, (short) (a + 2), (short) (a + 1), (short) (a + 1), (short) (a + 2), (short) (a + 3)};
-            System.arraycopy(q, 0, stripIdx, i * 6, 6);
-        }
-        java.util.Arrays.fill(arcAge, 9);
         java.util.Arrays.fill(rage, 9);
-        java.util.Arrays.fill(inkAge, 9);
-        java.util.Arrays.fill(mage, 9);
+        java.util.Arrays.fill(kage, 9);
+        java.util.Arrays.fill(qage, 9);
     }
 
-    private static final int[] INK_JOINTS = {Rig.HAND_F, Rig.TOE_F, Rig.HAND_N, Rig.TOE_N};
-
-    /** 腾空时手足划过的地方留下墨迹 */
-    void inkTrail(Rig rig, boolean active, float dt) {
-        inkClock += dt;
-        boolean push = inkClock >= 1f / 80;
-        if (push) {
-            inkClock = 0;
-            for (float[] a : ink) System.arraycopy(a, 0, a, 2, (INK_N - 1) * 2);
-            System.arraycopy(inkAge, 0, inkAge, 1, INK_N - 1);
-        }
-        for (int i = 0; i < 4; i++) {
-            ink[i][0] = rig.x(INK_JOINTS[i]) - Rig.OBL_X * rig.z(INK_JOINTS[i]);
-            ink[i][1] = rig.y(INK_JOINTS[i]);
-        }
-        if (push) inkAge[0] = active ? 0 : 9;
-    }
-
-    /** 空翻时绕身的一笔圆相；roll 是翻过的角度 */
-    void enso(float cx, float cy, float roll) {
-        ensoX = cx;
-        ensoY = cy;
-        ensoRoll = roll;
-        ensoAge = 0;
-    }
-
-    /** 足尖点地的一撇 */
-    void mark(float x, float y) {
-        mx[nextMark] = x;
-        my[nextMark] = y;
-        mage[nextMark] = 0;
-        nextMark = (nextMark + 1) % MARKS;
-    }
+    // ---------------------------------------------------------------- 发出
 
     void ghost(HeroBody body, Rig rig, int tint, float life, float strength) {
         ghosts[nextGhost].life = life;
@@ -94,16 +58,16 @@ final class Fx {
         nextGhost = (nextGhost + 1) % GHOSTS;
     }
 
-    /** 每个固定步长记录一次弧光轨迹；active 为假时只老化 */
-    void track(Rig rig, boolean active, int foot0, int foot1) {
-        System.arraycopy(arc[0], 0, arc[0], 2, (TRAIL - 1) * 2);
-        System.arraycopy(arc[1], 0, arc[1], 2, (TRAIL - 1) * 2);
-        System.arraycopy(arcAge, 0, arcAge, 1, TRAIL - 1);
-        arc[0][0] = rig.x(foot0) - Rig.OBL_X * rig.z(foot0);
-        arc[0][1] = rig.y(foot0);
-        arc[1][0] = rig.x(foot1) - Rig.OBL_X * rig.z(foot1);
-        arc[1][1] = rig.y(foot1);
-        arcAge[0] = active ? 0 : 9;
+    /** 每步记一次手足的位置；gain 为当前动作该留多浓的墨弧 */
+    void track(Rig rig, float gain, float dt) {
+        trailGain = M.approach(trailGain, gain, gain > trailGain ? 30 : 9, dt);
+        for (float[] a : trail) System.arraycopy(a, 0, a, 2, (TRAIL - 1) * 2);
+        System.arraycopy(trailLive, 0, trailLive, 1, TRAIL - 1);
+        for (int i = 0; i < JOINTS.length; i++) {
+            trail[i][0] = rig.x(JOINTS[i]) - Rig.OBL_X * rig.z(JOINTS[i]);
+            trail[i][1] = rig.y(JOINTS[i]) - Rig.OBL_Y * rig.z(JOINTS[i]);
+        }
+        trailLive[0] = trailGain;
     }
 
     void ring(float x, float y, float size) {
@@ -114,29 +78,99 @@ final class Fx {
         nextRing = (nextRing + 1) % RINGS;
     }
 
+    /** 起一笔长墨，之后用 {@link #streakTo} 拉长 */
+    void streakFrom(float x, float y, float width) {
+        streak = (streak + 1) % STREAKS;
+        kx0[streak] = kx1[streak] = x;
+        ky0[streak] = ky1[streak] = y;
+        kage[streak] = 0;
+        kw[streak] = width;
+    }
+
+    void streakTo(float x, float y) {
+        kx1[streak] = x;
+        ky1[streak] = y;
+        kage[streak] = 0;
+    }
+
     /** 墨点飞溅 */
     void splash(float x, float y, int count, float speed, float up, float violetShare) {
         for (int i = 0; i < count; i++) {
             int k = nextDrop;
             nextDrop = (nextDrop + 1) % DROPS;
             float a = rng.range(0, M.TAU), s = speed * rng.range(0.25f, 1);
-            dx[k] = x + rng.range(-16, 16);
+            dx[k] = x + rng.range(-12, 12);
             dy[k] = y + rng.range(0, 8);
             dvx[k] = M.cos(a) * s;
             dvy[k] = Math.abs(M.sin(a)) * s * up;
             life[k] = max[k] = rng.range(0.3f, 0.8f);
-            size[k] = rng.range(1.5f, 5.5f);
+            size[k] = rng.range(1.0f, 3.6f);
             dcol[k] = rng.next() < violetShare ? 0xFF8A45E6 : 0xFF16111F;
         }
     }
 
+    static final int DUST = 0, VIOLET = 1;
+
+    /** 一团墨烟。speed 是初速，会很快被空气拖慢，体积继续洇开 */
+    void puff(float x, float y, float vx, float vy, float size, float grow, float life, float alpha, int kind) {
+        int k = nextPuff;
+        nextPuff = (nextPuff + 1) % PUFFS;
+        qx[k] = x;
+        qy[k] = y;
+        qvx[k] = vx;
+        qvy[k] = vy;
+        qage[k] = 0;
+        qlife[k] = life * rng.range(0.8f, 1.25f);
+        qsize[k] = size * rng.range(0.6f, 1.45f);
+        qflat[k] = rng.range(0.5f, 0.95f);
+        qgrow[k] = grow;
+        qrot[k] = rng.range(0, M.TAU);
+        qspin[k] = rng.range(-1.1f, 1.1f);
+        int base = kind == VIOLET ? 0xFF6A34C4 : rng.next() < 0.4f ? 0xFF4A3E60 : 0xFF1E1628;
+        qcol[k] = M.alpha(base, alpha);
+    }
+
+    /** 贴着地向两边滚开的烟尘；power 0..1，lean 为负时多往后飞 */
+    void dust(float x, float y, float power, float lean) {
+        int n = 4 + (int) (12 * power);
+        for (int i = 0; i < n; i++) {
+            float s = (i % 2 == 0 ? 1 : -1) * rng.range(0.15f, 1) + lean;
+            puff(x + s * 26, y + rng.range(3, 10), s * (320 + 520 * power), rng.range(6, 50 + 90 * power),
+                    8 + 13 * power, 1.8f, 0.42f + 0.3f * power, 0.62f, i % 5 == 0 ? VIOLET : DUST);
+        }
+    }
+
+    /** 凌空一蹬：墨向两侧和下方飞溅开，扁扁的一片 */
+    void kickOff(float x, float y) {
+        for (int i = 0; i < 12; i++) {
+            float s = (i % 2 == 0 ? 1 : -1) * rng.range(0.2f, 1);
+            puff(x + s * 20, y, s * 620, -rng.range(40, 330) * (1.1f - Math.abs(s)), 8, 1.7f, 0.42f, 0.6f, i % 3 == 0 ? VIOLET : DUST);
+        }
+        splash(x, y, 12, 460, -0.5f, 0.6f);
+    }
+
+    /** 朝四周炸开的一圈墨烟 */
+    void burst(float x, float y, int count, float speed, float size, float violetShare) {
+        for (int i = 0; i < count; i++) {
+            float a = (i + rng.next()) * M.TAU / count, s = speed * rng.range(0.6f, 1.5f), r = size * rng.range(0.8f, 2.2f);
+            puff(x + M.cos(a) * r, y + M.sin(a) * r, M.cos(a) * s, M.sin(a) * s, size * 0.72f, 1.6f, 0.42f, 0.5f, rng.next() < violetShare ? VIOLET : DUST);
+        }
+    }
+
+    void rushing(float amount, float vx, float vy) {
+        rush = Math.max(rush, amount);
+        float d = M.hypot(vx, vy) + 1;
+        rushX = -vx / d;
+        rushY = vy / d;
+    }
+
+    // ---------------------------------------------------------------- 更新
+
     void step(float dt) {
         for (HeroBody.Ghost gh : ghosts) gh.age += dt;
-        for (int i = 0; i < TRAIL; i++) arcAge[i] += dt;
+        for (int i = 0; i < TRAIL; i++) trailLive[i] = Math.max(0, trailLive[i] - dt * 5.4f);
         for (int i = 0; i < RINGS; i++) rage[i] += dt;
-        for (int i = 0; i < INK_N; i++) inkAge[i] += dt;
-        for (int i = 0; i < MARKS; i++) mage[i] += dt;
-        ensoAge += dt;
+        for (int i = 0; i < STREAKS; i++) kage[i] += dt;
         for (int k = 0; k < DROPS; k++) {
             if (life[k] <= 0) continue;
             life[k] -= dt;
@@ -145,239 +179,168 @@ final class Fx {
             dx[k] += dvx[k] * dt;
             dy[k] += dvy[k] * dt;
         }
-        shake = M.approach(shake, 0, 9, dt);
-        flash = M.approach(flash, 0, 12, dt);
-        speedLines = M.approach(speedLines, 0, 8, dt);
+        for (int k = 0; k < PUFFS; k++) {
+            if (qage[k] >= qlife[k]) continue;
+            qage[k] += dt;
+            float drag = 1 - 4.0f * dt;
+            qvx[k] *= drag;
+            qvy[k] = qvy[k] * drag + 26 * dt;
+            qx[k] += qvx[k] * dt;
+            qy[k] += qvy[k] * dt;
+            qrot[k] += qspin[k] * dt;
+        }
+        flash = M.approach(flash, 0, 13, dt);
+        rush = M.approach(rush, 0, 9, dt);
     }
 
     void shift(float x, float y) {
         for (HeroBody.Ghost gh : ghosts) gh.age = 1e9f;
-        java.util.Arrays.fill(arcAge, 9);
-        java.util.Arrays.fill(inkAge, 9);
-        ensoAge = 9;
-        for (int i = 0; i < MARKS; i++) {
-            mx[i] += x;
-            my[i] += y;
-        }
+        java.util.Arrays.fill(trailLive, 0);
         for (int k = 0; k < DROPS; k++) {
             dx[k] += x;
             dy[k] += y;
+        }
+        for (int k = 0; k < PUFFS; k++) {
+            qx[k] += x;
+            qy[k] += y;
         }
         for (int i = 0; i < RINGS; i++) {
             rx[i] += x;
             ry[i] += y;
         }
+        for (int i = 0; i < STREAKS; i++) {
+            kx0[i] += x;
+            kx1[i] += x;
+        }
     }
 
+    // ---------------------------------------------------------------- 绘制
+
     void behind(Gfx g, View v, HeroBody body) {
-        marks(g, v);
+        rings(g, v);
+        batch.begin(g, as.puff, false);
+        for (int k = 0; k < PUFFS; k++) {
+            float u = qage[k] / qlife[k];
+            if (u >= 1) continue;
+            float open = 1 - (1 - u) * (1 - u) * (1 - u), r = qsize[k] * (1 + qgrow[k] * open);
+            batch.sprite(v.sx(qx[k], 0), v.sy(qy[k], 0), r, r * qflat[k], qrot[k], M.alpha(qcol[k], (1 - u) * (1 - u * 0.4f)));
+        }
+        batch.end();
+        for (int i = 0; i < STREAKS; i++) streak(g, v, i);
         for (int i = 0; i < GHOSTS; i++) {
             HeroBody.Ghost gh = ghosts[(nextGhost + i) % GHOSTS];
             if (gh.age < gh.life) body.drawGhost(g, v, gh, gh.strength * (1 - gh.age / gh.life));
         }
-        drawEnso(g, v);
-        inkTrails(g, v);
-        for (int i = 0; i < RINGS; i++) {
-            if (rage[i] < 0.55f) drawRing(g, v, i);
-        }
+        sweep(g, v, trail[1], 0.6f);
     }
 
-    private void marks(Gfx g, View v) {
-        for (int i = 0; i < MARKS; i++) {
-            float u = mage[i] / 0.55f;
-            if (u >= 1) continue;
-            float x = v.sx(mx[i], 0), y = v.sy(my[i], 0) + 1;
-            brush.begin();
-            for (int p = 0; p < 8; p++) {
-                float s = p / 7f;
-                brush.add(x + 20 - s * (46 + 40 * u), y - s * s * 7 * u, (1.5f + 6 * s * (1 - s * 0.6f)) * (1 - u * 0.5f),
-                        M.alpha(0xD0140C20, 1 - u));
-            }
-            brush.draw(g, as.brush, false);
-        }
-    }
-
-    private void inkTrails(Gfx g, View v) {
-        for (int i = 2; i < 4; i++) { // 只留近手、近脚两道，多了会把身形搅乱
-            float[] a = ink[i];
-            boolean hand = i % 2 == 0;
-            for (int layer = 0; layer < 3; layer++) {
-                if (layer == 2 && !hand) continue;
-                brush.begin();
-                boolean any = false;
-                for (int p = 0; p < INK_N; p++) {
-                    float live = M.clamp(1 - inkAge[p] / 0.2f, 0, 1), s = p / (INK_N - 1f);
-                    if (live <= 0 && p > 0) break;
-                    any |= live > 0;
-                    float w = (layer == 0 ? 14 : layer == 1 ? 7 : 2.2f) * live * (0.35f + 0.65f * M.sin(M.PI * (0.12f + 0.8f * s)));
-                    int col = layer == 0 ? 0x48483868 : layer == 1 ? 0xD0120A20 : 0xC0A868F8;
-                    brush.add(v.sx(a[p * 2], 0), v.sy(a[p * 2 + 1], 0) + (layer == 2 ? -10 : 0), w, M.alpha(col, live));
-                }
-                if (any) brush.draw(g, as.brush, false);
-            }
-        }
-    }
-
-    private void drawEnso(Gfx g, View v) {
-        if (ensoAge >= 0.3f || ensoRoll < 0.6f) return;
-        // 刚起翻时弧还太短，像一块脱落的墨，等转开了再显出来
-        float fade = 1 - ensoAge / 0.3f, appear = M.smooth(0.6f, 1.9f, ensoRoll);
-        float cx = v.sx(ensoX, 0), cy = v.sy(ensoY, 0);
-        float head = -M.PI / 2 + ensoRoll; // 屏幕上顺时针
-        float span = Math.min(ensoRoll + 0.3f, 4.7f);
-        for (int layer = 0; layer < 3; layer++) {
-            float r = layer == 0 ? 136 : layer == 1 ? 130 : 143;
-            float half = layer == 0 ? 24 : layer == 1 ? 9 : 2.4f;
-            int color = layer == 0 ? 0x3C483864 : layer == 1 ? 0xB8120A20 : 0xB0A660F4;
-            brush.begin();
-            for (int p = 0; p < 40; p++) {
-                float s = p / 39f, a = head - s * span;
-                float wob = 1 + (M.noise(a * 3 + layer * 7) - 0.5f) * 0.12f;
-                brush.add(cx + M.cos(a) * r * wob, cy + M.sin(a) * r * wob * 0.96f,
-                        half * (s < 0.08f ? 0.4f + s * 7.5f : 1 - 0.75f * s) * (0.5f + 0.5f * fade), M.alpha(color, fade * appear));
-            }
-            brush.draw(g, as.brush, false);
-        }
-    }
-
-    private static final float[] ARC_OUT = {1f, 0.55f, 0.12f}, ARC_IN = {0.30f, 0.12f, -0.02f};
-
-    private void arcs(Gfx g, View v) {
-        for (int foot = 0; foot < 2; foot++) {
-            float[] a = arc[foot];
-            for (int layer = 0; layer < 3; layer++) {
-                boolean any = false;
-                for (int i = 0; i < TRAIL; i++) {
-                    int p = Math.max(0, i - 1) * 2, n = Math.min(TRAIL - 1, i + 1) * 2;
-                    float x = v.sx(a[i * 2], 0), y = v.sy(a[i * 2 + 1], 0);
-                    float tx = a[n] - a[p], ty = -(a[n + 1] - a[p + 1]);
-                    float d = M.hypot(tx, ty) + 1e-3f;
-                    float live = M.clamp(1 - arcAge[i] / 0.2f, 0, 1);
-                    any |= live > 0;
-                    float w = 30 * live * M.sin(M.PI * M.clamp(0.12f + i / (TRAIL - 1f) * 0.88f, 0, 1));
-                    float out = w * ARC_OUT[layer], in = w * ARC_IN[layer];
-                    strip[i * 4] = x - ty / d * out;
-                    strip[i * 4 + 1] = y + tx / d * out;
-                    strip[i * 4 + 2] = x - ty / d * in;
-                    strip[i * 4 + 3] = y + tx / d * in;
-                    float fade = live * (1 - i / (float) TRAIL);
-                    int col = layer == 0 ? (foot == 0 ? 0xB0160C28 : 0x90241238)
-                            : layer == 1 ? (foot == 0 ? 0xE08838F0 : 0xC06424C8) : 0xF8F0E4FF;
-                    stripC[i * 2] = M.alpha(col, fade);
-                    stripC[i * 2 + 1] = M.alpha(col, fade * 0.25f);
-                }
-                if (any) g.tris(null, strip, null, stripC, TRAIL * 2, stripIdx, stripIdx.length, 0, false);
-            }
-        }
-    }
-
-    /** 落地墨环：一圈粗细不匀的笔触向外扩 */
-    private void drawRing(Gfx g, View v, int i) {
-        float u = rage[i] / 0.55f;
-        float e = 1 - (1 - u) * (1 - u) * (1 - u);
-        float cx = v.sx(rx[i], 0), cy = v.sy(ry[i], 0);
-        float r = 28 + rsize[i] * e;
-        int n = 56;
-        float px = 0, py = 0;
-        for (int k = 0; k <= n; k++) {
-            float a = k * M.TAU / n;
-            float wob = 1 + (M.noise(k % n * 0.3f + i * 19) - 0.5f) * 0.2f;
-            float x = cx + M.cos(a) * r * wob, y = cy + M.sin(a) * r * 0.24f * wob;
-            if (k > 0) {
-                float w = (1 - u) * (5 + 10 * M.hash(i * 31 + k));
-                g.line(px, py, x, y, w, M.alpha(0xD0140E20, 1 - u));
-                g.line(px, py - 3, x, y - 3, w * 0.35f, M.alpha(0xD09A55F0, 1 - u));
-            }
-            px = x;
-            py = y;
-        }
-        // 冲起的墨锋：一笔笔向外甩的弯笔触，起笔重、收笔尖
-        for (int k = 0; k < 11; k++) {
-            float a = M.PI * (k + 0.5f) / 11 + (M.hash(i * 13 + k) - 0.5f) * 0.3f;
-            float grow = M.smooth(0, 0.22f, u);
-            float len = (30 + 84 * M.hash(i * 7 + k)) * grow;
-            float x0 = cx + M.cos(a) * r * 0.55f, y0 = cy;
-            float x1 = x0 + M.cos(a) * len * 0.55f, y1 = y0 - M.sin(a) * len * 0.95f;
-            float x2 = x0 + M.cos(a) * len * 1.25f, y2 = y0 - M.sin(a) * len * 0.8f - 6;
-            brush(g, x0, y0, x1, y1, x2, y2, (3 + 6 * M.hash(i * 3 + k)) * (1 - u),
-                    M.alpha(k % 3 == 0 ? 0xC87B34DA : 0xC8161020, 1 - u), M.smooth(0.35f, 1, u));
-        }
-    }
-
-    private static final int BN = 8;
-    private final float[] bxy = new float[BN * 4];
-    private final int[] bc = new int[BN * 4];
-    private static final short[] BIDX = new short[(BN - 1) * 6];
-
-    static {
-        for (int i = 0; i + 1 < BN; i++) {
-            int a = i * 2;
-            short[] q = {(short) a, (short) (a + 2), (short) (a + 1), (short) (a + 1), (short) (a + 2), (short) (a + 3)};
-            System.arraycopy(q, 0, BIDX, i * 6, 6);
-        }
-    }
-
-    /** 二次曲线上的一笔；from 之前的部分已经“干掉”了 */
-    private void brush(Gfx g, float x0, float y0, float x1, float y1, float x2, float y2, float width, int color, float from) {
-        for (int i = 0; i < BN; i++) {
-            float s = i / (BN - 1f), t = M.lerp(from, 1, s), n = 1 - t;
-            float x = n * n * x0 + 2 * n * t * x1 + t * t * x2, y = n * n * y0 + 2 * n * t * y1 + t * t * y2;
-            float tx = 2 * n * (x1 - x0) + 2 * t * (x2 - x1), ty = 2 * n * (y1 - y0) + 2 * t * (y2 - y1);
-            float d = M.hypot(tx, ty) + 1e-3f;
-            float w = width * M.sin(M.PI * M.clamp(0.22f + s * 0.78f, 0, 1));
-            bxy[i * 4] = x - ty / d * w;
-            bxy[i * 4 + 1] = y + tx / d * w;
-            bxy[i * 4 + 2] = x + ty / d * w;
-            bxy[i * 4 + 3] = y - tx / d * w;
-            bc[i * 2] = bc[i * 2 + 1] = color;
-        }
-        g.tris(null, bxy, null, bc, BN * 2, BIDX, BIDX.length, 0, false);
-    }
-
-    /** 世界里的墨点 */
-    void drops(Gfx g, View v) {
-        arcs(g, v); // 弧光压在身前才够亮
+    /** 压在身前的：近侧手足的墨弧、墨点 */
+    void front(Gfx g, View v) {
+        sweep(g, v, trail[0], 1);
+        batch.begin(g, as.soft, false);
         for (int k = 0; k < DROPS; k++) {
             if (life[k] <= 0) continue;
             float u = life[k] / max[k];
-            float x = v.sx(dx[k], 0), y = v.sy(dy[k], 0);
-            g.line(x, y, x - dvx[k] * 0.018f, y + dvy[k] * 0.018f, size[k] * (0.4f + 0.6f * u), M.alpha(dcol[k], u));
+            float x = v.sx(dx[k], 0), y = v.sy(dy[k], 0), w = size[k] * (0.4f + 0.6f * u);
+            int c = M.alpha(dcol[k], u);
+            batch.line(x + dvx[k] * 0.004f + w, y - dvy[k] * 0.004f, x - dvx[k] * 0.022f, y + dvy[k] * 0.022f, w * 1.3f, w * 0.3f, c, c);
+        }
+        batch.end();
+    }
+
+    /** 手脚划出的弧：外面一层洇开的淡墨，中间一道实墨，再压一丝紫光 */
+    private void sweep(Gfx g, View v, float[] a, float gain) {
+        int n = 0;
+        while (n < TRAIL && trailLive[n] > 0.02f) n++;
+        if (n < 4) return;
+        for (int layer = 0; layer < 3; layer++) {
+            brush.begin();
+            for (int p = 0; p < n; p++) {
+                float s = p / (n - 1f), live = Math.min(1, trailLive[p] * 1.6f);
+                float body = M.smooth(0, 0.12f, s) * (1 - s);
+                float w = (layer == 0 ? 24 : layer == 1 ? 10 : 1.6f) * body * live * gain;
+                int c = layer == 0 ? 0x50483670 : layer == 1 ? 0x9C1A1030 : 0xC8C8A0FF;
+                brush.add(v.sx(a[p * 2], 0), v.sy(a[p * 2 + 1], 0), w + 0.2f, M.alpha(c, live * gain));
+            }
+            brush.draw(g, layer == 1 ? as.dry : as.soft, false);
+        }
+    }
+
+    private void streak(Gfx g, View v, int i) {
+        float u = kage[i] / 0.34f;
+        if (u >= 1) return;
+        float x0 = v.sx(kx0[i], 0), y0 = v.sy(ky0[i], 0), x1 = v.sx(kx1[i], 0), y1 = v.sy(ky1[i], 0);
+        float len = M.hypot(x1 - x0, y1 - y0);
+        if (len < 30) return;
+        float nx = -(y1 - y0) / len, ny = (x1 - x0) / len;
+        for (int layer = 0; layer < 5; layer++) {
+            float side = (layer - 2) * 0.42f, w = kw[i] * (layer == 2 ? 0.5f : layer % 2 == 1 ? 0.26f : 0.13f);
+            brush.begin();
+            for (int p = 0; p < 16; p++) {
+                float s = p / 15f, from = M.lerp(0.10f * Math.abs(layer - 2) + 0.72f * u * u, 1, 1 - s); // 起笔在人这头，尾巴先干
+                float o = side * kw[i] * (0.5f + 0.5f * from) + 5 * (M.noise(p * 0.5f + layer * 9 + i * 3) - 0.5f);
+                int c = layer == 2 ? 0xC0140A24 : layer % 2 == 1 ? 0xA01E1230 : 0xC08A4CF0;
+                brush.add(M.lerp(x0, x1, from) + nx * o, M.lerp(y0, y1, from) + ny * o,
+                        w * (0.25f + 0.75f * from) * M.smooth(1.0f, 0.80f, from) * (1 - 0.5f * u) + 0.1f, M.alpha(c, 1 - u));
+            }
+            brush.draw(g, layer == 0 || layer == 4 ? as.soft : as.dry, false);
+        }
+    }
+
+    /** 贴地的冲击圈：两道细弧向外滑开，前缘亮、后面拖着淡墨 */
+    private void rings(Gfx g, View v) {
+        for (int i = 0; i < RINGS; i++) {
+            float u = rage[i] / 0.5f;
+            if (u >= 1) continue;
+            float e = 1 - (1 - u) * (1 - u) * (1 - u), r = 16 + rsize[i] * e;
+            float cx = v.sx(rx[i], 0), cy = v.sy(ry[i], 0);
+            for (int layer = 0; layer < 3; layer++) {
+                brush.begin();
+                float k = layer == 0 ? 0.90f : 1;
+                for (int p = 0; p < 46; p++) {
+                    float a = p / 45f * M.TAU + i;
+                    float wob = 0.75f + 0.5f * M.noise(p % 45 * 0.5f + i * 19);
+                    brush.add(cx + M.cos(a) * r * k, cy + M.sin(a) * r * 0.17f * k,
+                            (layer == 0 ? 11 : layer == 1 ? 4.2f : 1.3f) * wob * (1 - u) + 0.2f,
+                            M.alpha(layer == 0 ? 0x60301E48 : layer == 1 ? 0xD0140C20 : 0xD8B488FF, 1 - u));
+                }
+                brush.draw(g, as.soft, false);
+            }
         }
     }
 
     /** 盖在整屏上的：速度线、闪光 */
     void screen(Gfx g, View v, float w, float h) {
-        if (speedLines > 0.03f) {
-            for (int i = 0; i < 22; i++) {
-                float y = M.hash(i * 3 + 7) * h;
-                float len = 90 + M.hash(i) * 260;
-                float x = ((M.hash(i * 11) * (w + 600) - v.time * (1900 + 900 * M.hash(i * 5))) % (w + 600) + w + 600) % (w + 600) - 300;
-                g.line(x, y, x + len, y, 1 + 2.4f * M.hash(i * 2), M.alpha(0x9016101F, speedLines));
+        if (rush > 0.03f) {
+            batch.begin(g, as.soft, false);
+            float span = w + 900;
+            for (int i = 0; i < 26; i++) {
+                float lane = M.hash(i * 3 + 7) - 0.5f, len = 160 + M.hash(i) * 420;
+                float run = (M.hash(i * 11) * span + v.time * (2600 + 1500 * M.hash(i * 5))) % span - span / 2;
+                // 离画面中央越远越明显，别糊住人
+                float off = Math.abs(lane) * 2, k = M.smooth(0.18f, 0.7f, off);
+                float cx = w / 2 + rushX * run - rushY * lane * (w + h), cy = h / 2 + rushY * run + rushX * lane * (Math.abs(rushY) > 0.5f ? w : h) * 1.1f;
+                int c = M.alpha(i % 5 == 0 ? 0xA07A45D8 : 0x8C1A1226, rush * k);
+                batch.line(cx, cy, cx + rushX * len, cy + rushY * len, 1.2f + 3.4f * M.hash(i * 2), 0.4f, c, c & 0xFFFFFF);
             }
+            batch.end();
         }
-        if (flash > 0.02f) g.rect(0, 0, w, h, M.alpha(0x66E9DCFF, flash));
+        if (flash > 0.02f) g.rect(-90, -90, w + 90, h + 90, M.alpha(0x70EADFFF, flash));
     }
 
-    /** 下冲时裹住前脚的流星头与尾焰 */
-    void comet(Gfx g, View v, Rig rig, float vx, float vy, float amount) {
+    /** 下冲时裹住前脚的锋芒 */
+    void spear(Gfx g, View v, Rig rig, float vx, float vy, float amount) {
         if (amount <= 0.02f) return;
         float x = v.sx(rig.x(Rig.TOE_N), rig.z(Rig.TOE_N)), y = v.sy(rig.y(Rig.TOE_N), rig.z(Rig.TOE_N));
-        float d = M.hypot(vx, vy) + 1;
-        float ux = -vx / d, uy = vy / d; // 屏幕坐标里指向来路
-        for (int i = 0; i < 3; i++) {
-            float side = (i - 1) * 22;
-            float len = (i == 1 ? 300 : 170) * amount * (0.85f + 0.15f * M.sin(v.time * 40 + i));
-            shape[0] = x - uy * side * 0.4f - ux * 16;
-            shape[1] = y + ux * side * 0.4f - uy * 16;
-            shape[2] = x + ux * 60 - uy * (side + 13);
-            shape[3] = y + uy * 60 + ux * (side + 13);
-            shape[4] = x + ux * len - uy * side;
-            shape[5] = y + uy * len + ux * side;
-            shape[6] = x + ux * 60 - uy * (side - 13);
-            shape[7] = y + uy * 60 + ux * (side - 13);
-            g.poly(shape, 4, M.alpha(i == 1 ? 0xB0642AD0 : 0x90241638, amount));
+        float d = M.hypot(vx, vy) + 1, ux = -vx / d, uy = vy / d; // 屏幕坐标里指向来路
+        batch.begin(g, as.soft, false);
+        for (int i = 0; i < 7; i++) {
+            float side = (i - 3) * 7.5f, len = (210 - 34 * Math.abs(i - 3)) * amount * (0.8f + 0.4f * M.noise(v.time * 30 + i * 7));
+            float sx = x - ux * (12 - Math.abs(i - 3) * 7) - uy * side, sy = y - uy * (12 - Math.abs(i - 3) * 7) + ux * side;
+            int c = M.alpha(i == 3 ? 0xF0EBDCFF : i % 2 == 0 ? 0xC87C3CE8 : 0xD01A0E2C, amount);
+            batch.line(sx, sy, x + ux * len - uy * side * 1.9f, y + uy * len + ux * side * 1.9f, i == 3 ? 4 : 7, 0.5f, c, c & 0xFFFFFF);
         }
-        g.glow(x, y, 62 * amount, 0xAA8A35FF, true);
-        g.glow(x, y, 20 * amount, 0xFFEBD8FF, true);
+        batch.end();
+        g.glow(x, y, 44 * amount, 0x908A35FF, true);
     }
 }

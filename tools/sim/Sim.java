@@ -147,6 +147,118 @@ public final class Sim {
         expect(game, Hero.GLIDE, "按住");
         game.up();
         arts(assets);
+        cancels(assets);
+        cliffs(assets);
+        lotus(assets);
+    }
+
+    private static Game fresh(Assets assets) {
+        Game game = new Game(s -> {
+        }, 4, assets);
+        game.resize(1600, 0, 0);
+        game.setAuto(false);
+        run(game, 0.6f);
+        return game;
+    }
+
+    private static final String[] ACTS = {"跳", "下", "冲", "", "", "斩", "笠", "噬", "莲"};
+
+    /** 除大招外，任何动作进行中按任何别的动作，都要在一帧内接管 */
+    private static void cancels(Assets assets) {
+        int[] acts = {0, 1, 2, 5, 6, 7, 8};
+        for (boolean air : new boolean[]{false, true}) {
+            for (int first : acts) {
+                for (int second : acts) {
+                    if (first == second) continue;
+                    where = (air ? "空中" : "地面") + " " + ACTS[first] + " 接 " + ACTS[second];
+                    Game game = fresh(assets);
+                    game.hero.x = 0;
+                    if (air) { // 直接放到半空，空中动作都还没用过
+                        game.press(0);
+                        run(game, 0.02f);
+                        game.hero.y = 420;
+                        run(game, 0.02f);
+                    }
+                    game.press(first);
+                    run(game, 0.03f);
+                    int before = game.hero.state;
+                    game.press(second);
+                    int after = game.hero.state;
+                    int[] want = {after == Hero.FLIP ? Hero.FLIP : Hero.JUMP, game.hero.grounded ? Hero.SLIDE : Hero.WINDUP,
+                            Hero.DASH, 0, 0, Hero.CUT, Hero.HAT, Hero.DEVOUR, Hero.LOTUS};
+                    check(after == want[second], "没有立刻接管：" + before + " -> " + after);
+                }
+            }
+        }
+        where = "大招不可打断";
+        Game game = fresh(assets);
+        game.press(9);
+        run(game, 0.5f);
+        for (int a : acts) game.press(a);
+        expect(game, Hero.ECLIPSE, "大招途中乱按");
+    }
+
+    /** 跑空坠崖：在崖沿以下按一次跳要能翻上去；贴着崖壁滑落时也一样 */
+    private static void cliffs(Assets assets) {
+        int vaults = 0, clings = 0;
+        for (int seed = 0; seed < 24; seed++) {
+            for (int mode = 0; mode < 2; mode++) {
+                where = "翻崖 seed=" + seed + " mode=" + mode;
+                Game game = new Game(s -> {
+                }, seed, assets);
+                game.resize(1600, 0, 0);
+                game.setAuto(false);
+                boolean pressed = false, wasLow = false;
+                for (int f = 0; f < 120 * 6 && !wasLow; f++) {
+                    game.update(1f / 120);
+                    Hero h = game.hero;
+                    World.Platform lip = h.grounded ? null : game.world.lip(h.x, h.y);
+                    if (h.state == Hero.WALL) clings++;
+                    boolean ready = mode == 0 ? lip != null && h.y < lip.top - 60 && h.vy < 0 && h.coyote <= 0 : h.state == Hero.WALL && h.t > 0.3f;
+                    if (!pressed && ready) {
+                        pressed = true;
+                        game.press(0);
+                        check(h.state == Hero.VAULT, "应当翻崖，实际是 " + h.state);
+                        run(game, 1.0f);
+                        check(h.grounded && h.y >= lip.top - 90 && h.x > lip.x0, "应当站上崖顶 y=" + h.y + " top=" + lip.top);
+                        vaults++;
+                        wasLow = true;
+                    }
+                }
+            }
+        }
+        check(vaults >= 20 && clings > 0, "翻崖用例没有覆盖到 " + vaults + " / " + clings);
+    }
+
+    /** 墨莲：四面八方都打得到，伤害随距离单调递减，半径之外不受影响 */
+    private static void lotus(Assets assets) {
+        where = "墨莲";
+        Game game = fresh(assets);
+        game.hero.x = 0;
+        run(game, 0.05f);
+        Combat c = game.combat;
+        for (Combat.Dummy d : c.dummies) d.alive = false;
+        float[][] at = {{-700, 0}, {-420, 0}, {-160, 0}, {160, 0}, {420, 0}, {700, 0}, {0, 330}, {-300, 300}, {300, 300}, {1300, 0}};
+        game.press(8);
+        run(game, Hero.CUT_HIT[0] + 0.06f); // 快出手了再摆靶子，免得跑动让距离变了
+        for (int i = 0; i < at.length; i++) {
+            Combat.Dummy d = c.dummies[i];
+            d.alive = true;
+            d.x = game.hero.x + at[i][0];
+            d.base = 0;
+            d.hover = d.y = at[i][1];
+            d.hp = d.shown = 1000;
+            d.vx = d.vy = 0;
+            d.thrown = false;
+        }
+        run(game, 1.2f);
+        float[] lost = new float[at.length];
+        for (int i = 0; i < at.length; i++) lost[i] = 1000 - c.dummies[i].hp;
+        for (int i = 0; i < 9; i++) check(lost[i] > 20, "方向 " + i + " 没有波及");
+        check(lost[2] > lost[1] * 1.3f && lost[1] > lost[0] * 1.2f, "左侧伤害应随距离衰减");
+        check(lost[3] > lost[4] * 1.3f && lost[4] > lost[5] * 1.2f, "右侧伤害应随距离衰减");
+        check(lost[9] == 0, "半屏之外不该受伤");
+        System.out.printf("墨莲伤害：160→%.0f  420→%.0f  700→%.0f  半径 %.0f%n", lost[3], lost[4], lost[5], c.lotusR);
     }
 
     private static void press(Game game, int button) {
@@ -167,10 +279,10 @@ public final class Sim {
         press(game, 0);
         expect(game, Hero.CUT, "斩");
         press(game, 0);
-        run(game, 0.22f);
+        run(game, 0.14f);
         check(game.hero.state == Hero.CUT && game.hero.combo == 1, "连按应接第二段");
         press(game, 0);
-        run(game, 0.24f);
+        run(game, 0.14f);
         check(game.hero.state == Hero.CUT && game.hero.combo == 2, "连按应接第三段");
         run(game, 0.8f);
         game.hero.x = 0;
@@ -194,10 +306,10 @@ public final class Sim {
         check(ahead < 100000, "前方应该有靶子");
         press(game, 4);
         expect(game, Hero.ECLIPSE, "蚀");
-        run(game, 2.0f);
+        run(game, 2.6f); // 落笔前后有慢动作，比动作本身的时长要久
         check(game.combat.energy < 1, "蚀日应耗掉蓄力");
         for (Combat.Dummy d : game.combat.dummies) check(!d.alive || d.x > 1000, "蚀日应扫清身前的靶子");
-        run(game, 1.5f);
+        run(game, 1.8f);
         check(game.hero.state != Hero.ECLIPSE, "蚀日应当收招");
         check(hits[0] > 0, "应当有震动反馈");
     }

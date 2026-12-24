@@ -13,13 +13,17 @@ final class Combat {
     /** 纸偶：只挨打、不还手的练招靶子 */
     static final class Dummy {
         float x, y, vx, vy, base, hover, hurt, age, phase, tilt;
-        int hp;
+        /** 血量与血条正在追的旧值，满血 {@link #HP} */
+        float hp, shown;
         boolean alive, thrown;
     }
 
-    static final int DUMMIES = 14, SLASHES = 6, SHREDS = 140;
+    static final int DUMMIES = 14, SLASHES = 6, SHREDS = 160;
+    static final float HP = 100;
     static final float[] COOLDOWN = {3.5f, 5f, 7f};
-    static final float HAT_TIME = 0.95f, DEVOUR_TIME = 0.85f, LOTUS_TIME = 0.95f, CLEAVE_AT = 1.72f;
+    static final float HAT_TIME = 0.95f, DEVOUR_TIME = 0.85f, LOTUS_TIME = 0.86f, CLEAVE_AT = 1.72f;
+    /** 墨莲：正中心和最外缘的伤害、波前走完全程的时间 */
+    private static final float LOTUS_CORE = 165, LOTUS_RIM = 24, LOTUS_SPREAD = 0.52f;
     private static final int PAPER = 0xFFF1EBDF, RED = 0xFFB8352C, INK = 0xFF1A1424, VIOLET = 0xFF9A55EE;
 
     final Dummy[] dummies = new Dummy[DUMMIES];
@@ -39,8 +43,9 @@ final class Combat {
     float devourAge = 9, devourX, devourY;
     private int devourMask;
 
-    float lotusAge = 9, lotusX, lotusY;
-    private boolean lotusStruck;
+    /** 墨莲：中心、脚下地面高度、最终半径 */
+    float lotusAge = 9, lotusX, lotusY, lotusGround, lotusR = 800;
+    private int lotusMask;
 
     /** 蚀日开始后的时间；负数表示没在放 */
     float ultAge = -1;
@@ -80,9 +85,19 @@ final class Combat {
         slash(combo);
         for (Dummy d : dummies) {
             if (!d.alive) continue;
-            float dx = d.x - hx, dy = d.y + 48 - (hy + 100);
-            boolean in = combo == 2 ? M.hypot(dx - 30, dy) < 235 : dx > -70 && dx < 250 && dy > -120 && dy < 130;
-            if (in) damage(d, combo == 2 ? 2 : 1, combo == 2 ? 2 : 1, combo == 2 ? 420 : 190, combo == 1 ? 330 : 0);
+            float dx = d.x - hx, dy = d.y + 48 - (hy + 84);
+            boolean in = combo == 2 ? M.hypot(dx - 20, dy) < 225 : dx > -70 && dx < 240 && dy > -130 && dy < 140;
+            if (in) damage(d, combo == 2 ? 55 : 32, combo == 2 ? 2 : 1, combo == 2 ? 420 : 190, combo == 1 ? 330 : 0);
+        }
+    }
+
+    /** 坠星砸地：两侧一小片都震起来 */
+    void slam(float hx, float hy) {
+        for (Dummy d : dummies) {
+            float dx = d.x - hx;
+            if (d.alive && Math.abs(dx) < 230 && Math.abs(d.y - hy) < 150) {
+                damage(d, 70 - 40 * Math.abs(dx) / 230, 2, Math.signum(dx) * 260, 460);
+            }
         }
     }
 
@@ -92,7 +107,7 @@ final class Combat {
         hatMask = 0;
         hatBack = false;
         hatX = hx;
-        hatY = hy + 170;
+        hatY = hy + 142;
         for (int i = 0; i < 4; i++) {
             hatPast[i * 2] = hatX;
             hatPast[i * 2 + 1] = hatY;
@@ -103,14 +118,29 @@ final class Combat {
         devourAge = 0;
         devourMask = 0;
         devourX = hx + 40;
-        devourY = hy + 125;
+        devourY = hy + 104;
     }
 
-    void lotus(float hx, float ground) {
+    /** @param radius 半个屏幕宽：以人为心，前后上下都波及 */
+    void lotus(float hx, float hy, float ground, float radius) {
         lotusAge = 0;
-        lotusStruck = false;
-        lotusX = hx + 30;
-        lotusY = ground;
+        lotusMask = 0;
+        lotusX = hx;
+        lotusY = hy;
+        lotusGround = ground;
+        lotusR = radius;
+    }
+
+    /** 冲击波此刻推到多远 */
+    float lotusFront() {
+        float u = M.clamp(lotusAge / LOTUS_SPREAD, 0, 1);
+        return lotusR * (1 - (float) Math.pow(1 - u, 2.3));
+    }
+
+    /** 离中心 d 处吃到的伤害：中心最重，向外递减，半径之外没有 */
+    float lotusDamage(float d) {
+        float k = 1 - M.clamp(d / lotusR, 0, 1);
+        return LOTUS_RIM + (LOTUS_CORE - LOTUS_RIM) * (float) Math.pow(k, 1.25);
     }
 
     void eclipse() {
@@ -130,6 +160,7 @@ final class Combat {
             if (!d.alive) continue;
             d.age += dt;
             d.hurt -= dt;
+            if (d.hurt < 0.05f) d.shown = M.approach(d.shown, d.hp, 9, dt);
             d.x += d.vx * dt;
             d.vx = M.approach(d.vx, 0, 5, dt);
             d.tilt = M.approach(d.tilt, 0, 6, dt);
@@ -144,7 +175,7 @@ final class Combat {
             } else {
                 d.y = M.approach(d.y, rest, 8, dt);
             }
-            if (d.x < hx - 700) d.alive = false;
+            if (d.x < hx - 950) d.alive = false;
         }
         stepHat(dt, hx, hy);
         stepDevour(dt, hx);
@@ -154,7 +185,7 @@ final class Combat {
             if (!cleft && ultAge >= CLEAVE_AT) {
                 cleft = true;
                 for (Dummy d : dummies) {
-                    if (d.alive && d.x > hx - 500 && d.x < hx + 1300) damage(d, 99, 3, 240, 420);
+                    if (d.alive && d.x > hx - 500 && d.x < hx + 1300) damage(d, 999, 3, 240, 420);
                 }
                 hooks.cleaved();
             }
@@ -188,7 +219,7 @@ final class Combat {
         hatX = hx + 14 + 520 * out;
         // 出手后立刻压到胸口高度，近处的也削得到；收手时再抬回头顶
         float drop = M.smooth(0, 0.16f, u) - M.smooth(0.84f, 1, u);
-        hatY = hy + 170 - 96 * drop + 30 * M.sin(M.TAU * u);
+        hatY = hy + 142 - 74 * drop + 26 * M.sin(M.TAU * u);
         if (!hatBack && u > 0.5f) {
             hatBack = true;
             hatMask = 0; // 回程可以再割一次
@@ -197,7 +228,7 @@ final class Combat {
             Dummy d = dummies[i];
             if (d.alive && (hatMask & 1 << i) == 0 && Math.abs(d.x - hatX) < 62 && Math.abs(d.y + 48 - hatY) < 95) {
                 hatMask |= 1 << i;
-                damage(d, 2, 1, hatBack ? -120 : 160, 0);
+                damage(d, 45, 1, hatBack ? -120 : 160, 0);
             }
         }
     }
@@ -213,7 +244,7 @@ final class Combat {
             Dummy d = dummies[i];
             if (d.alive && (devourMask & 1 << i) == 0 && Math.abs(d.x - devourX) < reach && Math.abs(d.y + 48 - devourY) < reach + 40) {
                 devourMask |= 1 << i;
-                damage(d, 3, 3, 520, 260);
+                damage(d, 95, 3, 520, 260);
             }
         }
     }
@@ -221,17 +252,20 @@ final class Combat {
     private void stepLotus(float dt) {
         if (lotusAge >= LOTUS_TIME) return;
         lotusAge += dt;
-        if (!lotusStruck && lotusAge > 0.1f) {
-            lotusStruck = true;
-            for (Dummy d : dummies) {
-                if (d.alive && Math.abs(d.x - lotusX) < 300 && d.y + 48 - lotusY > -60 && d.y - lotusY < 280) {
-                    damage(d, 2, 2, (d.x - lotusX) * 0.6f, 520);
-                }
-            }
+        if (lotusAge > LOTUS_SPREAD + 0.05f) return;
+        float front = lotusFront();
+        for (int i = 0; i < DUMMIES; i++) {
+            Dummy d = dummies[i];
+            if (!d.alive || (lotusMask & 1 << i) != 0) continue;
+            float dx = d.x - lotusX, dy = d.y + 48 - lotusY, dist = M.hypot(dx, dy);
+            if (dist > front) continue; // 波前还没到
+            lotusMask |= 1 << i;
+            float amount = lotusDamage(dist), k = amount / LOTUS_CORE, away = dx / (dist + 1);
+            damage(d, amount, k > 0.6f ? 3 : k > 0.35f ? 2 : 1, away * (160 + 620 * k), 240 + 420 * k);
         }
     }
 
-    private void damage(Dummy d, int amount, int weight, float knock, float lift) {
+    private void damage(Dummy d, float amount, int weight, float knock, float lift) {
         d.hp -= amount;
         d.hurt = 0.2f;
         d.vx += knock;
@@ -269,7 +303,7 @@ final class Combat {
     }
 
     private void populate(World world, float viewRight) {
-        while (nextSpawn < viewRight + 150) {
+        while (nextSpawn < viewRight + 420) {
             float ground = world.groundBelow(nextSpawn, 400);
             if (ground > -9999) {
                 spawn(nextSpawn, ground, rng.next() < 0.3f ? rng.range(55, 110) : 0);
@@ -293,7 +327,7 @@ final class Combat {
             d.thrown = false;
             d.age = rng.range(0, 5);
             d.phase = rng.range(0, M.TAU);
-            d.hp = 3;
+            d.hp = d.shown = HP;
             return;
         }
     }

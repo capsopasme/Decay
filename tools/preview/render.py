@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
 """重放 RecordGfx 录下的指令。
 用法: render.py 指令.bin 资源目录 输出 [缩放]     输出以 .mp4 结尾则编码视频(需要 ffmpeg)，否则当目录存 PNG
-可选环境变量: EVERY=每几帧取一帧  CROP=x,y,w,h(逻辑坐标)  FPS=视频帧率
+可选环境变量: EVERY=每几帧取一帧  CROP=x,y,w,h(逻辑坐标)  FPS=视频帧率  JOBS=并行进程数(默认等于核数)
 需要 pip install skia-python numpy
 """
 import os
+import shutil
 import struct
 import subprocess
 import sys
+import tempfile
 
 import numpy as np
 import skia
@@ -56,21 +58,41 @@ def face():
 FLAT = skia.SamplingOptions(skia.FilterMode.kLinear)
 
 
+class Blank:
+    """别的进程负责的帧：什么都不画"""
+
+    def __getattr__(self, _):
+        return lambda *a: None
+
+
 def main():
+    """总控：开几个进程分头画（每个进程都完整重放指令，只画属于自己的帧），最后合成视频。"""
     path, art, out = sys.argv[1], sys.argv[2], sys.argv[3]
-    scale = float(sys.argv[4]) if len(sys.argv) > 4 else 1.0
+    scale = sys.argv[4] if len(sys.argv) > 4 else "1"
+    jobs = int(os.environ.get("JOBS", str(os.cpu_count() or 1)))
+    video = out.endswith(".mp4")
+    where = tempfile.mkdtemp(prefix="decay-frames-") if video else out
+    os.makedirs(where, exist_ok=True)
+    workers = [subprocess.Popen([sys.executable, os.path.abspath(__file__), path, art, where, scale],
+                                env=dict(os.environ, PART="%d/%d" % (k, jobs), EXT="jpg" if video else "png"))
+               for k in range(jobs)]
+    if any([p.wait() for p in workers]):
+        raise SystemExit("render failed")
+    if video:
+        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-framerate", os.environ.get("FPS", "60"),
+                        "-i", os.path.join(where, "f%04d.jpg"), "-c:v", "libx264", "-preset", "medium", "-crf", "20",
+                        "-pix_fmt", "yuv420p", "-movflags", "+faststart", out], check=True)
+        shutil.rmtree(where)
+
+
+def work():
+    path, art, out = sys.argv[1], sys.argv[2], sys.argv[3]
+    scale = float(sys.argv[4])
+    part, parts = (int(v) for v in os.environ["PART"].split("/"))
+    ext = os.environ.get("EXT", "png")
     every = int(os.environ.get("EVERY", "1"))
     crop = [float(v) for v in os.environ.get("CROP", "0,0,1600,720").split(",")]
     w, h = int(crop[2] * scale) // 2 * 2, int(crop[3] * scale) // 2 * 2
-    video = out.endswith(".mp4")
-    ff = None
-    if video:
-        ff = subprocess.Popen(
-            ["ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgba", "-s", f"{w}x{h}",
-             "-r", os.environ.get("FPS", "60"), "-i", "-", "-c:v", "libx264", "-preset", "medium", "-crf", "21",
-             "-pix_fmt", "yuv420p", "-movflags", "+faststart", out], stdin=subprocess.PIPE)
-    else:
-        os.makedirs(out, exist_ok=True)
     surface = skia.Surface(w, h)
     r = Reader(path)
     images, shaders, effects = {}, {}, {}
@@ -88,7 +110,13 @@ def main():
         c.translate(-crop[0], -crop[1])
         return c
 
-    canvas = begin()
+    blank = Blank()
+
+    def mine(n):
+        return n % every == 0 and n // every % parts == part
+
+    drawing = mine(0)
+    canvas = begin() if drawing else blank
 
     def path_of(xy):
         p = skia.Path()
@@ -116,6 +144,8 @@ def main():
         colors = np.frombuffer(r.take(verts * 4), ">u4").astype(np.uint32).tolist()
         count = r.i()
         idx = np.frombuffer(r.take(count * 2), ">i2").tolist()
+        if not drawing:
+            return None
         vertices = skia.Vertices.MakeCopy(
             skia.Vertices.kTriangles_VertexMode, [skia.Point(*q) for q in xy],
             [skia.Point(*q) for q in uv] if uv else None, colors, idx)
@@ -182,7 +212,8 @@ def main():
                     0, 0, 0, 1, 0]))
             if add:
                 p.setBlendMode(skia.BlendMode.kPlus)
-            canvas.drawVertices(vertices, p, skia.BlendMode.kModulate if tid >= 0 else skia.BlendMode.kDst)
+            if drawing:
+                canvas.drawVertices(vertices, p, skia.BlendMode.kModulate if tid >= 0 else skia.BlendMode.kDst)
         elif op == 16:
             sid = r.i()
             u = r.floats(r.i()).tolist()
@@ -195,7 +226,8 @@ def main():
             p.setShader(builder.makeShader())
             if r.i():
                 p.setBlendMode(skia.BlendMode.kPlus)
-            canvas.drawVertices(vertices, p, skia.BlendMode.kModulate)
+            if drawing:
+                canvas.drawVertices(vertices, p, skia.BlendMode.kModulate)
         elif op == 14:
             sid = r.i()
             l, t, rr, b = r.f(4)
@@ -216,15 +248,16 @@ def main():
             x -= width / 2 if align == 1 else width if align == 2 else 0
             canvas.drawString(text, x, y, font, paint(color))
         elif op == 17:
-            if frame % every == 0:
+            if drawing:
                 surface.flushAndSubmit()
-                if video:
-                    # 画布原生通道顺序随平台而定（这里是 BGRA），明确转成 RGBA 再喂给 ffmpeg
-                    ff.stdin.write(surface.makeImageSnapshot().toarray(colorType=skia.kRGBA_8888_ColorType).tobytes())
+                name = os.path.join(out, "f%04d.%s" % (frame // every, ext))
+                if ext == "jpg":
+                    surface.makeImageSnapshot().save(name, skia.kJPEG, 93)
                 else:
-                    surface.makeImageSnapshot().save(os.path.join(out, "f%04d.png" % (frame // every)))
+                    surface.makeImageSnapshot().save(name)
             frame += 1
-            canvas = begin()
+            drawing = mine(frame)
+            canvas = begin() if drawing else blank
         elif op == 18:
             tid, tw, th, repeat = r.i(), r.i(), r.i(), r.i()
             name = r.s()
@@ -247,11 +280,9 @@ def main():
             effects[sid] = (skia.RuntimeEffect.MakeForShader(src), floats, children)
         else:
             raise SystemExit("unknown op %d at %d" % (op, r.p))
-    if ff:
-        ff.stdin.close()
-        if ff.wait():
-            raise SystemExit("ffmpeg failed")
-    print(frame, "frames")
 
 
-main()
+if "PART" in os.environ:
+    work()
+else:
+    main()

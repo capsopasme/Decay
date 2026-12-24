@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """从三张原画抠出游戏部件。用法: python3 tools/art/make_art.py
+只重做“抹掉眼尾电光”这一步（不需要原画）: python3 tools/art/make_art.py calm
 
 原画（不入库，放在 tools/art/ 下）：
   body.jpeg  不带披风的全身      head.jpeg  斗笠和头      cape.jpeg  单独铺开的披风
 产物：app/src/main/assets/art/*.webp，以及记录各部件锚点的 game/ArtMeta.java
 """
 import os
+import sys
 
 import cv2
 import numpy as np
@@ -169,6 +171,25 @@ def head_and_hat():
         cut[..., 3] = a * 255
 
     sprite("head", rgba, face, 0.15, anchor=(1440, 1080), extra=skull)
+    calm_eye()
+
+
+def calm_eye():
+    """原画的眼尾带着一道电光，这里抹掉，用周围的发丝颜色补上，只留瞳光"""
+    path = os.path.join(OUT, "head.webp")
+    rgba = np.asarray(Image.open(path).convert("RGBA")).copy()
+    rgb = rgba[..., :3].astype(np.float32)
+    zone = np.zeros(rgba.shape[:2], np.uint8)
+    bolt = np.array([(104, 13), (114, 22), (127, 20), (139, 29), (148, 34), (157, 37)], np.int32)
+    cv2.polylines(zone, [bolt], False, 255, 13)
+    cv2.circle(zone, (164, 40), 7, 0, -1)
+    bright = rgb[..., 2] * 0.6 + rgb[..., 0] * 0.4
+    hot = ((zone > 0) & (bright > 34)).astype(np.uint8) * 255
+    hot = cv2.dilate(hot, np.ones((3, 3), np.uint8)) & zone
+    fixed = cv2.inpaint(rgba[..., :3].copy(), hot, 4, cv2.INPAINT_TELEA)
+    soft = cv2.GaussianBlur(hot, (0, 0), 0.8).astype(np.float32)[..., None] / 255
+    rgba[..., :3] = np.clip(rgb * (1 - soft) + fixed * 0.85 * soft, 0, 255).astype(np.uint8)
+    save("head", rgba)
 
 
 def body():
@@ -297,6 +318,9 @@ def write_meta():
 
 if __name__ == "__main__":
     os.makedirs(OUT, exist_ok=True)
+    if sys.argv[1:] == ["calm"]:
+        calm_eye()
+        sys.exit()
     head_and_hat()
     body()
     cape()

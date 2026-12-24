@@ -1,5 +1,6 @@
 import io.github.capsopasme.decay.game.Assets;
 import io.github.capsopasme.decay.game.Game;
+import io.github.capsopasme.decay.game.Poses;
 import io.github.capsopasme.decay.game.Tex;
 
 import java.io.*;
@@ -38,6 +39,18 @@ public final class Preview {
                 script.add(new float[]{Float.parseFloat(p[0]), List.of(names.split(",")).indexOf(p[1])});
             }
         }
+        String poses = System.getProperty("poses"); // 例：-Dposes=run,flip 每组一帧姿势放大表
+        if (poses != null) {
+            try (DataOutputStream out = new DataOutputStream(new BufferedOutputStream(new FileOutputStream(args[1]), 1 << 20))) {
+                RecordGfx g = new RecordGfx(out);
+                Assets as = new Assets(n -> load(dir, n));
+                for (String set : poses.split(",")) {
+                    Poses.sheet(g, as, set, Boolean.getBoolean("cape"));
+                    g.frame();
+                }
+            }
+            return;
+        }
         float from = Float.parseFloat(System.getProperty("from", "0"));
         Game game = new Game(strength -> {
         }, Long.getLong("seed", 4), new Assets(n -> load(dir, n)));
@@ -51,7 +64,8 @@ public final class Preview {
             for (int f = 0; f < frames; f++) {
                 float t = f / fps;
                 while (next < script.size() && t >= script.get(next)[0]) game.press((int) script.get(next++)[1]);
-                game.update(1 / fps);
+                int sub = Math.max(1, Math.round(120 / fps)); // 帧率再低也按 120Hz 走逻辑，时间才对得上
+                for (int k = 0; k < sub; k++) game.update(1 / fps / sub);
                 if (t >= from) {
                     game.render(g);
                     g.frame();
