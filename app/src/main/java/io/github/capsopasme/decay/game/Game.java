@@ -2217,7 +2217,7 @@ public final class Game implements Hero.Events, Combat.Hooks, Boss.Hooks, Shade.
             arts.charge(g, buttonX(6), BUTTON_Y[6], BUTTON_R[6], combat.energy);
             if (!warded && !auto && !scripted && (boss.fighting() || shade.fighting() || combat.nearest(hero.x, hero.y) < 900)) { // 头一回遇敌，指一下格挡键
                 float a = 0.65f + 0.35f * M.sin(time * 4);
-                g.text("按住格挡 · 临身一瞬按下可弹开", buttonX(7) - 62, BUTTON_Y[7] + 8, 23, M.alpha(0xFFF6EEF8, a), Gfx.RIGHT);
+                g.text("按住格挡 · 临身一瞬按下可弹开", buttonX(7) + BUTTON_R[7] + 230, BUTTON_Y[7] - 72, 23, M.alpha(0xFFF6EEF8, a), Gfx.RIGHT);
             }
             if (hero.ward < Hero.WARD - 0.5f) arts.charge(g, buttonX(7), BUTTON_Y[7], BUTTON_R[7], Math.min(0.99f, hero.ward / Hero.WARD));
             if (stickFade > 0.02f) arts.stick(g, stickX, stickY, tipX, tipY, FULL, stickFade);
@@ -2225,7 +2225,7 @@ public final class Game implements Hero.Events, Combat.Hooks, Boss.Hooks, Shade.
         if (auto && dark < 0.3f) {
             float a = 0.55f + 0.3f * M.sin(time * 3);
             g.text("轻触接管", boss.fighting() || shade.present() ? safeLeft + 118 : width / 2, 696, 24, M.alpha(0xFFF2EEF6, a), Gfx.CENTER);
-        } else if (hintAge < 9 && dark < 0.3f && !scripted) {
+        } else if (hintAge < 9 && dark < 0.3f && !scripted && !boss.fighting() && !shade.present()) {
             float a = M.smooth(9, 7.5f, hintAge);
             g.text("左手拖动走动，往下拖是掠地、坠星 · 右侧空处：点是跳，按住御风，滑动瞬步", safeLeft + 40, 696, 22,
                     M.alpha(0xFFF2EEF6, a * 0.9f), Gfx.LEFT);
@@ -2294,7 +2294,8 @@ public final class Game implements Hero.Events, Combat.Hooks, Boss.Hooks, Shade.
     private void title(Gfx g, String name, String line, float t, float x) {
         float a = M.smooth(0, 0.35f, t) * M.smooth(1.65f, 1.2f, t), rise = 20 * (1 - M.smooth(0, 0.8f, t));
         if (a < 0.01f) return;
-        float px = width * (x > hero.x * world.side ? 0.22f : 0.78f), w = 160 * M.smooth(0.05f, 0.7f, t);
+        boolean ahead = x > hero.x * world.side;
+        float px = width * (world.inside ? ahead ? 0.86f : 0.14f : ahead ? 0.22f : 0.78f), w = 160 * M.smooth(0.05f, 0.7f, t); // 领域里人站得靠中间，题到它身后去
         g.text(name, px + 4, 262 + rise, 168, M.alpha(0xC0140408, a), Gfx.CENTER);
         g.text(name, px, 256 + rise, 168, M.alpha(0xFFE0354C, a), Gfx.CENTER);
         g.line(px - w, 300, px + w, 300, 1.8f, M.alpha(0xFFF4E4E6, a * 0.8f));
