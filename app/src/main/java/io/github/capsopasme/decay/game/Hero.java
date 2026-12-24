@@ -444,7 +444,7 @@ final class Hero {
             } else {
                 x = px;
                 vx = 0;
-                if (!acting() && state != WINDUP) {
+                if (!acting() && state != WINDUP && y > hit.top - 440) { // 滑到底抠不住了就不再抠
                     wall = hit;
                     vy = Math.max(vy, -260);
                     set(WALL);

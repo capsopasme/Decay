@@ -227,6 +227,21 @@ public final class Sim {
                 }
             }
         }
+        // 什么都不按：抠住一次、滑到底、掉下去复活，不能反复抠住又松开
+        for (int seed = 0; seed < 12; seed++) {
+            where = "滑落 seed=" + seed;
+            Game game = new Game(s -> {
+            }, seed, assets);
+            game.resize(1600, 0, 0);
+            game.setAuto(false);
+            int grabs = 0, last = 0;
+            for (int f = 0; f < 120 * 5; f++) {
+                game.update(1f / 120);
+                if (game.hero.state == Hero.WALL && last != Hero.WALL) grabs++;
+                last = game.hero.state;
+            }
+            check(grabs <= 3, "反复抠住崖壁 " + grabs + " 次");
+        }
         check(vaults >= 20 && clings > 0, "翻崖用例没有覆盖到 " + vaults + " / " + clings);
     }
 
