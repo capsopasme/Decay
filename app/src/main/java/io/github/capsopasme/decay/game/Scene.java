@@ -43,6 +43,68 @@ final class Scene {
         return c & 0xFF000000 | r << 16 | g << 8 | b;
     }
 
+    // ---------------------------------------------------------------- 无昼
+
+    /** 领域里：黑日的位置、大小、怒意；天光（0 全黑） */
+    float sunR = 150, wrath, light = 1;
+    /** 崖沿上映着的赤光，只有领域里有 */
+    float ember;
+    private final float[] voidU = new float[10];
+    private final float[] slab = new float[16];
+
+    /** 它眼睛里头的天：黑日、倒悬的山、漂着的碎石。fold 是上下翻折攒下来的偏移，慢慢抹平，翻折那一瞬天才不会跳 */
+    void abyss(Gfx g, View v, float w, float h, float fold) {
+        float x = v.camX - World.ABYSS, y = v.camY + fold;
+        float sx = w * 0.5f - (x + w * 0.5f) * 0.055f, sy = 262 + 90 * y / (1100 + Math.abs(y));
+        voidU[0] = w;
+        voidU[1] = h;
+        voidU[2] = v.time % 256;
+        voidU[3] = x * 0.10f;
+        voidU[4] = -y * 0.05f;
+        voidU[5] = sx;
+        voidU[6] = sy;
+        voidU[7] = sunR * (1 + 0.012f * M.sin(v.time * 1.3f));
+        voidU[8] = wrath;
+        voidU[9] = 0.10f + 0.90f * light;
+        g.effect(Shaders.VOID, -PAD, -PAD, w + PAD, h + PAD, voidU, as.noise, null);
+        night = 0.66f;
+        ember = 1;
+        // 倒悬的山：尖朝下，从天顶垂下来
+        for (int layer = 0; layer < 2; layer++) {
+            float par = layer == 0 ? 0.07f : 0.13f, off = x * par, step = (w + PAD * 2 + 20) / RIDGE, first = (float) Math.floor(off / step) * step, lift = 60 * y / (1100 + Math.abs(y)) * (1 + layer), max = 0;
+            for (int i = 0; i <= RIDGE; i++) {
+                float wx = first + i * step, n = M.noise(wx / (layer == 0 ? 260f : 190f) + 40 + layer * 9), n2 = M.noise(wx / 61f + 7 + layer * 5);
+                float edge = Math.min(1, Math.abs(wx - off - sx) / (430 + 60 * layer)); // 让开黑日
+                float yy = -40 + lift + (layer == 0 ? 150 : 105) * n * n * (0.25f + 0.95f * edge) + 34 * n2;
+                ridge[i * 2] = wx - off - PAD;
+                ridge[i * 2 + 1] = yy;
+                max = Math.max(max, yy);
+            }
+            int k = (RIDGE + 1) * 2;
+            ridge[k] = w + PAD;
+            ridge[k + 1] = Math.min(-PAD, max);
+            ridge[k + 2] = -PAD;
+            ridge[k + 3] = Math.min(-PAD, max);
+            int c = shade(layer == 0 ? 0xFF2A1020 : 0xFF170A14, light);
+            g.polyGrad(ridge, RIDGE + 3, -PAD, c, Math.max(20, max), M.alpha(shade(layer == 0 ? 0xFF4A1826 : 0xFF260E1A, light), 1));
+        }
+        for (int i = 0; i < 15; i++) { // 远处漂着的碎石
+            float depth = 0.10f + 0.16f * M.hash(i * 7), span = w + 300, px = ((M.hash(i * 3) * span * 2 - x * depth - v.time * (5 + 9 * M.hash(i))) % span + span) % span - 150;
+            float py = 120 + 520 * M.hash(i * 11) + 12 * M.sin(v.time * 0.5f + i) + 80 * y / (1100 + Math.abs(y)), r = 9 + 26 * M.hash(i * 5) * depth * 4, a = i + v.time * 0.06f * (M.hash(i * 13) - 0.5f);
+            for (int q = 0; q < 6; q++) {
+                float t = a + q * M.TAU / 6, rr = r * (0.7f + 0.6f * M.hash(i * 17 + q));
+                slab[q * 2] = px + M.cos(t) * rr * 1.5f;
+                slab[q * 2 + 1] = py + M.sin(t) * rr * 0.75f;
+            }
+            g.polyGrad(slab, 6, py - r, shade(0xFF5A2230, light), py + r * 0.8f, shade(0xFF1A0A12, light));
+        }
+    }
+
+    private static int shade(int c, float k) {
+        k = 0.12f + 0.88f * k;
+        return c & 0xFF000000 | (int) ((c >> 16 & 255) * k) << 16 | (int) ((c >> 8 & 255) * k) << 8 | (int) ((c & 255) * k);
+    }
+
     // ---------------------------------------------------------------- 天与远山
 
     void sky(Gfx g, View v, float w, float h, float eclipse) {
@@ -59,6 +121,7 @@ final class Scene {
         skyU[10] = tb;
         g.effect(Shaders.SKY, -PAD, -PAD, w + PAD, h + PAD, skyU, as.noise, null);
         night = eclipse;
+        ember = 0;
         mountains(g, v, w, h, 0.05f, 372, 190, 300, dusk(0xFFB9B4C4, 0xFF2A2338), dusk(0x00C9C6D0, 0x00342C44), 3);
         mountains(g, v, w, h, 0.11f, 446, 150, 230, dusk(0xFF8A839C, 0xFF1E182A), dusk(0x00B4B0BE, 0x002C2438), 11);
         mist(g, v, w, 478, 0.15f, dusk(0x99EDEAE4, 0x50443660));
@@ -213,7 +276,7 @@ final class Scene {
         float a = Math.max(x0, seeL), b = Math.min(x1, seeR), step = Math.max(World.STEP * 2, (b - a) / (COLS - 4));
         if (b <= a) return;
         int n = 0, c = stone();
-        float depth = m.kind == World.ROCK ? dir > 0 ? m.hi - seeB : 460 : 74;
+        float depth = m.kind == World.ROCK ? dir > 0 ? m.hi - seeB : m.under == null ? 460 : Math.max(460, (m.hi - m.low) * 0.5f + 8) : 74;
         depth = Math.max(depth, 60);
         int tick = (int) Math.floor(a / step);
         for (float x = a; ; ) {
@@ -259,6 +322,10 @@ final class Scene {
             float nx = Math.min(b, i * step);
             float ny = v.sy(m.topAt(nx), 0) + 1 + 2.4f * M.hash(m.seed + i * 7);
             batch.line(v.sx(x, 0) - 1, y, v.sx(nx, 0) + 1, ny, 3.0f + 3.2f * M.hash(m.seed + (i - 1) * 13), 3.0f + 3.2f * M.hash(m.seed + i * 13), ink, ink);
+            if (ember > 0) { // 黑日的赤光勾在崖沿上，黑底子里也看得清哪儿能落脚
+                int hot = M.alpha(0xFFFF5A64, (0.30f + 0.70f * light) * (0.55f + 0.45f * M.hash(m.seed + i * 3)));
+                batch.line(v.sx(x, 0) - 1, y - 3.4f, v.sx(nx, 0) + 1, ny - 3.4f, 1.5f, 1.5f, hot, hot);
+            }
             x = nx;
             y = ny;
         }
@@ -348,7 +415,7 @@ final class Scene {
     private void water(Gfx g, View v, World.Mass m) {
         float l = Math.max(m.x0, seeL), r = Math.min(m.x1, seeR), y = m.top[0];
         if (r <= l || seeB > y) return;
-        float t = v.sy(y, 0), b = Math.min(v.sy(seeB, 0), t + 330);
+        float t = v.sy(y, 0), b = Math.min(v.sy(seeB, 0), t + (m.x0 > World.ABYSS - 3000 ? 84 : 330)); // 领域里那一潭浅，别从浮岛肚子底下漏出来
         g.save();
         g.translate(v.sx(l, 0), t);
         waterU[0] = v.time % 256;
@@ -521,7 +588,9 @@ final class Scene {
         batch.end();
     }
 
-    private final float[] filmU = new float[6];
+    /** 无昼里那圈亮处（画面坐标）和暗到几分 */
+    float poolX, poolY, poolR = 200, poolDark;
+    private final float[] filmU = new float[10];
 
     /** 整个画面最后罩一层：压暗四角；洞里只有人身边看得清 */
     void film(Gfx g, float w, float h, float dark, float eyeX, float eyeY) {
@@ -531,6 +600,10 @@ final class Scene {
         filmU[3] = eyeX;
         filmU[4] = eyeY;
         filmU[5] = gloom;
+        filmU[6] = poolX;
+        filmU[7] = poolY;
+        filmU[8] = poolR;
+        filmU[9] = poolDark;
         g.effect(Shaders.FILM, 0, 0, w, h, filmU, as.noise, null);
     }
 }

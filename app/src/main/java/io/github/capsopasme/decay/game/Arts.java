@@ -279,7 +279,7 @@ final class Arts {
 
     // ---------------------------------------------------------------- 技能键
 
-    static final int KUNAI = 0, HAT = 1, GHOST = 2, LOTUS = 3, SUN = 4, SWAP = 5, AUTO = 6, SAND = 7, LEAP = 8, DASH = 9, MAP = 10;
+    static final int KUNAI = 0, HAT = 1, GHOST = 2, LOTUS = 3, SUN = 4, SWAP = 5, AUTO = 6, SAND = 7, LEAP = 8, DASH = 9, MAP = 10, WARD = 11, LEAVE = 12;
 
     /**
      * @param left 冷却剩余比例 0..1
@@ -335,6 +335,28 @@ final class Arts {
             case SWAP: // 斗笠外面绕一对首尾相逐的弧
                 for (int i = 0; i < 2; i++) sweep(g, x, y, r * 0.66f, i * M.PI + time * 1.4f, 2.2f, r * 0.055f, i == 0 ? pale : lilac);
                 hatIcon(g, x, y - r * 0.02f, r * 0.62f, pale, lilac, deep);
+                break;
+            case WARD: { // 一弯护在身前的气罩，罩里一点魂火
+                for (int i = 0; i < 3; i++) {
+                    float q = r * (0.72f - 0.20f * i);
+                    brush.begin();
+                    for (int k = 0; k <= 18; k++) {
+                        float u = k / 18f, an = -1.30f + 2.60f * u;
+                        brush.add(x - r * 0.18f + M.cos(an) * q, y + M.sin(an) * q * 1.12f, r * (0.085f - 0.018f * i) * M.sin(M.PI * (0.08f + 0.84f * u)) + 0.4f, i == 0 ? pale : i == 1 ? lilac : deep);
+                    }
+                    brush.draw(g, as.soft, false);
+                }
+                g.glow(x - r * 0.26f, y, r * 0.34f, M.alpha(0xF0C8A4FF, a), true);
+                g.circle(x - r * 0.26f, y, r * 0.12f, pale);
+                break;
+            }
+            case LEAVE: // 一道门，一支往外走的箭
+                g.line(x - 11, y - 13, x - 11, y + 13, 3, pale);
+                g.line(x - 11, y - 13, x + 1, y - 13, 3, pale);
+                g.line(x - 11, y + 13, x + 1, y + 13, 3, pale);
+                g.line(x - 4, y, x + 13, y, 3, lilac);
+                g.line(x + 7, y - 6, x + 13, y, 3, lilac);
+                g.line(x + 7, y + 6, x + 13, y, 3, lilac);
                 break;
             case HAT:
                 hatIcon(g, x, y - r * 0.08f, r * 0.92f, pale, lilac, deep);
@@ -574,6 +596,39 @@ final class Arts {
             poly[5] = y + 9;
             g.poly(poly, 3, M.alpha(0xF0F4EEF8, a * on));
         }
+    }
+
+    private final float[] wardU = new float[7], domeXy = new float[8], domeUv = {-88, -110, 88, -110, -88, 110, 88, 110};
+    private final int[] domeCol = {-1, -1, -1, -1};
+
+    /** 护身的气罩。(hx,hy) 是挡住的地方（以罩心为原点、罩缘为 1），age 是挡住到现在多久 */
+    void ward(Gfx g, float x, float y, float time, float power, float nick, float hx, float hy, float age, float show) {
+        wardU[0] = time % 64;
+        wardU[1] = power;
+        wardU[2] = nick;
+        wardU[3] = hx;
+        wardU[4] = hy;
+        wardU[5] = age;
+        wardU[6] = show;
+        float k = 0.86f + 0.14f * show + 0.10f * nick;
+        for (int i = 0; i < 4; i++) {
+            domeXy[i * 2] = x + domeUv[i * 2] * k;
+            domeXy[i * 2 + 1] = y + domeUv[i * 2 + 1] * k;
+        }
+        g.glow(x, y, 130, M.alpha(0x40703CD8, show * (0.6f + nick)), true);
+        g.shaded(Shaders.WARD, wardU, as.noise, null, null, domeXy, domeUv, domeCol, 4, QUAD, 6, false);
+    }
+
+    /** 人头顶的守势条：快见底时发红，碎了以后一格一格长回来 */
+    void wardBar(Gfx g, float x, float y, float amount, boolean shattered, float time, float a) {
+        float half = 62, blink = amount < 0.3f || shattered ? 0.65f + 0.35f * M.sin(time * 18) : 1;
+        batch.begin(g, as.soft, false);
+        batch.line(x - half - 5.6f, y, x + half + 5.6f, y, 11.4f, 11.4f, M.alpha(0x80D8C8F4, a), M.alpha(0x80D8C8F4, a));
+        batch.line(x - half - 4, y, x + half + 4, y, 8.6f, 8.6f, M.alpha(0xFF120A1E, a), M.alpha(0xFF120A1E, a));
+        int c0 = shattered ? 0xFF8C5A74 : amount < 0.3f ? 0xFFFF6A80 : 0xFFB48CFF, c1 = shattered ? 0xFFC08AA0 : amount < 0.3f ? 0xFFFFB0B8 : 0xFFF4ECFF;
+        if (amount > 0.01f) batch.line(x - half, y, x - half + 2 * half * amount, y, 5.4f, 5.4f, M.alpha(c0, a * blink), M.alpha(c1, a * blink));
+        for (int i = 1; i < 4; i++) batch.line(x - half + half * 0.5f * i, y - 5, x - half + half * 0.5f * i, y + 5, 1.2f, 1.2f, M.alpha(0xC0120A1E, a), M.alpha(0xC0120A1E, a));
+        batch.end();
     }
 
     /** 主角的魂火：剩几朵就亮几朵 */

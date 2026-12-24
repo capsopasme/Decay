@@ -98,8 +98,24 @@ final class World {
     /** 主角朝右为 1，朝左为 -1 */
     int side = 1;
 
+    /** 「无昼」那片领域铺在地图右边很远的地方，平时走不到；它的中心、上下相通的高度 */
+    static final float ABYSS = 46000, FOLD = 3500, DEEP = -1300;
+    private float outL, outR, outB;
+    boolean inside;
+
+    /** 进出领域：换一套边界 */
+    void enter(boolean in) {
+        inside = in;
+        left = in ? ABYSS - 1755 : outL;
+        right = in ? ABYSS + 1755 : outR;
+        bottom = in ? NONE : outB;
+    }
+
     World() {
         Realm.build(this);
+        outL = left;
+        outR = right;
+        outB = bottom;
         join();
         for (Mass m : list) {
             m.hi = -1e9f;

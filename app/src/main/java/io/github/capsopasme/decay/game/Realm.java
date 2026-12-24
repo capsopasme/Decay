@@ -251,6 +251,68 @@ final class Realm {
         regions();
         relics();
         foes();
+        abyss();
+    }
+
+    /** 浮在空中的一块地：底下是一把倒锥似的石根 */
+    private Mass island(float x0, float x1, float deep, float... pts) {
+        for (int i = 0; i < pts.length; i += 2) pts[i] += World.ABYSS;
+        x0 += World.ABYSS;
+        x1 += World.ABYSS;
+        Mass m = mass(World.ROCK, x0, x1, 7, pts);
+        m.under = new float[m.top.length];
+        float seed = rng.range(0, 900);
+        for (int i = 0; i < m.under.length; i++) {
+            float u = i / (m.under.length - 1f), k = 4 * u * (1 - u);
+            m.under[i] = m.top[i] - 92 - deep * (float) Math.pow(k, 0.7) * (0.62f + 0.62f * M.noise(i * 0.42f + seed));
+        }
+        m.mist = 0.42f;
+        return m;
+    }
+
+    /**
+     * 无昼：被它吞下去的土地的碎片，悬在它眼睛里。有断崖、水潭、索桥、残檐、朽石、风口，两头是攀得上去的绝壁；
+     * 上下是相通的，坠下去会从天上落回来。
+     */
+    private void abyss() {
+        float c = World.ABYSS;
+        island(-1790, -1560, 0, -1790, 1180, -1560, 1170).under = profile(c - 1790, c - 1560, 20, c - 1790, -420, c - 1560, -330);
+        island(1560, 1790, 0, 1560, 1170, 1790, 1180).under = profile(c + 1560, c + 1790, 20, c + 1560, -330, c + 1790, -420);
+        island(-1510, -650, 330, -1510, 70, -1250, 20, -900, -10, -650, 34);
+        Mass bowl = island(-425, 425, 260, -425, 26, -352, 4, -262, -120, 262, -120, 352, 4, 425, 26);
+        for (int i = 0; i < bowl.under.length; i++) bowl.under[i] = Math.min(bowl.under[i], bowl.top[i] - 90);
+        water(c - 340, c + 340, -44);
+        island(650, 1510, 350, 650, 30, 900, 14, 1200, 120, 1510, 176);
+        // 两头夹出来的石缝：踏壁上去
+        island(-1300, -1205, 0, -1300, 960, -1205, 975).under = profile(c - 1300, c - 1205, 20, c - 1300, 340, c - 1205, 330);
+        island(1205, 1300, 0, 1205, 975, 1300, 960).under = profile(c + 1205, c + 1300, 20, c + 1205, 470, c + 1300, 480);
+        rot(c - 620, c - 455, 262);
+        rot(c + 455, c + 620, 262);
+        ledge(c - 1060, c - 800, 330);
+        ledge(c + 830, c + 1070, 420);
+        ledge(c - 1010, c - 770, 610);
+        bridge(c - 770, c - 190, 610, 650, 56);
+        eave(c - 190, c + 190, 650, 34);
+        ledge(c + 470, c + 760, 640);
+        rot(c + 250, c + 400, 720);
+        ledge(c - 640, c - 390, 960);
+        ledge(c + 400, c + 650, 980);
+        rot(c - 120, c + 120, 1040);
+        ledge(c - 150, c + 150, 1330);
+        wind(c - 650, c - 425, -900, 610);
+        region("无昼", "日头在这里，从没有升起过", c - 4000, c + 4000, -9000, 9000, 0.92f, 0.50f, 0.56f, 0.22f);
+        put(Relics.STELE, c - 1380, 400, 1.0f, -0.20f);
+        put(Relics.STELE, c - 1110, 300, 0.7f, 0.24f);
+        put(Relics.TREE, c - 800, 300, 0.95f, 1);
+        put(Relics.LANTERN, c - 505 - 420, 700, 0.7f, 0.10f);
+        put(Relics.LANTERN, c + 150, 700, 0.62f, -0.08f);
+        put(Relics.BONE, c + 1010, 300, 0.75f, -1);
+        put(Relics.STELE, c + 1400, 400, 1.05f, 0.16f);
+        for (int i = 0; i < 4; i++) put(Relics.BAMBOO, c + 700 + i * 62, 300, rng.range(0.62f, 0.9f), i % 2 == 0 ? 1 : -1);
+        hang(Relics.LOTUS, c - 160, -44, 0.9f, 1);
+        hang(Relics.LOTUS, c + 90, -44, 1.1f, -1);
+        hang(Relics.LOTUS, c + 230, -44, 0.8f, 1);
+        put(Relics.TREE, c + 560, 1100, 0.6f, -1);
     }
 
     /** 池岸：从 x 往池心走，地面刚好没到水面的地方 */

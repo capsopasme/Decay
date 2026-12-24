@@ -57,6 +57,12 @@ final class Camera {
         return worldY - (570 - screenY) / z;
     }
 
+    /** 人和天地一起被抬高了这么多 */
+    void lift(float up) {
+        y += up;
+        ref += up;
+    }
+
     void snap(float height) {
         ref = height;
         y = height;
@@ -71,7 +77,7 @@ final class Camera {
      * @param ground 脚下的地面高度；悬空而且离地很远时，取人下方一段距离
      * @param wave   墨莲放出后的时间，没在放给一个大数
      */
-    void step(float dt, Hero h, float ground, float wave, float ultAge, float width, float anchor, int side, Boss boss) {
+    void step(float dt, Hero h, float ground, float wave, float ultAge, float width, float anchor, int side, Boss boss, Shade shade) {
         ref = M.approach(ref, ground, h.grounded ? 7 : 4.5f, dt);
         float rise = Math.max(0, h.y - ref), pace = M.smooth(120, 600, Math.abs(h.vx));
         float wantZoom = M.lerp(Z0, 0.80f, M.smooth(130, 500, rise));
@@ -163,13 +169,31 @@ final class Camera {
             zw = Math.max(zw, 3.4f);
             ow = Math.max(3.2f, Math.min(ow, 7));
         }
+        if (shade.present()) { // 领域里：两个人都快，镜头得兼顾左右和上下；无昼里只跟着亮处
+            boolean night = shade.act == Shade.NIGHT && shade.dark > 0.3f, stare = shade.state != Shade.FIGHT;
+            float tx = night ? shade.poolX : shade.x, ty = night ? shade.poolY : shade.y - 20;
+            float dx = M.clamp(tx - h.x * side, -1000, 1000), dy = M.clamp(ty - h.y - 70, -520, 760);
+            float z = M.clamp(Math.min(width * 0.80f / (Math.abs(dx) + 560), 600 / (Math.abs(dy) + 330)), 0.60f, night ? 0.88f : 0.94f);
+            if (stare) z = Math.min(z, 0.86f);
+            wantZoom = z + M.clamp(0.25f * (wantZoom - Z0), -0.03f, 0.06f);
+            float at = M.clamp(width / 2 - dx * wantZoom * (stare ? 0.55f : 0.46f), width * 0.18f, width * 0.66f);
+            wantOff = (side > 0 ? at : width - at) - anchor;
+            float focus = h.y + 70 + dy * (stare ? 0.55f : 0.42f);
+            wantY = M.clamp(frame(focus, 352, wantZoom), h.y - 400 / wantZoom, h.y + 56 / wantZoom);
+            wantRoll *= 0.5f;
+            zw = 4.2f;
+            ow = 4.6f;
+            float drop = M.smooth(500, 1500, -h.vy); // 往下坠的时候镜头抢到前面去
+            wantY -= 210 * drop / wantZoom;
+            yw = 7 + 9 * drop;
+        }
         if (Eclipse.showing(ultAge)) { // 蚀日：一镜到底，沿着关键点平滑推拉
             int k = 0;
             while (k + 2 < PATH.length && ultAge > PATH[k + 1][0]) k++;
             float[] a = PATH[k], b = PATH[k + 1];
             float u = M.smooth(a[0], b[0], ultAge);
             wantZoom = M.lerp(a[1], b[1], u);
-            if (boss.framed()) wantZoom *= 1 - 0.20f * M.smooth(1.9f, 2.5f, ultAge); // 退到把「晦」也看全：它的眼睛正慢慢转过来
+            if (boss.framed() || shade.present()) wantZoom *= 1 - 0.20f * M.smooth(1.9f, 2.5f, ultAge); // 退到把「晦」也看全：它的眼睛正慢慢转过来
             wantOff = width * M.lerp(a[2], b[2], u) - anchor;
             wantY = frame(h.y + M.lerp(a[3], b[3], u), M.lerp(a[4], b[4], u), wantZoom);
             wantRoll = M.lerp(a[5], b[5], u);

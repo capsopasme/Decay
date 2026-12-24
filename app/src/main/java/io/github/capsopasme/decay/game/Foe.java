@@ -319,7 +319,11 @@ final class Foe {
     private void lash(Hero h, Combat c, float ax, float ay, float rx, float ry) {
         boolean low = h.state == Hero.SLIDE; // 掠地时身子贴着地，拳头和俯冲都从头顶过去
         if (landed || Math.abs(h.x - ax) > rx || Math.abs(h.y + (low ? 34 : 74) - ay) > (low ? ry * 0.45f : ry)) return;
-        landed = c.wound(ax, ay);
+        landed = c.wound(ax, ay, kind == SHROOM ? 16 : kind == FROST ? 20 : 14);
+        if (landed && c.touched == Combat.PARRIED) {
+            c.rebuff(this, h.x);
+            if (alive) go(REST);
+        }
     }
 
     /** 主角转身：跟着镜像 */

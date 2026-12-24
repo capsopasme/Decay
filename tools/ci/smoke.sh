@@ -81,9 +81,13 @@ check "舆图"
 adb shell dumpsys gfxinfo "$PKG" | sed -n '1,30p' > shots/gfxinfo.txt || true
 
 # 直接站到某处开始：前面走不到的水面、山洞，和蚀顶的「晦」（几招各看一眼，再看它倒下）
-from() { # 名字 位置 对决 隔几秒 拍几张
+from() { # 名字 位置 对决 隔几秒 拍几张；位置写 abyss 就直接进领域和「朔」打
   adb shell am force-stop "$PKG"
-  adb shell am start -W -n "$PKG/.app.MainActivity" --es at "$2" ${3:+--es duel "$3"} > /dev/null
+  if [ "$2" = abyss ]; then
+    adb shell am start -W -n "$PKG/.app.MainActivity" --es abyss "$3" > /dev/null
+  else
+    adb shell am start -W -n "$PKG/.app.MainActivity" --es at "$2" ${3:+--es duel "$3"} > /dev/null
+  fi
   for i in $(seq 1 "$5"); do sleep "$4"; shot "$1-$i"; done
   check "$1"
 }
@@ -94,7 +98,19 @@ from 18-boss-sweep 30550,2100 1,1 9 2
 from 19-boss-lance 30550,2100 1,5 9 3
 from 20-boss-glare 30300,2100 2,6 11 5
 adb shell dumpsys gfxinfo "$PKG" | sed -n '1,30p' > shots/gfxinfo-boss.txt || true
-from 21-boss-fall 30550,2100 2,9 14 4
+from 21-swallow 30550,2100 2,9 13 6
+from 22-shade-slash abyss 0,1 9 2
+from 23-shade-split abyss 0,2 9 2
+from 24-shade-maw abyss 0,4 10 3
+from 25-shade-halt abyss 1,5 9 4
+from 26-shade-night abyss 1,6 12 3
+adb shell dumpsys gfxinfo "$PKG" | sed -n '1,30p' > shots/gfxinfo-shade.txt || true
+key 344 416; sleep 1
+# 格挡：按住键，看气罩和守势条
+adb shell input swipe $((W - 344 * H / 720)) "$(at 416)" $((W - 344 * H / 720)) "$(at 416)" 9000 &
+sleep 5; shot 27-guard; wait $!
+check "格挡"
+from 28-shade-fall abyss 1,9 13 5
 
 # 切到后台再回来
 adb shell input keyevent KEYCODE_HOME

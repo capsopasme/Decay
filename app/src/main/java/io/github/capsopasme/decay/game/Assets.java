@@ -13,6 +13,8 @@ public final class Assets {
     public final Tex shroom, frost, drake;
     /** 「晦」的图集，部件见 {@link BossArt} */
     public final Tex boss;
+    /** 「朔」的图集，部件见 {@link ShadeArt} */
+    public final Tex shade;
     public final Tex face, ink, brush, noise;
     /** 运行时生成：soft 是两侧柔边的条带（一切细线、光带），dry 是低分辨率的枯笔（细笔触用，大图缩太小会起锯齿），puff 是一团洇开的淡墨 */
     public final Tex soft, dry, puff;
@@ -32,6 +34,7 @@ public final class Assets {
         frost = l.load("frost");
         drake = l.load("drake");
         boss = l.load("boss");
+        shade = l.load("shade");
         face = l.load("face");
         ink = l.load("ink");
         brush = l.load("brush");

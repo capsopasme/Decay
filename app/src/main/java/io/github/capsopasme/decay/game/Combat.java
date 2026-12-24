@@ -20,8 +20,12 @@ final class Combat {
         /** 蚀日：时间重新流动，断了的东西这才断开 */
         void cleaved();
 
-        /** 主角挨了一下；返回 false 表示这一下不算数（无敌、闪避中） */
-        boolean wounded(float x, float y);
+        /**
+         * 主角挨了一下。power 是这一下要扣多少守势，负数表示挡不住。
+         *
+         * @return {@link #MISS} 不算数（无敌、闪避中），{@link #HURT} 伤到了，{@link #BLOCKED} 挡住，{@link #PARRIED} 借势弹开，{@link #SMASHED} 挡是挡了、守势碎了
+         */
+        int wounded(float x, float y, float power);
 
         /** 踩着怒菇的伞弹起来 */
         void bounced(float x, float y);
@@ -32,6 +36,10 @@ final class Combat {
         /** 打在「晦」身上；away 是把它往哪边推（真实方向），返回实际掉了多少血 */
         float carved(float amount, boolean head, float x, float y, float away, int weight);
     }
+
+    static final int MISS = 0, HURT = 1, BLOCKED = 2, PARRIED = 3, SMASHED = 4;
+    /** 上一次碰到主角的结果 */
+    int touched;
 
     static final int FOES = 14, BLADES = 30, SHREDS = 200, SPORES = 4;
     static final float[] COOLDOWN = {4f, 5f, 7f};
@@ -114,9 +122,24 @@ final class Combat {
     private static final float U = Rig.S / 0.84f;
 
     /** 「晦」站到了哪儿、打不打得着；坐标是真实坐标 */
-    void face(Boss b, int side) {
+    void face(Boss b, Shade s, int side) {
+        if (s.present()) {
+            Foe d = foes[FOES - 2];
+            d.alive = s.state == Shade.FIGHT && s.thin < 0.5f;
+            d.core = 74;
+            d.rx = 26;
+            d.ry = 84;
+            d.x = side * s.x;
+            d.y = s.y - 94;
+            foes[FOES - 1].alive = false;
+            quiet = true;
+            return;
+        }
         for (int i = 0; i < 2; i++) {
             Foe d = foes[FOES - 2 + i];
+            d.core = Boss.CHEST;
+            d.rx = d.head ? 44 : 78;
+            d.ry = d.head ? 58 : 196;
             d.alive = b.open();
             d.x = side * (d.head ? b.eyeX() : b.x);
             d.y = d.head ? b.eyeY() - Boss.CHEST : b.floor;
@@ -361,14 +384,14 @@ final class Combat {
     void step(float real, float flow, World world, Hero hero) {
         float dt = real * flow, hx = hero.x, hy = hero.y;
         for (int i = 0; i < 3; i++) cool[i] -= dt;
-        if (ultAge < 0) energy = Math.min(1, energy + dt * 0.05f);
+        if (ultAge < 0) energy = Math.min(1, energy + dt * (world.inside ? 0.012f : 0.05f)); // 领域里没有日头可借，只能从它身上讨
         if (flow > 0) populate(world, hero);
         lull -= dt;
         for (Foe d : foes) d.step(dt, world, hero, this);
         for (int i = 0; i < SPORES; i++) {
             if (sporeAge[i] >= SPORE_TIME) continue;
             sporeAge[i] += dt;
-            if (sporeAge[i] > 0.12f && sporeAge[i] < SPORE_TIME * 0.7f && Math.abs(hx - sporeX[i]) < 58 && hy < sporeY[i] + 46 && hy > sporeY[i] - 40) wound(sporeX[i], sporeY[i] + 30);
+            if (sporeAge[i] > 0.12f && sporeAge[i] < SPORE_TIME * 0.7f && Math.abs(hx - sporeX[i]) < 58 && hy < sporeY[i] + 46 && hy > sporeY[i] - 40) wound(sporeX[i], sporeY[i] + 30, 9);
         }
         if (flow > 0) {
             stepBlades(dt, world, hx, hy);
@@ -423,8 +446,14 @@ final class Combat {
 
     float lull;
 
-    boolean wound(float x, float y) {
-        return ultAge < 0 && hooks.wounded(x, y);
+    boolean wound(float x, float y, float power) {
+        touched = ultAge < 0 ? hooks.wounded(x, y, power) : MISS;
+        return touched != MISS;
+    }
+
+    /** 小怪的招被借势弹回去：自己先翻个跟头 */
+    void rebuff(Foe d, float hx) {
+        damage(d, 42, 2, 420 * Math.signum(d.x - hx), 330);
     }
 
     void spore(float x, float y) {

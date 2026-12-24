@@ -14,8 +14,10 @@ final class Hero {
             SLIDE = 10, WALL = 11, VAULT = 12;
     /** 从 CUT 起是出招状态 */
     static final int CUT = 13, HAT = 14, DEVOUR = 15, LOTUS = 16, ECLIPSE = 17;
+    /** 敛起死气护身；守势耗尽，被震散了架 */
+    static final int GUARD = 18, BROKEN = 19;
     static final String[] NAMES = {"", "疾走", "跃空", "翻云", "御风", "蓄势", "坠星", "镇地", "", "瞬步", "掠地",
-            "攀壁", "翻崖", "", "笠刃", "鬼面噬", "墨莲葬", "蚀日"};
+            "攀壁", "翻崖", "", "笠刃", "鬼面噬", "墨莲葬", "蚀日", "", "破势"};
     static final String[] CUT_NAMES = {"掷影·一线", "掷影·千本", "掷影·悬刃"};
     static final float[] CUT_TIME = {0.32f, 0.34f, 0.72f}, CUT_HIT = {0.045f, 0.055f, 0.01f};
     /** 第三段：几时一齐发出去、几时收指引爆 */
@@ -30,10 +32,23 @@ final class Hero {
     /** 每秒几个步态周期（一个周期两步） */
     private static final float CADENCE = 2.05f;
 
+    /** 守势：按住就慢慢耗，挡一下按来招的轻重扣；松开歇一会儿才往回长。耗尽就破势，要长满了才能再挡 */
+    static final float WARD = 100, WARD_DRAIN = 13, WARD_BACK = 27, WARD_REST = 0.65f, BROKEN_TIME = 0.95f;
+    /** 按下之后这么短的时间里正好挡住，就是借势 */
+    static final float NICK = 0.17f;
+    float ward = WARD;
+    boolean shattered, guarding;
+    /** 按住了多久；上一次松开到现在多久（连按不算数）；多久没动用守势了 */
+    float pressAge = 9, sinceGuard = 9, wardIdle = 9;
+    private boolean fresh;
+
     /** 动作编号，和 {@link Game} 里的一致 */
     private static final int A_JUMP = 0, A_DOWN = 1, A_DASH = 2, A_ATTACK = 5, A_CAST = 6;
 
     interface Events {
+        /** 死气敛起来的那一刻 */
+        void warded();
+
         void jumped();
 
         void flipped();
@@ -134,6 +149,7 @@ final class Hero {
     boolean turnable() {
         if (locked() || stubborn > 0 || state == DIVE || state == WINDUP || state == LAND && t < 0.16f) return false;
         if (state == WALL || state == DASH) return t > 0.12f;
+        if (state == GUARD) return true;
         return !acting() || fired && t > 0.2f;
     }
 
@@ -172,7 +188,7 @@ final class Hero {
 
     /** 此刻不能被打断 */
     boolean locked() {
-        return state == ECLIPSE || state == VAULT && t < vaultTime * 0.55f;
+        return state == ECLIPSE || state == VAULT && t < vaultTime * 0.55f || state == BROKEN && t < BROKEN_TIME * 0.8f;
     }
 
     /** 锁着的时候先记下，解锁再放 */
@@ -205,6 +221,40 @@ final class Hero {
         if (state == HAT + skill) return false;
         begin(HAT + skill);
         return true;
+    }
+
+    /** 按下、松开格挡键 */
+    void guard(boolean on) {
+        if (on == guarding) return;
+        guarding = on;
+        if (on) {
+            fresh = sinceGuard > 0.30f; // 一通乱按碰不出借势
+            pressAge = 0;
+            raise();
+        } else {
+            sinceGuard = 0;
+        }
+    }
+
+    /** 随时可以收招架起来；锁着的、守势见底的不行 */
+    private void raise() {
+        if (locked() || shattered || state == GUARD || state == VAULT || state == WALL) return;
+        set(GUARD);
+        events.warded();
+    }
+
+    /** 这一下来得正好 */
+    boolean nick() {
+        return state == GUARD && fresh && pressAge < NICK;
+    }
+
+    /** 守势被打空：震退、散架 */
+    void shatter(float push) {
+        ward = 0;
+        shattered = true;
+        set(BROKEN);
+        vx = push;
+        if (!grounded) vy = 240;
     }
 
     boolean eclipse() {
@@ -333,6 +383,19 @@ final class Hero {
         coyote -= dt;
         stubborn -= dt;
         about = M.approach(about, 0, 15, dt);
+        pressAge += dt;
+        sinceGuard += dt;
+        wardIdle += dt;
+        if (state == GUARD) {
+            wardIdle = 0;
+            ward -= WARD_DRAIN * dt;
+            if (!guarding) set(rest());
+            else if (ward <= 0) shatter(-120);
+        } else if (wardIdle > (shattered ? WARD_REST * 0.5f : WARD_REST)) {
+            ward = Math.min(WARD, ward + WARD_BACK * dt);
+            if (ward >= WARD) shattered = false;
+        }
+        if (guarding && state != GUARD && (!acting() || fired && t > 0.26f) && state != DASH && state != DIVE && state != WINDUP && state != LAND) raise();
         if (state == RUN && want <= 0.1f || state == IDLE && want > 0.1f) set(rest());
         if (pend >= 0) {
             pendAge -= dt;
@@ -407,6 +470,13 @@ final class Hero {
                 if (t > CAST_TIME[k]) set(rest());
                 break;
             }
+            case GUARD:
+                targetVx = grounded ? 0 : targetVx * 0.5f;
+                break;
+            case BROKEN:
+                targetVx = 0;
+                if (t > BROKEN_TIME) set(rest());
+                break;
             case ECLIPSE:
                 targetVx = 0;
                 y = M.approach(y, ultY + 5 * M.sin(t * 1.9f), 4.2f, dt);
@@ -523,6 +593,13 @@ final class Hero {
     /** 从脚底到斗笠尖 */
     static final float TALL = 136;
 
+    /** 膝或胸口埋进了石头，而且不是一步就能上去的高低 */
+    private boolean lodged(float ax, float ay) {
+        World.Mass m = world.solid(ax, ay + 26);
+        if (m == null) m = world.solid(ax, ay + 104);
+        return m != null && m.topAt(ax * world.side) - ay >= 80;
+    }
+
     private void collide(float px, float py) {
         float run = Math.abs(x - px);
         if (vx < 0 && world.wallBehind(px, x - 12, y, 110) != null) {
@@ -531,6 +608,14 @@ final class Hero {
         }
         World.Mass hit = world.wallAt(px, x + 12, y, 110);
         if (hit != null) block(hit, px);
+        else if (!grounded && state != ECLIPSE && lodged(x, y) && !lodged(px, py)) { // 浮岛的肚子是斜的，从旁边蹭上去：挡在外头
+            x = px;
+            vx = 0;
+            if (lodged(x, y)) {
+                y = py;
+                vy = Math.min(vy, 0);
+            }
+        }
         if (grounded) {
             float g = world.groundBelow(x, y + 8 + run * 1.1f);
             if (g < y - 8 - run * 1.1f) { // 跑出崖边
@@ -655,8 +740,12 @@ final class Hero {
     /** 斗笠飞回来时抬手接住；由 Game 置位 */
     float catching;
 
+    /** 上一次挡住到现在多久：手臂被震得一沉 */
+    float wardIdleHit = 9;
+
     private void animate(float dt, float time) {
         float omega = 16, spin = 14;
+        wardIdleHit += dt;
         float[] target = aim;
         java.util.Arrays.fill(aim, 0);
         boolean stride = stride();
@@ -764,6 +853,19 @@ final class Hero {
                 CAST_CLIP[state - HAT].sample(t, aim);
                 omega = 40;
                 break;
+            case GUARD: {
+                System.arraycopy(Pose.WARD, 0, aim, 0, Pose.COUNT);
+                float jolt = M.smooth(0.16f, 0, wardIdleHit);
+                aim[Pose.LEAN] -= 9 * jolt;
+                aim[Pose.N_EL] += 34 * jolt;
+                aim[Pose.PY] -= 5 * jolt;
+                omega = 42;
+                break;
+            }
+            case BROKEN:
+                blend(Pose.SHATTER, Pose.KNEEL, M.smooth(0.10f, 0.34f, t), aim);
+                omega = 26;
+                break;
             case ECLIPSE:
                 ULT_CLIP.sample(t, aim);
                 omega = t > 2.98f && t < 3.2f ? 60 : t < 0.2f ? 12 : 26; // 除了拂袖那一下，都走得很柔
@@ -772,7 +874,7 @@ final class Hero {
             default:
                 break;
         }
-        if (stride && state >= CUT) { // 边跑边出招：上身按招式，腿和重心照旧
+        if (stride && state >= CUT && state < GUARD) { // 边跑边出招：上身按招式，腿和重心照旧
             walk(legs);
             System.arraycopy(legs, Pose.N_HIP, aim, Pose.N_HIP, Pose.ROLL - Pose.N_HIP);
             aim[Pose.PY] = legs[Pose.PY];
@@ -859,6 +961,24 @@ final class Hero {
         solve();
     }
 
+    /** 被吸着走：身不由己，手脚都使不上劲 */
+    void adrift(float tx, float ty, float k, float dt, float time) {
+        if (state != JUMP || grounded) {
+            grounded = false;
+            airborne();
+            high = true;
+            mirror = false;
+            wall = null;
+            set(JUMP);
+        }
+        x = M.approach(x, tx, k, dt);
+        y = M.approach(y, ty, k, dt);
+        vx = vy = 0;
+        t += dt;
+        about = M.approach(about, 0, 15, dt);
+        animate(dt, time);
+    }
+
     void rebirth(float nx, float ny) {
         x = nx;
         y = ny;
@@ -869,6 +989,8 @@ final class Hero {
         high = true;
         wall = null;
         pend = -1;
+        ward = WARD;
+        shattered = false;
         shift = dip = dipV = 0;
         set(JUMP);
         pose.snap(Pose.DESCEND);

@@ -27,9 +27,9 @@ final class Atlas {
         ky = kx * 1.75f;
         ox = 110 - world.left * kx;
         oy = b - 130;
-        for (World.Mass m : world.order) if (m.solid()) mass(g, m, b - 9, M.alpha(0xFF3B3348, a));
+        for (World.Mass m : world.order) if (m.solid() && m.x0 < world.right + 900) mass(g, m, b - 9, M.alpha(0xFF3B3348, a));
         for (World.Mass m : world.order) {
-            if (m.solid()) continue;
+            if (m.solid() || m.x0 > world.right) continue;
             int c = m.kind == World.WATER ? 0xFF7C86A8 : m.kind == World.ROT ? 0xFFA86A62 : 0xFF51465F;
             float mid = m.top[m.top.length / 2];
             g.line(px(m.x0), py(m.top[0]), px((m.x0 + m.x1) / 2), py(mid), m.kind == World.WATER ? 3 : 2, M.alpha(c, a));
@@ -37,6 +37,7 @@ final class Atlas {
         }
         World.Region here = world.regionAt(hx * side, hy);
         for (World.Region q : world.regions) {
+            if (q.x0 > world.right) continue;
             float x = px((Math.max(q.x0, world.left) + Math.min(q.x1, world.right)) / 2), y = q.gloom > 0.5f ? py(-1530) : q.gloom > 0 ? -99 : 196 + 26 * (world.regions.indexOf(q) % 2);
             if (y > 0) g.text(q.name, x, y, q == here ? 25 : 21, M.alpha(q == here ? 0xFFB03A30 : q.gloom > 0.5f ? 0xFFCFC6DA : 0xFF3A3048, a), Gfx.CENTER);
         }
