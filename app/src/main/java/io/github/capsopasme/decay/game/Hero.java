@@ -155,6 +155,8 @@ final class Hero {
         if (locked()) return false;
         begin(ECLIPSE);
         ultY = y + (grounded ? 128 : 30);
+        World.Platform cliff = world.lip(x, y);
+        if (cliff != null) ultY = Math.max(ultY, cliff.top + 96); // 在崖壁跟前就先升到崖沿之上，黑轮才不会被挡住
         grounded = false;
         vy = 0;
         high = true;
