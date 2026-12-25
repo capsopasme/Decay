@@ -80,22 +80,40 @@ public final class Game implements Hero.Events, Combat.Hooks, Boss.Hooks, Shade.
     /** 想往哪边走（真实方向），-1..1 */
     private float steer;
 
-    // 右手空处的手势
-    private float downX, downY, downAge;
-    private boolean touching, gestured, jumpSent;
-    private int gesturePointer = -1;
+    /**
+     * 右手的手势：点一下跳，按住御风，左右滑瞬影，往下滑是滑铲、坠星，往上滑也是跳。
+     * 从空处、普攻键、格挡键上起手都行，不必抬指头，隔一小会儿可以接着滑。
+     */
+    private static final class Finger {
+        int id = -1, button = -1;
+        float x0, y0, age, rest;
+        /** 滑过了（抬手不再算点一下）；跳过了、正按着 */
+        boolean swiped, leapt;
+    }
 
-    // 右下角的键：掷影 跃 瞬 笠 噬 莲 蚀，画的是图案
-    private static final int[] ICON = {Arts.KUNAI, Arts.LEAP, Arts.DASH, Arts.HAT, Arts.GHOST, Arts.LOTUS, Arts.SUN, Arts.WARD};
-    private static final int[] ACTION = {5, 0, 2, 6, 7, 8, 9, 16};
-    static final float[] BUTTON_X = {84, 218, 204, 326, 304, 192, 72, 318}, BUTTON_Y = {612, 646, 528, 634, 526, 420, 458, 416},
-            BUTTON_R = {60, 50, 44, 40, 40, 42, 50, 46};
-    private final int[] buttonPointer = {-1, -1, -1, -1, -1, -1, -1, -1};
+    private final Finger[] fingers = {new Finger(), new Finger(), new Finger(), new Finger()};
+    /** 滑这么远就算数；歇这么久才认下一次 */
+    private static final float SWIPE = 38, AGAIN = 0.15f;
+
+    // 右下角的键，绕着普攻键排成一弧：普攻 格挡 笠 噬 莲 蚀
+    private static final int[] ICON = {Arts.KUNAI, Arts.WARD, Arts.HAT, Arts.GHOST, Arts.LOTUS, Arts.SUN};
+    private static final int[] ACTION = {5, 16, 6, 7, 8, 9};
+    static final float[] BUTTON_X = {116, 296, 306, 202, 66, 70}, BUTTON_Y = {588, 634, 498, 408, 394, 262}, BUTTON_R = {74, 54, 46, 46, 46, 54};
+    private final int[] buttonPointer = {-1, -1, -1, -1, -1, -1};
+    private float repeat;
     /** 演示和脚本里替玩家按着格挡键 */
     private boolean warding, warded;
     /** 挡住的地方（以罩心为原点）、到现在多久；借势那一下的白光；气罩显出来的程度 */
     private float wardX, wardY, wardAge = 9, nick, wardShow;
-    private float leapHeld;
+    /** 虚蹈之后天地慢下来还剩多久、慢到什么程度；体力不够时那条在抖 */
+    private float lull, hush, winded;
+    /** 刚从身上穿过去的那一招 */
+    private Strike passed;
+    private float passing;
+    /** 化开的程度：瞬影起手时散成墨，到头再凝回来 */
+    private float phase;
+    /** 近身出的刀光 */
+    private final Blades blades;
 
     public Game(Platform platform, long seed, Assets assets) {
         this.platform = platform;
@@ -105,6 +123,7 @@ public final class Game implements Hero.Events, Combat.Hooks, Boss.Hooks, Shade.
         body = new HeroBody(assets);
         fx = new Fx(assets);
         arts = new Arts(assets);
+        blades = new Blades(assets);
         foes = new FoePaint(assets);
         eclipse = new Eclipse(assets);
         as = assets;
@@ -189,29 +208,32 @@ public final class Game implements Hero.Events, Combat.Hooks, Boss.Hooks, Shade.
             }
         }
         if (auto) setAuto(false);
+        int button = -1;
         for (int i = 0; i < ICON.length; i++) {
-            if (M.hypot(x - buttonX(i), y - BUTTON_Y[i]) < BUTTON_R[i] * 1.2f) {
-                buttonPointer[i] = pointer;
-                if (ACTION[i] == 0) leapHeld = 0;
-                act(ACTION[i]);
-                return;
-            }
+            if (M.hypot(x - buttonX(i), y - BUTTON_Y[i]) < BUTTON_R[i] * 1.2f) button = i;
         }
-        if (x < width * 0.44f) {
+        if (button >= 0) {
+            buttonPointer[button] = pointer;
+            repeat = 0.26f;
+            act(ACTION[button]);
+            if (button > 1) return;
+        } else if (x < width * 0.44f) {
             stick = pointer;
             stickX = tipX = x;
             stickY = tipY = y;
             stickDown = false;
             return;
         }
-        if (touching && gesturePointer != pointer) up(gesturePointer); // 第二根手指接手
-        gesturePointer = pointer;
-        downX = x;
-        downY = y;
-        downAge = 0;
-        touching = true;
-        gestured = false;
-        jumpSent = false;
+        for (Finger f : fingers) {
+            if (f.id >= 0) continue;
+            f.id = pointer;
+            f.button = button;
+            f.x0 = x;
+            f.y0 = y;
+            f.age = f.rest = 0;
+            f.swiped = f.leapt = false;
+            return;
+        }
     }
 
     private static final float FULL = 84;
@@ -231,19 +253,50 @@ public final class Game implements Hero.Events, Combat.Hooks, Boss.Hooks, Shade.
             }
             return;
         }
-        if (pointer != gesturePointer || !touching || gestured) return;
-        float dx = x - downX, dy = y - downY;
-        if (dy > 42 && dy > Math.abs(dx)) {
-            gestured = true;
-            hero.down();
-        } else if (Math.abs(dx) > 56 && Math.abs(dx) > Math.abs(dy)) { // 往哪边滑就往哪边瞬步
-            gestured = true;
-            if (dx * world.side < 0 && hero.turnable()) about();
-            hero.dash();
-        } else if (dy < -42 && !jumpSent) {
-            gestured = true;
-            hero.jump();
+        for (Finger f : fingers) {
+            if (f.id != pointer) continue;
+            if (f.rest > 0) { // 刚滑过：起点跟着指头走，等它歇一下
+                f.x0 = x;
+                f.y0 = y;
+                return;
+            }
+            float dx = x - f.x0, dy = y - f.y0, far = f.button >= 0 ? SWIPE * 1.4f : SWIPE;
+            if (Math.max(Math.abs(dx), Math.abs(dy)) < far) return;
+            f.swiped = true;
+            f.rest = AGAIN;
+            f.x0 = x;
+            f.y0 = y;
+            if (Math.abs(dx) > Math.abs(dy) * 0.85f) {
+                f.leapt = false;
+                dodge(dx > 0 ? 1 : -1);
+            } else if (dy > 0) {
+                f.leapt = false;
+                hero.down();
+            } else {
+                f.leapt = true;
+                f.age = 0;
+                hero.jump();
+            }
+            return;
         }
+    }
+
+    /** 往哪边滑就往哪边瞬影。眼前有敌人、又没推着摇杆，往后滑就是面朝着它撤开 */
+    private void dodge(int to) {
+        if (shade.stasis > 0 || abyss.bound()) return;
+        boolean ahead = to * world.side > 0;
+        if (!ahead && (steer * to > 0.1f || !faced()) && hero.turnable()) {
+            about();
+            ahead = true;
+        }
+        hero.dash(ahead ? 1 : -1);
+    }
+
+    /** 正对着一个敌人 */
+    private boolean faced() {
+        Nemesis n = rival();
+        if (n.fighting()) return n.faceX() * world.side > hero.x;
+        return combat.nearest(hero.x, hero.y) < 700;
     }
 
     public void up(int pointer) {
@@ -255,17 +308,18 @@ public final class Game implements Hero.Events, Combat.Hooks, Boss.Hooks, Shade.
         for (int i = 0; i < ICON.length; i++) {
             if (buttonPointer[i] == pointer) buttonPointer[i] = -1;
         }
-        if (pointer != gesturePointer) return;
-        if (touching && !gestured && !jumpSent) hero.jump();
-        touching = false;
-        gesturePointer = -1;
+        for (Finger f : fingers) {
+            if (f.id != pointer) continue;
+            if (f.button < 0 && !f.swiped && !f.leapt) hero.jump();
+            f.id = -1;
+        }
     }
 
     /** 切到后台或触摸被系统收走：松开一切，不触发招式 */
     public void cancel() {
         java.util.Arrays.fill(buttonPointer, -1);
-        touching = false;
-        gesturePointer = stick = -1;
+        for (Finger f : fingers) f.id = -1;
+        stick = -1;
         steer = 0;
         hero.holding = false;
     }
@@ -290,20 +344,24 @@ public final class Game implements Hero.Events, Combat.Hooks, Boss.Hooks, Shade.
             return;
         }
         atlas.age = 0;
-        boolean leap = buttonPointer[1] >= 0, hold = false;
-        leapHeld = leap ? leapHeld + dt : 0;
-        if (leap && leapHeld > 0.2f) hold = true;
-        if (touching && !gestured) {
-            downAge += dt;
-            // 按住不动：稍等一下确认不是滑动，就起跳，并进入按住状态
-            if (!jumpSent && downAge > 0.075f) {
-                jumpSent = true;
+        boolean hold = false;
+        for (Finger f : fingers) {
+            if (f.id < 0) continue;
+            f.age += dt;
+            f.rest -= dt;
+            // 在空处按住不动：稍等一下确认不是滑动，就起跳，再按着就是御风
+            if (f.button < 0 && !f.swiped && !f.leapt && f.age > 0.075f) {
+                f.leapt = true;
                 hero.jump();
             }
-            if (jumpSent && downAge > 0.2f) hold = true;
+            if (f.leapt && f.age > 0.2f) hold = true;
+        }
+        if (buttonPointer[0] >= 0 && (repeat -= dt) < 0) { // 按住普攻：自己一段段打下去
+            repeat = 0.10f;
+            if (hero.state != Hero.DASH && hero.state != Hero.SLIDE) act(5);
         }
         if (!auto && !scripted) hero.holding = hold;
-        if (shade.stasis <= 0 && !abyss.bound()) hero.guard(warding || buttonPointer[7] >= 0);
+        if (shade.stasis <= 0 && !abyss.bound()) hero.guard(warding || buttonPointer[1] >= 0);
         float scale = slow ? 0.3f : 1;
         warp = M.approach(warp, pace(), 18, dt);
         scale *= warp;
@@ -408,7 +466,8 @@ public final class Game implements Hero.Events, Combat.Hooks, Boss.Hooks, Shade.
             fy0 = combat.hatY;
             rate = 11;
         }
-        if (hero.state == Hero.DASH) lens.smear(-74, 0);
+        if (hero.state == Hero.DASH && hero.t < Hero.DASH_OUT) lens.smear(-66 * hero.way, 0);
+        else if (hero.state == Hero.DASH) lens.settle(dt);
         if (quake >= 0) grey = 0.85f;
         lens.focus(back, soft, rate);
         lens.fade(grey);
@@ -438,8 +497,9 @@ public final class Game implements Hero.Events, Combat.Hooks, Boss.Hooks, Shade.
     private void tick(float dt) {
         time += dt;
         float ult = combat.ultAge, flow = Eclipse.flow(ult), drift = dt * flow; // 天地的钟
-        worldTime += drift;
+        worldTime += drift * (1 - 0.7f * hush);
         guard -= dt;
+        passing -= dt;
         faint = M.approach(faint, 0, 5, dt);
         if (ult >= 0) {
             rites(ult);
@@ -461,6 +521,13 @@ public final class Game implements Hero.Events, Combat.Hooks, Boss.Hooks, Shade.
             go = -go;
         }
         hero.want = Math.max(0, go);
+        float reach = combat.close(hero.x, hero.y);
+        hero.near = reach < (hero.state == Hero.MELEE ? 270 : 205); // 已经贴身打起来了，就多容一步
+        hero.lunge = hero.near && hero.grounded ? M.clamp((reach - 62) / 0.09f, 0, 1500) : 0;
+        lull -= dt;
+        hush = M.approach(hush, lull > 0 ? 1 : 0, lull > 0 ? 40 : 7, dt);
+        combat.tempo = 1 - 0.80f * hush;
+        winded = M.approach(winded, 0, 5, dt);
         hero.catching = combat.hatPhase == Combat.BACK && combat.hatX - hero.x < 260 ? 1 : 0;
         float still = shade.stasis > 0 ? 0 : 1;
         if (abyss.phase == Abyss.SINK && abyss.age > 0.45f) hero.adrift(boss.eyeX() * world.side, boss.eyeY() - 80, 1.2f + 9 * abyss.swallowed(), dt, time);
@@ -483,27 +550,32 @@ public final class Game implements Hero.Events, Combat.Hooks, Boss.Hooks, Shade.
         drift *= still;
         fx.step(drift);
         world.step(drift, hero.feet, hero.x, hero.state == Hero.IDLE ? 1500 : 2100);
-        boss.step(dt, flow, world, hero, combat);
+        boss.step(dt * combat.tempo, flow, world, hero, combat);
         if (boss.fighting() != duelling) {
             duelling = boss.fighting();
             if (duelling) combat.hush();
         }
-        shade.step(dt, world, hero, combat);
-        phantom.step(dt, shade);
-        combat.face(boss, shade, world.side);
+        shade.step(dt * combat.tempo, world, hero, combat);
+        phantom.step(dt * combat.tempo, shade);
+        combat.face(rival(), world.side);
         if (still > 0) combat.step(dt, flow, world, hero);
         body.hatAway = combat.hatOut();
+        body.hugging = state == Hero.GUARD;
         wardAge += dt;
         nick = M.approach(nick, 0, 5.5f, dt);
         wardShow = M.approach(wardShow, state == Hero.GUARD ? 1 : 0, state == Hero.GUARD ? 26 : 14, dt);
-        body.soul.melt = 0.34f * faint;
+        float dt0 = hero.t;
+        phase = state != Hero.DASH ? M.approach(phase, 0, 16, dt) : dt0 < Hero.DASH_IN ? 0.55f + 0.45f * dt0 / Hero.DASH_IN : dt0 < Hero.DASH_OUT ? 1 : M.smooth(Hero.DASH_OUT + 0.085f, Hero.DASH_OUT, dt0);
+        body.soul.melt = Math.max(0.34f * faint, phase);
+        body.gone = M.smooth(0.62f, 1, phase); // 路上没有人，只有一道墨；到了才从墨里聚出来
+        blades.step(dt);
         if (quake >= 0 && (quake -= dt) < 0) quake();
         ghosting(dt, state);
         wake(dt, state);
-        int name = state == Hero.CUT ? 100 + hero.combo : state;
+        int name = state == Hero.CUT ? 100 + hero.combo : state == Hero.MELEE ? 110 + hero.combo : state;
         if (name != moveName && (name >= 100 || state != Hero.RUN && !Hero.NAMES[state].isEmpty())) {
             moveName = name;
-            shownName = state == Hero.CUT ? Hero.CUT_NAMES[hero.combo] : Hero.NAMES[state];
+            shownName = state == Hero.CUT ? Hero.CUT_NAMES[hero.combo] : state == Hero.MELEE ? Hero.MELEE_NAMES[hero.combo] : Hero.NAMES[state];
             moveAge = 0;
         }
         if (state == Hero.RUN || state == Hero.SOFT) moveName = 0; // 下次同一招照样报名字
@@ -560,7 +632,7 @@ public final class Game implements Hero.Events, Combat.Hooks, Boss.Hooks, Shade.
     private void cross(boolean in, float x, float y) {
         world.enter(in);
         hero.rebirth(x * world.side, y);
-        hero.ward = Hero.WARD;
+
         safeX = x;
         safeY = y;
         footing = stood = world.groundBelow(hero.x, y + 4);
@@ -632,6 +704,7 @@ public final class Game implements Hero.Events, Combat.Hooks, Boss.Hooks, Shade.
         body.flip(hero.rig);
         fx.flip();
         combat.flip();
+        blades.flip();
         camera.flip(width, anchor());
         focusX = -focusX;
         quakeX = -quakeX;
@@ -655,7 +728,7 @@ public final class Game implements Hero.Events, Combat.Hooks, Boss.Hooks, Shade.
 
     /** 各状态下的激荡底数。平时压得很低，动静的反差全靠它 */
     private static final float[] CALM = {0, 0.05f, 0.10f, 0.42f, 0.12f, 0.20f, 0.70f, 0.30f, 0.12f, 0.95f, 0.22f, 0.10f, 0.40f,
-            0.10f, 0.12f, 0.15f, 0.25f, 0.08f, 0.06f, 0.45f};
+            0.10f, 0.12f, 0.15f, 0.25f, 0.08f, 0.03f, 0.45f, 0.16f, 0.4f, 0.6f, 0.2f};
 
     private void rouse(float dt, int state) {
         float want = CALM[state];
@@ -672,7 +745,7 @@ public final class Game implements Hero.Events, Combat.Hooks, Boss.Hooks, Shade.
     /** 残影只留给真正快的动作：瞬步、坠星 */
     private void ghosting(float dt, int state) {
         ghostClock -= dt;
-        if (ghostClock > 0 || state != Hero.DASH && state != Hero.DIVE) return;
+        if (ghostClock > 0 || state != Hero.DIVE) return;
         ghostClock = 0.034f;
         fx.ghost(body, hero.rig, 0xFFA078E8, 0.24f, 0.5f);
     }
@@ -683,13 +756,19 @@ public final class Game implements Hero.Events, Combat.Hooks, Boss.Hooks, Shade.
         boolean beat = waveClock >= 0.022f;
         if (beat) waveClock = 0;
         if (state == Hero.DASH) {
-            fx.streakTo(hero.x - 10, hero.y + 62);
-            fx.rushing(1, hero.vx, 0);
+            if (hero.t < Hero.DASH_OUT) {
+                fx.blinkTo(hero.x, hero.y + 66);
+                fx.rushing(1, hero.vx, 0);
+                body.shift(hero.vx * dt * 0.62f, 0); // 斗篷跟着人一起过去，只落后一截
+            }
         } else if (state == Hero.DIVE) {
             fx.streakTo(hero.x, hero.y + 90);
             fx.rushing(1, hero.vx, hero.vy);
-        } else if (state == Hero.SLIDE && beat) {
-            fx.puff(hero.x + 16, hero.y + 6, -120, 60, 10, 1.6f, 0.34f, 0.55f, Fx.DUST);
+        } else if (state == Hero.SLIDE && beat) { // 脚跟犁起一溜烟，拖地的手划出火星
+            float k = M.smooth(Hero.SLIDE_TIME, 0.05f, hero.t);
+            fx.puff(hero.x + 50, hero.y + 6, -260 * k, 70 + 90 * k, 11, 1.9f, 0.40f, 0.6f, Fx.DUST);
+            fx.puff(hero.x - 20, hero.y + 4, -160, 26, 8, 2.2f, 0.36f, 0.45f, waveClock == 0 ? Fx.DUST : Fx.VIOLET);
+            fx.splash(hero.rig.x(Rig.HAND_F), hero.y + 3, 1, 300 * k + 60, 0.7f, 0.85f);
             body.burst(hero.x - 30, hero.y + 7, 1, 12, 4, 0.3f);
         } else if (state == Hero.WALL && beat) {
             fx.puff(hero.x + 28, hero.y + 96, -60, 130, 8, 1.5f, 0.32f, 0.6f, Fx.DUST);
@@ -724,7 +803,7 @@ public final class Game implements Hero.Events, Combat.Hooks, Boss.Hooks, Shade.
         combat.clear();
         boss.retry();
         shade.retry();
-        hero.ward = Hero.WARD;
+
         lens.clear();
         quake = -1;
         body.hatAway = false;
@@ -750,11 +829,12 @@ public final class Game implements Hero.Events, Combat.Hooks, Boss.Hooks, Shade.
             {0, 2},
             {0, 1},
             {0, 0, 0.26f, 0, 0.80f, 8},
+            {0, 2, 0.16f, 5, 0.34f, 5, 0.56f, 5, 0.82f, 5}, // 闪到跟前，袖刃一套打完
     };
     /** 出手时前方小怪应在的距离区间（0 表示不挑），和脚下至少要剩多长的台子 */
     private static final float[][] RANGE = {
             {300, 820, 420}, {360, 780, 420}, {240, 900, 300}, {0, 0, 620}, {40, 460, 300}, {260, 640, 300}, {0, 0, 420},
-            {300, 700, 640}, {420, 720, 420}, {0, 0, 620}, {0, 0, 560}, {0, 0, 620}, {0, 0, 620},
+            {300, 700, 640}, {420, 720, 420}, {0, 0, 620}, {0, 0, 560}, {0, 0, 620}, {0, 0, 620}, {420, 680, 700},
     };
     /** 演示时每隔几道沟故意跑空一次，演一回翻崖 */
     private int pits;
@@ -800,12 +880,12 @@ public final class Game implements Hero.Events, Combat.Hooks, Boss.Hooks, Shade.
         if (wary(room)) return;
         if (planStep < 0 && spare < 0 && restless < 0.8f && hero.state == Hero.RUN && room > 200) { // 空档里顺手清一清
             float d = combat.nearest(hero.x, hero.y);
-            if (d > 180 && d < 640) {
-                spare = 1.3f;
+            if (d > 60 && d < 640) {
+                spare = d < 260 ? 0.12f : 1.3f; // 贴上了就用袖刃一段段打完
                 hero.attack();
             }
         }
-        if (planStep < 0 && hero.state == Hero.CUT && hero.combo < 2 && hero.t > 0.08f && combat.nearest(hero.x, hero.y) < 760) hero.attack(); // 要打就打满三段
+        if (planStep < 0 && (hero.state == Hero.CUT && hero.combo < 2 || hero.state == Hero.MELEE && hero.combo < 3) && hero.t > 0.08f && combat.nearest(hero.x, hero.y) < 760) hero.attack(); // 要打就打满三段
         if (planStep >= 0) {
             float[] s = SCRIPT[plan];
             planClock += dt;
@@ -872,21 +952,21 @@ public final class Game implements Hero.Events, Combat.Hooks, Boss.Hooks, Shade.
                 if (ahead > -2 * Boss.HALF && ahead < 420) {
                     if (e.high && hero.grounded && hero.state != Hero.SLIDE) hero.down();
                     else if (!e.high && hero.grounded) hero.jump();
-                    else if (!hero.grounded && ahead < 200 && Math.abs(hero.y + 70 - e.y) < 110 && hero.dashCd <= 0) hero.dash();
+                    else if (!hero.grounded && ahead < 200 && Math.abs(hero.y + 70 - e.y) < 110 && hero.nimble()) hero.dash();
                     return;
                 }
             }
             if (e.mode == Boss.Edge.HANG) { // 一直走，别停
                 flee = true;
                 boolean lock = e.t > Boss.HANG * q;
-                if (lock && Math.abs(tx - e.dir) < 60 && e.t > (Boss.HANG + Boss.LOCK) * q - 0.08f && hero.dashCd <= 0) hero.dash();
+                if (lock && Math.abs(tx - e.dir) < 60 && e.t > (Boss.HANG + Boss.LOCK) * q - 0.08f && hero.nimble()) hero.dash();
             }
         }
         for (Boss.Orb o : boss.orbs) {
             if (o.mode != Boss.Orb.FLY && o.mode != Boss.Orb.CHARGE) continue;
             flee = true;
             float left = o.mode == Boss.Orb.FLY ? Boss.FLIGHT - o.t : 1;
-            if (left < 0.10f && Math.abs(tx - o.toX) < 120 && hero.dashCd <= 0) hero.dash();
+            if (left < 0.10f && Math.abs(tx - o.toX) < 120 && hero.nimble()) hero.dash();
         }
         if (flee) {
             if (tx < Boss.LEFT - 500) turnOf = 1;
@@ -926,12 +1006,16 @@ public final class Game implements Hero.Events, Combat.Hooks, Boss.Hooks, Shade.
             float hide = tx < Boss.HOME ? Boss.HOME - 960 : Boss.HOME + 960;
             boolean safe = boss.t < Boss.GLARE_WIND + Boss.GLARE_HOLD;
             steer = safe && Math.abs(hide - tx) > 60 ? Math.signum(hide - tx) : 0;
-            if (steer != 0 && boss.t > 0.8f && Math.abs(hide - tx) > 260 && hero.dashCd <= 0) hero.dash();
+            if (steer != 0 && boss.t > 0.8f && Math.abs(hide - tx) > 260 && hero.nimble()) hero.dash();
             return;
         }
-        steer = gap > 560 ? to : gap < 250 ? -to : 0;
+        // 它歇着、垂着头的时候贴上去用袖刃；起手了就拉开
+        float like = boss.act == Boss.WEARY || boss.act == Boss.REST ? 250 : 520;
+        steer = gap > like + 50 ? to : gap < like - 130 ? -to : 0;
+        if (boss.act == Boss.WEARY && gap > 520 && gap < 900 && hero.vigor > 60 && hero.nimble() && to * world.side > 0) hero.dash();
         if (spare > 0 || hero.locked()) return;
-        spare = 0.24f;
+        if (to * world.side < 0 && hero.turnable()) about();
+        spare = hero.near ? 0.12f : 0.24f;
         if (gap > 700) return;
         if (combat.energy >= 1 && (boss.act == Boss.WEARY || boss.act == Boss.REST)) act(9);
         else if (combat.ready(2) && gap < 480) act(8);
@@ -958,7 +1042,7 @@ public final class Game implements Hero.Events, Combat.Hooks, Boss.Hooks, Shade.
             travel(World.ABYSS - 900, 20);
             return;
         }
-        boolean slip = hero.dashCd <= 0 && (hero.grounded || !hero.airDashed) && hero.state != Hero.WALL;
+        boolean slip = hero.nimble();
         // 刀线：快斩过来的那一下闪过去；还没到时候就先从线上走开
         float away = 0;
         for (Shade.Line l : shade.lines) {
@@ -971,7 +1055,7 @@ public final class Game implements Hero.Events, Combat.Hooks, Boss.Hooks, Shade.
                     hero.dash();
                     return;
                 }
-                if (poised <= 0 && l.mode == 1 && hero.ward > 40) {
+                if (poised <= 0 && l.mode == 1 && hero.vigor > 40) {
                     act(16);
                     poised = 0.24f;
                     return;
@@ -1040,11 +1124,11 @@ public final class Game implements Hero.Events, Combat.Hooks, Boss.Hooks, Shade.
         if (shade.bare()) { // 偷刀
             float dy = shade.y - 70 - hero.y;
             if (gap > 300 || dy > 210) travel(shade.x - to * 170, shade.y - 150);
-            else steer = gap < 110 ? -to : 0;
+            else steer = gap < 90 ? -to : gap > 210 ? to : 0; // 贴到袖刃够得着的地方
             if (gap > 420 && gap < 900 && slip && Math.abs(dy) < 160) hero.dash();
             if (spare > 0 || hero.locked() || gap > 760 || Math.abs(dy) > 260) return;
             if (to * world.side < 0) about();
-            spare = 0.16f;
+            spare = hero.near ? 0.10f : 0.16f;
             if (combat.energy >= 1) act(9);
             else if (combat.ready(2) && gap < 420) act(8);
             else if (combat.ready(0) && gap < 420) act(6);
@@ -1107,7 +1191,7 @@ public final class Game implements Hero.Events, Combat.Hooks, Boss.Hooks, Shade.
         if (!hero.grounded) { // 人在空中：眼看要撞上才瞬步
             for (Foe d : combat.foes) {
                 float gap = Math.abs(d.x - hero.x - (d.kind == Foe.FROST ? d.punch * d.face : 0));
-                if (d.alive && d.act == Foe.STRIKE && gap < 210 && hero.dashCd <= 0 && !hero.airDashed) {
+                if (d.alive && d.act == Foe.STRIKE && gap < 210 && hero.nimble()) {
                     hero.dash();
                     return true;
                 }
@@ -1118,7 +1202,7 @@ public final class Game implements Hero.Events, Combat.Hooks, Boss.Hooks, Shade.
             float gap = d.x - hero.x;
             if (!d.alive || Math.abs(gap) > 640) continue;
             if (d.kind == Foe.SHROOM) {
-                if (d.act == Foe.STRIKE && d.t > 0.46f && Math.abs(gap) < 190 && room > 300 && hero.dashCd <= 0) {
+                if (d.act == Foe.STRIKE && d.t > 0.46f && Math.abs(gap) < 190 && room > 300 && hero.nimble()) {
                     hero.dash();
                     return true;
                 }
@@ -1177,6 +1261,9 @@ public final class Game implements Hero.Events, Combat.Hooks, Boss.Hooks, Shade.
                 break;
             case 17:
                 warding = false;
+                break;
+            case 18:
+                hero.dash(-1);
                 break;
             default: // 10 往左 11 往右 12 站住 13 踱步往左 14 踱步往右 15 摊开舆图，预览脚本用
                 scripted = true;
@@ -1284,14 +1371,122 @@ public final class Game implements Hero.Events, Combat.Hooks, Boss.Hooks, Shade.
         platform.haptic(1);
     }
 
+    /** 瞬影起手：人站过的地方留下一道影子，慢慢碎成墨；人已经不在那儿了 */
     @Override
     public void dashed() {
-        fx.streakFrom(hero.x - 20, hero.y + 62, 34);
-        surge(1, -700, 0);
-        fx.burst(hero.x, hero.y + 60, 10, 240, 16, 0.5f);
-        fx.splash(hero.x, hero.y + 50, 10, 240, 1, 0.7f);
-        lens.split(6);
+        fx.shed(body, hero.rig, 0xFFB49CF4);
+        fx.blinkFrom(hero.x, hero.y + 66);
+        fx.splash(hero.x, hero.y + 60, 8, 260, 1, 0.7f);
+        surge(0.9f, -500 * hero.way, 60);
+        lens.split(7);
+        lens.still(0.018f);
+        platform.haptic(1);
+    }
+
+    /** 一闪到了头：四散的墨收回来，斗篷被去势猛地往前一甩 */
+    @Override
+    public void arrived() {
+        fx.blinkTo(hero.x, hero.y + 66);
+        fx.gather(hero.x, hero.y + 66);
+        body.burst(hero.x - 20 * hero.way, hero.y + 62, 16, 30, 60, 0.8f);
+        surge(1, 1500 * hero.way, 120);
+        if (hero.grounded) fx.dust(hero.x + 22 * hero.way, hero.y, 0.45f, 0.35f * hero.way);
+        camera.kick(7 * hero.way, 0);
+        camera.punch(0.035f);
         platform.haptic(2);
+    }
+
+    /** 体力不够 */
+    @Override
+    public void winded() {
+        winded = 1;
+        platform.haptic(1);
+    }
+
+    /** 虚蹈：来招擦着影子过去，那一瞬天地慢下来，只有他还走得动 */
+    private void brushed(float x, float y, Strike s) {
+        lull = 0.62f;
+        guard = Math.max(guard, lull + 0.12f); // 天地慢着的时候碰不到他，免得刚躲开又撞在停住的刃上
+        combat.riposte = 1.1f;
+        hero.vigor = Math.min(Hero.VIGOR, hero.vigor + 18);
+        combat.energy = Math.min(1, combat.energy + 0.06f);
+        if (rival().open()) rival().unsettle(0.10f);
+        hitStop = Math.max(hitStop, 0.05f);
+        lens.split(10);
+        lens.rush(0.07f);
+        lens.wave(world.side * hero.x, hero.y + 70, 40, 30);
+        camera.punch(0.07f);
+        fx.pop(hero.x, hero.y + 72, 90);
+        platform.haptic(2);
+        shownName = "虚蹈";
+        moveAge = 0;
+        moveName = Hero.DASH;
+    }
+
+    @Override
+    public void riposted(float x, float y) {
+        shownName = "趁势";
+        moveAge = 0;
+        hitStop = Math.max(hitStop, 0.08f);
+        lens.still(0.035f);
+        lens.split(9);
+        camera.shake(0.6f);
+        camera.punch(0.06f);
+        fx.pop(x, y, 140);
+        fx.splash(x, y, 16, 680, 1, 0.8f);
+        if (rival().open()) rival().unsettle(0.08f);
+        platform.haptic(3);
+    }
+
+    /** 袖刃出刃 */
+    @Override
+    public void slashed(int combo) {
+        blades.cut(combo, hero.x, hero.y, hero);
+        int n = combat.slash(combo, hero.x, hero.y);
+        if (n > 0) { // 打实了：攒回一点体力，越压上去打越撑得住
+            hero.vigor = Math.min(Hero.VIGOR, hero.vigor + (hero.shattered ? 0 : combo == 3 ? 10 : 5));
+            if (rival().open()) rival().unsettle(combo == 3 ? 0.09f : 0.035f);
+        }
+        float k = combo == 3 ? 1 : 0.5f + 0.1f * combo;
+        surge(k, combo == 3 ? 0 : -520 - 200 * combo, combo == 1 ? 500 : 80);
+        if (combo == 3) {
+            fx.ring(hero.x, hero.y, 250);
+            if (hero.grounded) fx.dust(hero.x, hero.y, 0.7f, 0);
+            lens.split(8);
+            lens.rush(0.05f);
+            camera.punch(0.06f);
+        } else if (combo == 2) {
+            lens.smear(-40, 0);
+        }
+        camera.kick(5 + 3 * combo, combo == 1 ? -6 : 1);
+        platform.haptic(combo == 3 ? 3 : 1);
+    }
+
+    @Override
+    public void fell() {
+        fx.dust(hero.x, hero.y, 0.9f, 0);
+        fx.ring(hero.x, hero.y, 130);
+        camera.shake(0.45f);
+        camera.kick(0, 9);
+        surge(0.7f, 0, 500);
+        platform.haptic(2);
+    }
+
+    @Override
+    public void recovered() {
+        fx.gather(hero.x, hero.y + 60);
+        fx.kickOff(hero.x, hero.y + 6);
+        surge(0.9f, 300, -400);
+        guard = Math.max(guard, 0.35f);
+        shownName = "受身";
+        moveAge = 0;
+        moveName = Hero.DASH;
+        platform.haptic(2);
+    }
+
+    /** 眼前的 BOSS */
+    Nemesis rival() {
+        return shade.present() ? shade : boss;
     }
 
     @Override
@@ -1530,9 +1725,10 @@ public final class Game implements Hero.Events, Combat.Hooks, Boss.Hooks, Shade.
     }
 
     /** 挡住了一下：气罩荡开一圈纹，人被震得一沉 */
-    private int block(float x, float y, float power) {
+    private int block(float x, float y, Strike s) {
+        float power = s.cost;
         float cx = hero.x, cy = hero.y + 72, dx = (x - cx) / 74, dy = -(y - cy) / 94, d = M.hypot(dx, dy) + 0.01f;
-        wardX = dx / d * 0.95f;
+        wardX = dx / d * 0.8f;
         wardY = dy / d * 0.95f;
         if (d < 0.25f) {
             wardX = 0.9f;
@@ -1541,8 +1737,9 @@ public final class Game implements Hero.Events, Combat.Hooks, Boss.Hooks, Shade.
         wardAge = 0;
         hero.wardIdleHit = 0;
         float hx = cx + wardX * 74, hy = cy - wardY * 94;
-        if (hero.nick()) { // 借势：一点守势不耗，反倒把对面的势弹散
-            hero.ward = Math.min(Hero.WARD, hero.ward + 16);
+        if (hero.nick()) { // 借势：一点体力不耗，反倒把对面的势弹散
+            hero.vigor = Math.min(Hero.VIGOR, hero.vigor + 16);
+            combat.riposte = 0.9f;
             guard = 0.42f;
             nick = 1;
             souls = Math.min(SOULS, souls + 0.2f);
@@ -1563,12 +1760,12 @@ public final class Game implements Hero.Events, Combat.Hooks, Boss.Hooks, Shade.
             platform.haptic(3);
             shownName = "借势";
             moveAge = 0;
-            if (boss.fighting()) boss.parried();
+            if (!shade.present() && boss.fighting()) boss.parried(); // 「朔」的由它自己的刀来报
             return Combat.PARRIED;
         }
-        hero.ward -= power;
+        hero.vigor -= power;
         guard = 0.17f;
-        if (hero.ward <= 0) { // 守势碎了
+        if (hero.vigor <= 0) { // 体力被打空
             hero.shatter(-420);
             guard = 0.55f;
             hitStop = Math.max(hitStop, 0.09f);
@@ -1586,7 +1783,8 @@ public final class Game implements Hero.Events, Combat.Hooks, Boss.Hooks, Shade.
             moveAge = 0;
             return Combat.SMASHED;
         }
-        float k = M.clamp(power / 36, 0.3f, 1);
+        float k = s.heft();
+        hero.jammed = 0.09f + 0.12f * k; // 挡住也有硬直；瞬影可以从里头直接闪出去
         hero.vx = hero.grounded ? -170 * k * Math.signum(wardX + 0.01f) : hero.vx - 120 * k * Math.signum(wardX + 0.01f);
         fx.pop(hx, hy, 60 + 50 * k);
         fx.splash(hx, hy, (int) (5 + 8 * k), 480, 1, 0.8f);
@@ -1600,20 +1798,30 @@ public final class Game implements Hero.Events, Combat.Hooks, Boss.Hooks, Shade.
     }
 
     @Override
-    public int wounded(float x, float y, float power) {
-        if (guard > 0 || hero.state == Hero.DASH || hero.state == Hero.DIVE || hero.state == Hero.VAULT) return Combat.MISS;
-        if (hero.state == Hero.GUARD && power > 0) return block(x, y, power);
-        guard = 1.1f;
+    public int wounded(float x, float y, Strike s) {
+        if (guard > 0) return Combat.MISS;
+        if (hero.immune() && s.dodge) {
+            if (hero.brush()) brushed(x, y, s);
+            passed = s;
+            passing = 0.14f;
+            return Combat.MISS;
+        }
+        if (s == passed && passing > 0) return Combat.MISS; // 同一招已经从身上穿过去了，不许它的尾巴再补一下
+        if (hero.state == Hero.GUARD && s.block) return block(x, y, s);
+        guard = Strike.GRACE[s.stun];
+        lull = 0;
         faint = 1;
         souls = Math.max(auto ? 1 : 0, souls - 1);
         fx.splash(hero.x, hero.y + 80, 12, 420, 0.9f, 0.7f);
         fx.pop((x + hero.x) / 2, y, 70);
         body.burst(hero.x, hero.y + 70, 22, 40, 60, 0.9f);
-        surge(0.7f, -500, 200);
-        lens.split(10);
-        camera.shake(0.6f);
-        camera.kick(-9, 4);
-        hitStop = Math.max(hitStop, 0.06f);
+        boolean behind = x < hero.x - 4;
+        hero.hurt(s, behind);
+        surge(0.8f, behind ? 700 : -700, 200);
+        lens.split(9 + 3 * s.stun);
+        camera.shake(0.5f + 0.18f * s.stun);
+        camera.kick((behind ? 9 : -9) * (1 + 0.4f * s.stun), 4);
+        hitStop = Math.max(hitStop, 0.05f + 0.03f * s.stun);
         platform.haptic(3);
         if (souls <= 0) rebirth();
         return Combat.HURT;
@@ -1639,21 +1847,13 @@ public final class Game implements Hero.Events, Combat.Hooks, Boss.Hooks, Shade.
 
     @Override
     public float carved(float amount, boolean head, float x, float y, float away, int weight) {
-        if (shade.present()) {
-            boolean bare = shade.bare() || shade.act == Shade.SPLIT;
-            float took = shade.hurt(amount, away * world.side);
-            if (took <= 0) return 0;
-            fx.ember = true;
-            fx.pop(x, y, bare ? 58 + 12 * weight : 26);
-            fx.splash(x, y, bare ? 5 + 3 * weight : 3, bare ? 560 : 300, 1, bare ? 0.8f : 0.2f);
-            fx.ember = false;
-            return took;
-        }
-        float took = boss.hurt(amount, head, away * world.side);
+        Nemesis n = rival();
+        boolean tough = n.tough();
+        float took = n.hurt(amount, head, away * world.side);
         if (took <= 0) return 0;
         fx.ember = true;
-        fx.pop(x, y, (head ? 60 : 40) + 14 * weight);
-        fx.splash(x, y, 2 + 3 * weight, 460, 1, 0.7f);
+        fx.pop(x, y, tough ? 26 : (head ? 62 : 46) + 13 * weight);
+        fx.splash(x, y, tough ? 3 : 3 + 3 * weight, tough ? 300 : 500, 1, tough ? 0.2f : 0.75f);
         fx.ember = false;
         if (head && weight > 1) lens.split(5);
         return took;
@@ -1997,6 +2197,7 @@ public final class Game implements Hero.Events, Combat.Hooks, Boss.Hooks, Shade.
         }
         shadow(g);
         fx.behind(g, view, body);
+        blades.draw(g, view, false);
         fx.spear(g, view, hero.rig, hero.vx, hero.vy, spear);
         if (halted) skills(g);
         if (frozen) body.draw(g, view, hero.rig); // 人也冻在里头
@@ -2043,14 +2244,14 @@ public final class Game implements Hero.Events, Combat.Hooks, Boss.Hooks, Shade.
         mirror(g);
         body.groundWisp(g, view, hero.x, hero.y);
         if (!frozen) body.draw(g, view, hero.rig);
-        if (wardShow > 0.02f) arts.ward(g, view.sx(hero.x, 0), view.sy(hero.y + 72, 0), time, hero.ward / Hero.WARD, nick, wardX, wardY, wardAge, wardShow);
+        if (wardShow > 0.02f) arts.ward(g, view.sx(M.lerp(hero.rig.x(Rig.PELVIS), hero.rig.x(Rig.NECK), 0.35f) + 1, 0), view.sy(hero.y + 58, 0), time, hero.vigor / Hero.VIGOR, nick, wardX, wardY, wardAge, wardShow);
         g.restore();
         if (soft) g.closeLayer(lens.body, 0, null, null);
-        float low = Math.max(wardShow, M.smooth(Hero.WARD - 0.5f, Hero.WARD - 6, hero.ward));
-        if (low > 0.02f && ult < 0) { // 守势条跟着人走
+        float low = Math.max(Math.max(wardShow, winded), M.smooth(Hero.VIGOR - 0.5f, Hero.VIGOR - 6, hero.vigor));
+        if (low > 0.02f && ult < 0) { // 体力条跟着人走
             g.save();
             zoomTo(g, z, mid, oy);
-            arts.wardBar(g, land.sx(tx, 0), land.sy(hero.y, 0) - 184, hero.ward / Hero.WARD, hero.shattered, time, low);
+            arts.vigor(g, land.sx(tx, 0) + winded * 7 * M.sin(time * 70), land.sy(hero.y, 0) - 184, hero.vigor / Hero.VIGOR, hero.shattered, winded, time, low);
             g.restore();
         }
         if (ult >= 0) eclipse.seals(g, ult, view, hero.rig, side, w, z, ox, oy);
@@ -2125,6 +2326,7 @@ public final class Game implements Hero.Events, Combat.Hooks, Boss.Hooks, Shade.
 
     /** 压在人身前的招式物 */
     private void skills(Gfx g) {
+        blades.draw(g, view, true);
         arts.blades(g, view, combat);
         arts.devour(g, view, combat);
         arts.hat(g, view, combat, body, worldTime);
@@ -2199,27 +2401,32 @@ public final class Game implements Hero.Events, Combat.Hooks, Boss.Hooks, Shade.
         if (dark < 0.5f) {
             if (boss.fighting() || shade.fighting()) nemesis(g);
             else placard(g);
+            arts.keysTick(time);
             for (int i = 0; i < ICON.length; i++) {
                 float wait = 0, seconds = 0;
-                if (i == 2) {
-                    wait = M.clamp(hero.dashCd / 0.45f, 0, 1);
-                } else if (i >= 3 && i <= 5) {
-                    wait = M.clamp(combat.cool[i - 3] / Combat.COOLDOWN[i - 3], 0, 1);
-                    seconds = combat.cool[i - 3];
-                    if (i == 3 && combat.hatOut()) wait = combat.hatPhase == Combat.BACK ? 1 : 0;
-                } else if (i == 6) {
+                int icon = ICON[i];
+                if (i == 0) {
+                    if (hero.near) icon = Arts.EDGE;
+                } else if (i == 1) {
+                    wait = hero.shattered ? 1 - hero.vigor / Hero.VIGOR : 0;
+                } else if (i == 5) {
                     wait = 1 - combat.energy;
-                } else if (i == 7) {
-                    wait = hero.shattered ? 1 - hero.ward / Hero.WARD : 0;
+                } else {
+                    wait = M.clamp(combat.cool[i - 2] / Combat.COOLDOWN[i - 2], 0, 1);
+                    seconds = combat.cool[i - 2];
+                    if (i == 2 && combat.hatOut()) {
+                        icon = Arts.SWAP;
+                        wait = combat.hatPhase == Combat.BACK ? 1 : 0;
+                    }
                 }
-                arts.button(g, buttonX(i), BUTTON_Y[i], BUTTON_R[i], i == 3 && combat.hatOut() ? Arts.SWAP : ICON[i], wait, seconds, time, buttonPointer[i] >= 0);
+                arts.button(g, buttonX(i), BUTTON_Y[i], BUTTON_R[i], icon, wait, seconds, time, buttonPointer[i] >= 0);
             }
-            arts.charge(g, buttonX(6), BUTTON_Y[6], BUTTON_R[6], combat.energy);
-            if (!warded && !auto && !scripted && (boss.fighting() || shade.fighting() || combat.nearest(hero.x, hero.y) < 900)) { // 头一回遇敌，指一下格挡键
+            arts.charge(g, buttonX(5), BUTTON_Y[5], BUTTON_R[5], combat.energy);
+            if (hero.vigor < Hero.VIGOR - 0.5f) arts.charge(g, buttonX(1), BUTTON_Y[1], BUTTON_R[1], Math.min(0.99f, hero.vigor / Hero.VIGOR));
+            if (!warded && !auto && !scripted && (rival().fighting() || combat.nearest(hero.x, hero.y) < 900)) { // 头一回遇敌，指一下格挡键
                 float a = 0.65f + 0.35f * M.sin(time * 4);
-                g.text("按住格挡 · 临身一瞬按下可弹开", buttonX(7) + BUTTON_R[7] + 230, BUTTON_Y[7] - 72, 23, M.alpha(0xFFF6EEF8, a), Gfx.RIGHT);
+                g.text("按住格挡 · 临身一瞬按下可弹开", buttonX(1) - 70, BUTTON_Y[1] + 44, 22, M.alpha(0xFFF6EEF8, a), Gfx.RIGHT);
             }
-            if (hero.ward < Hero.WARD - 0.5f) arts.charge(g, buttonX(7), BUTTON_Y[7], BUTTON_R[7], Math.min(0.99f, hero.ward / Hero.WARD));
             if (stickFade > 0.02f) arts.stick(g, stickX, stickY, tipX, tipY, FULL, stickFade);
         }
         if (auto && dark < 0.3f) {
@@ -2227,8 +2434,8 @@ public final class Game implements Hero.Events, Combat.Hooks, Boss.Hooks, Shade.
             g.text("轻触接管", boss.fighting() || shade.present() ? safeLeft + 118 : width / 2, 696, 24, M.alpha(0xFFF2EEF6, a), Gfx.CENTER);
         } else if (hintAge < 9 && dark < 0.3f && !scripted && !boss.fighting() && !shade.present()) {
             float a = M.smooth(9, 7.5f, hintAge);
-            g.text("左手拖动走动，往下拖是掠地、坠星 · 右侧空处：点是跳，按住御风，滑动瞬步", safeLeft + 40, 696, 22,
-                    M.alpha(0xFFF2EEF6, a * 0.9f), Gfx.LEFT);
+            g.text("左手拖动走动", safeLeft + 40, 696, 22, M.alpha(0xFFF2EEF6, a * 0.9f), Gfx.LEFT);
+            arts.compass(g, width * 0.60f, 430, a, time);
         }
     }
 
@@ -2258,35 +2465,38 @@ public final class Game implements Hero.Events, Combat.Hooks, Boss.Hooks, Shade.
         g.text(region.line, cx, 204, 23, M.alpha(day, a * 0.8f), Gfx.CENTER);
     }
 
-    /** 「晦」的名号、血痕、正要出的招 */
+    /** BOSS 的名号、血痕、架势、正要出的招 */
     private void nemesis(Gfx g) {
-        boolean second = shade.present(), fight = second ? shade.state == Shade.FIGHT : boss.state == Boss.FIGHT;
-        float cx = width * 0.44f, half = Math.min(300, width * 0.19f), show = second ? shade.state == Shade.ARRIVE ? M.smooth(0, 1.2f, shade.age - 0.8f) : 1 : boss.state == Boss.WAKE ? M.smooth(0, 1.2f, boss.age - 0.8f) : 1;
-        float hp = second ? shade.hp / Shade.HP : boss.hp / Boss.HP, old = second ? shade.shown / Shade.HP : boss.shown / Boss.HP, moveOld = second ? shade.moveAge : boss.moveAge;
-        String name = second ? Shade.NAME : Boss.NAME, act = second ? Shade.MOVES[shade.move] : Boss.MOVES[boss.move];
+        Nemesis n = rival();
+        boolean entering = shade.present() ? shade.state == Shade.ARRIVE : boss.state == Boss.WAKE;
+        float[] gates = n.gates();
+        float cx = width * 0.42f, half = Math.min(300, width * 0.19f), show = entering ? M.smooth(0, 1.2f, n.age - 0.8f) : 1, full = gates[0];
         if (show > 0.01f) {
-            float y = 688, now = M.clamp(hp, 0, 1), was = M.clamp(old, 0, 1);
-            g.text(name, cx - half - 34, y + 11, 32, M.alpha(0xFFF4E4E6, show), Gfx.CENTER);
+            float y = 676, now = M.clamp(n.hp / full, 0, 1), was = M.clamp(n.shown / full, 0, 1);
+            g.text(n.title(), cx - half - 34, y + 13, 32, M.alpha(0xFFF4E4E6, show), Gfx.CENTER);
             g.line(cx - half, y, cx + half, y, 9, M.alpha(0xC0381018, show));
             g.line(cx - half, y, cx - half + 2 * half * was * show, y, 5, M.alpha(0xD0F0C8C0, show * (was > 0.002f ? 1 : 0)));
             if (now > 0.002f) g.line(cx - half, y, cx - half + 2 * half * now * show, y, 5, M.alpha(0xFFC41C34, show));
-            for (int i = 1; i <= (second ? 1 : 2); i++) { // 裂口：打到这里它会崩开一层
-                float x = cx - half + 2 * half * (second ? Shade.GATE[i] / Shade.HP : Boss.GATE[i] / Boss.HP);
-                g.line(x - 3, y - 8, x + 3, y + 8, 2.4f, M.alpha((second ? shade.stage : boss.stage) >= i ? 0x80F0C8C0 : 0xFFF6E6E4, show));
+            for (int i = 1; i < gates.length - 1; i++) { // 裂口：打到这里它会崩开一层
+                float x = cx - half + 2 * half * gates[i] / full;
+                g.line(x - 3, y - 8, x + 3, y + 8, 2.4f, M.alpha(n.stage >= i ? 0x80F0C8C0 : 0xFFF6E6E4, show));
             }
-            if (second && shade.bare()) g.text("破绽", cx + half + 46, y + 10, 26, M.alpha(0xFFFFE0D0, 0.7f + 0.3f * M.sin(time * 16)), Gfx.CENTER);
+            // 架势：从正中往两边涨，撑满就失势
+            float w = 0.62f * half, q = Math.max(n.poise, n.broken), hot = M.smooth(0.55f, 1, q);
+            int c = n.broken > 0.02f ? M.mix(0xFFFFB070, 0xFFFFFFFF, n.broken) : M.mix(0xFFB08A6A, 0xFFFFB45A, hot);
+            g.line(cx - w, y + 15, cx + w, y + 15, 5, M.alpha(0x90201014, show));
+            if (q > 0.01f) g.line(cx - w * q, y + 15, cx + w * q, y + 15, 3.4f + 2.6f * n.broken, M.alpha(c, show * (hot > 0.7f ? 0.75f + 0.25f * M.sin(time * 20) : 1)));
+            if (n.bare()) g.text(n.broken > 0.02f || n.t < 0.2f ? "失势" : "破绽", cx + half + 46, y + 10, 26, M.alpha(0xFFFFE0D0, 0.7f + 0.3f * M.sin(time * 16)), Gfx.CENTER);
         }
-        if (moveOld < 1.7f && fight) {
-            float a = M.smooth(0, 0.12f, moveOld) * M.smooth(1.7f, 1.2f, moveOld);
-            g.text(act, cx, 660, 34, M.alpha(0xFFFF6A78, a), Gfx.CENTER);
+        if (entering || !n.open()) return;
+        if (n.moveAge < 1.7f) {
+            float a = M.smooth(0, 0.12f, n.moveAge) * M.smooth(1.7f, 1.2f, n.moveAge);
+            g.text(n.moves()[n.move], cx, 650, 34, M.alpha(0xFFFF6A78, a), Gfx.CENTER);
         }
-        if (second && fight && shade.moveAge < 2.4f && !Shade.HINTS[shade.move].isEmpty()) {
-            float a = M.smooth(0.1f, 0.4f, shade.moveAge) * M.smooth(2.4f, 1.9f, shade.moveAge) * (0.75f + 0.25f * M.sin(time * 14));
-            g.text(Shade.HINTS[shade.move], width / 2, 132, 36, M.alpha(0xFFF6E8E8, a), Gfx.CENTER);
-        }
-        if (boss.act == Boss.GLARE && boss.state == Boss.FIGHT && boss.t < Boss.GLARE_WIND + 0.5f) {
-            float a = M.smooth(0.15f, 0.5f, boss.t) * (0.75f + 0.25f * M.sin(time * 14));
-            g.text(Boss.HINTS[Boss.GLARE], width * (boss.x > hero.x * world.side ? 0.26f : 0.62f), 190, 40, M.alpha(0xFFF6E8E8, a), Gfx.CENTER);
+        String hint = n.hints()[n.move];
+        if (n.moveAge < 2.4f && !hint.isEmpty()) {
+            float a = M.smooth(0.1f, 0.4f, n.moveAge) * M.smooth(2.4f, 1.9f, n.moveAge) * (0.75f + 0.25f * M.sin(time * 14));
+            g.text(hint, width / 2, 132, 36, M.alpha(0xFFF6E8E8, a), Gfx.CENTER);
         }
     }
 

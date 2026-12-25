@@ -19,6 +19,21 @@ final class Foe {
 
     static final int ROAM = 0, WIND = 1, STRIKE = 2, REST = 3;
 
+    /** 三种小怪各自的一记 */
+    private static final Strike[] BLOWS = {Strike.of("怒菇砸", 16, Strike.KNOCK), Strike.of("霜魄拳", 20, Strike.KNOCK), Strike.of("龙俯冲", 14, Strike.FLINCH)};
+
+    /** 硬直：挨了打，招演到一半也得停住 */
+    float daze;
+
+    /** 挨了一下。重的能把起手打断；霜魄皮厚，轻的拦不住它 */
+    void reel(int weight) {
+        daze = Math.max(daze, weight >= 3 ? 0.5f : weight == 2 ? 0.3f : 0.12f);
+        if (act == WIND && weight > (kind == FROST ? 1 : 0)) {
+            go(REST);
+            cool = Math.max(cool, 0.7f);
+        }
+    }
+
     int kind, act;
     float x, y, vx, vy, base, hover, hurt, age, phase, tilt;
     /** 血量与血条正在追的旧值 */
@@ -69,6 +84,7 @@ final class Foe {
         squash = 1;
         face = -1;
         cool = 0.5f;
+        daze = 0;
         act = ROAM;
         hp = shown = max = HP[kind];
         alive = true;
@@ -100,7 +116,8 @@ final class Foe {
             return;
         }
         age += dt;
-        t += dt;
+        if (daze > 0) daze -= dt;
+        else t += dt;
         hurt -= dt;
         cool -= dt;
         bumped -= dt;
@@ -191,7 +208,7 @@ final class Foe {
             squish(-11);
             c.bounce(this, h);
         } else if (Math.abs(dx) < 40 && Math.abs(dy) < 60) { // 强者走路不让道：小东西自己被撞飞
-            bumped = 0.8f;
+            bumped = h.state == Hero.DASH ? 0.25f : 0.8f;
             c.bump(this, h);
         }
     }
@@ -317,9 +334,9 @@ final class Foe {
 
     /** 出手的判定：碰到人就算一次，这一招里不再重复 */
     private void lash(Hero h, Combat c, float ax, float ay, float rx, float ry) {
-        boolean low = h.state == Hero.SLIDE; // 掠地时身子贴着地，拳头和俯冲都从头顶过去
-        if (landed || Math.abs(h.x - ax) > rx || Math.abs(h.y + (low ? 34 : 74) - ay) > (low ? ry * 0.45f : ry)) return;
-        landed = c.wound(ax, ay, kind == SHROOM ? 16 : kind == FROST ? 20 : 14);
+        float k = M.clamp((h.tall() - Hero.LOW) / (138 - Hero.LOW), 0, 1); // 滑铲时身子贴着地，拳头和俯冲都从头顶过去
+        if (landed || Math.abs(h.x - ax) > rx || Math.abs(h.y + h.mid() - ay) > ry * M.lerp(0.42f, 1, k)) return;
+        landed = c.wound(ax, ay, BLOWS[kind]);
         if (landed && c.touched == Combat.PARRIED) {
             c.rebuff(this, h.x);
             if (alive) go(REST);

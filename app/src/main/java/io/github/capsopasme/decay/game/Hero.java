@@ -14,11 +14,16 @@ final class Hero {
             SLIDE = 10, WALL = 11, VAULT = 12;
     /** 从 CUT 起是出招状态 */
     static final int CUT = 13, HAT = 14, DEVOUR = 15, LOTUS = 16, ECLIPSE = 17;
-    /** 敛起死气护身；守势耗尽，被震散了架 */
+    /** 敛起死气、裹紧斗篷护身；体力被打空，震散了架 */
     static final int GUARD = 18, BROKEN = 19;
-    static final String[] NAMES = {"", "疾走", "跃空", "翻云", "御风", "蓄势", "坠星", "镇地", "", "瞬步", "掠地",
-            "攀壁", "翻崖", "", "笠刃", "鬼面噬", "墨莲葬", "蚀日", "", "破势"};
+    /** 近身的袖刃；受击硬直；被掀飞；摔在地上（起身） */
+    static final int MELEE = 20, REEL = 21, THROWN = 22, DOWN = 23, STATES = 24;
+    static final String[] NAMES = {"", "疾走", "跃空", "翻云", "御风", "蓄势", "坠星", "镇地", "", "瞬影", "伏掠",
+            "攀壁", "翻崖", "", "笠刃", "鬼面噬", "墨莲葬", "蚀日", "", "破势", "", "", "", ""};
     static final String[] CUT_NAMES = {"掷影·一线", "掷影·千本", "掷影·悬刃"};
+    static final String[] MELEE_NAMES = {"袖刃·掠喉", "袖刃·回风", "袖刃·穿心", "袖刃·葬月"};
+    /** 近身四段：各自多长、几时出刃（前摇）；出刃之后再过 {@link #CHAIN} 就能接下一段 */
+    static final float[] MELEE_TIME = {0.32f, 0.34f, 0.42f, 0.74f}, MELEE_HIT = {0.050f, 0.055f, 0.085f, 0.170f}, MELEE_NEXT = {0.10f, 0.11f, 0.15f, 9};
     static final float[] CUT_TIME = {0.32f, 0.34f, 0.72f}, CUT_HIT = {0.045f, 0.055f, 0.01f};
     /** 第三段：几时一齐发出去、几时收指引爆 */
     static final float LOOSE_AT = 0.27f, CLOSE_AT = 0.52f;
@@ -32,18 +37,41 @@ final class Hero {
     /** 每秒几个步态周期（一个周期两步） */
     private static final float CADENCE = 2.05f;
 
-    /** 守势：按住就慢慢耗，挡一下按来招的轻重扣；松开歇一会儿才往回长。耗尽就破势，要长满了才能再挡 */
-    static final float WARD = 100, WARD_DRAIN = 13, WARD_BACK = 27, WARD_REST = 0.65f, BROKEN_TIME = 0.95f;
+    /**
+     * 体力：分成四格。瞬影一次用掉一格；格挡按住就慢慢耗，挡一下按来招的轻重扣；歇一会儿才往回长。
+     * 格挡时被打空就破势，要长满了才能再用。
+     */
+    static final float VIGOR = 100, PIP = 25, WARD_DRAIN = 12, VIGOR_BACK = 34, VIGOR_REST = 0.55f, BROKEN_TIME = 0.95f;
     /** 按下之后这么短的时间里正好挡住，就是借势 */
     static final float NICK = 0.17f;
-    float ward = WARD;
+    float vigor = VIGOR;
     boolean shattered, guarding;
-    /** 按住了多久；上一次松开到现在多久（连按不算数）；多久没动用守势了 */
-    float pressAge = 9, sinceGuard = 9, wardIdle = 9;
+    /** 按住了多久；上一次松开到现在多久（连按不算数）；多久没动用体力了；挡住之后的硬直还剩多久 */
+    float pressAge = 9, sinceGuard = 9, idle = 9, jammed;
     private boolean fresh;
 
+    /**
+     * 瞬影：化开 → 一闪而过 → 凝回来。往前是穿过去，往后是面朝着敌人撤开。
+     * 前 {@link #GHOSTLY} 秒里打不着；其中最早那一小段正好擦着来招，就是「虚蹈」。
+     */
+    static final float DASH_IN = 0.022f, DASH_OUT = 0.095f, DASH_TIME = 0.23f, FAR = 430, BACK = 300;
+    static final float[] GHOSTLY = {0.19f, 0.22f};
+    static final float BRUSH = 0.15f;
+    /** 1 往前，-1 往后 */
+    int way = 1;
+    private boolean brushed;
+
+    /** 滑铲演多久；身子压到多低 */
+    static final float SLIDE_TIME = 0.56f, LOW = 50;
+
+    /** 硬直多久、朝哪边倒（1 是从背后挨的，往前栽） */
+    float reel, topple;
+    /** 够得着敌人：普攻自动换成袖刃；{@link Game} 每步给出。lunge 是要往前欺多快才贴得上 */
+    boolean near;
+    float lunge;
+
     /** 动作编号，和 {@link Game} 里的一致 */
-    private static final int A_JUMP = 0, A_DOWN = 1, A_DASH = 2, A_ATTACK = 5, A_CAST = 6;
+    private static final int A_JUMP = 0, A_DOWN = 1, A_DASH = 2, A_ATTACK = 5, A_CAST = 6, A_BACK = 18;
 
     interface Events {
         /** 死气敛起来的那一刻 */
@@ -57,7 +85,21 @@ final class Hero {
 
         void slammed();
 
+        /** 瞬影起手；一闪到了头，凝回来 */
         void dashed();
+
+        void arrived();
+
+        /** 体力不够 */
+        void winded();
+
+        /** 袖刃出刃，combo 0..3 */
+        void slashed(int combo);
+
+        /** 掀飞之后摔在地上；凌空或就地稳住了身子 */
+        void fell();
+
+        void recovered();
 
         void dived();
 
@@ -147,7 +189,7 @@ final class Hero {
 
     /** 此刻转得了身 */
     boolean turnable() {
-        if (locked() || stubborn > 0 || state == DIVE || state == WINDUP || state == LAND && t < 0.16f) return false;
+        if (locked() || stubborn > 0 || state == DIVE || state == WINDUP || state == LAND && t < 0.16f || state >= REEL) return false;
         if (state == WALL || state == DASH) return t > 0.12f;
         if (state == GUARD) return true;
         return !acting() || fired && t > 0.2f;
@@ -188,12 +230,56 @@ final class Hero {
 
     /** 此刻不能被打断 */
     boolean locked() {
-        return state == ECLIPSE || state == VAULT && t < vaultTime * 0.55f || state == BROKEN && t < BROKEN_TIME * 0.8f;
+        return state == ECLIPSE || state == VAULT && t < vaultTime * 0.55f || state == BROKEN && t < BROKEN_TIME * 0.8f
+                || state == REEL && t < reel || state == THROWN || state == DOWN && t < DOWN_LOCK;
+    }
+
+    static final float DOWN_LOCK = 0.42f, DOWN_TIME = 0.66f;
+
+    /** 此刻打不着 */
+    boolean immune() {
+        return state == DASH && t < GHOSTLY[way > 0 ? 0 : 1] || state == DIVE || state == VAULT;
+    }
+
+    /** 这一下瞬影正好擦着来招（一次瞬影只算一回） */
+    boolean brush() {
+        if (state != DASH || t > BRUSH || brushed) return false;
+        brushed = true;
+        return true;
+    }
+
+    /** 身子此刻有多高、中心离脚底多高：滑铲时贴着地，横着来的都从头顶过去 */
+    float tall() {
+        switch (state) {
+            case SLIDE:
+                return M.lerp(138, LOW, M.smooth(0, 0.05f, t));
+            case GUARD:
+            case BROKEN:
+                return 116;
+            case DOWN:
+                return 44;
+            default:
+                return 138;
+        }
+    }
+
+    float mid() {
+        return tall() * 0.53f;
+    }
+
+    /** 四格体力，够不够用 */
+    boolean fit(float cost) {
+        return !shattered && vigor >= cost - 0.01f;
+    }
+
+    private void spend(float cost) {
+        vigor = Math.max(0, vigor - cost);
+        idle = 0;
     }
 
     /** 锁着的时候先记下，解锁再放 */
     private boolean postpone(int action) {
-        if (!locked()) return false;
+        if (!locked() && !(jammed > 0 && action != A_DASH && action != A_BACK)) return false;
         pend = action;
         pendAge = 0.4f;
         return true;
@@ -208,12 +294,32 @@ final class Hero {
 
     void attack() {
         if (postpone(A_ATTACK)) return;
-        if (state == CUT) {
+        if (state == CUT || state == MELEE) {
             queued = true;
             return;
         }
-        combo = comboKeep > 0 ? (combo + 1) % 3 : 0;
-        begin(CUT);
+        int kind = near ? MELEE : CUT;
+        combo = comboKeep > 0 && kind == lastKind ? (combo + 1) % chain(kind) : 0;
+        strike(kind);
+    }
+
+    private int lastKind;
+
+    /** 一套有几段 */
+    static int chain(int kind) {
+        return kind == MELEE ? 4 : 3;
+    }
+
+    private void strike(int kind) {
+        lastKind = kind;
+        begin(kind);
+    }
+
+    /** 接下一段：离得近了就换成袖刃，远了就换成暗器，段数接着数 */
+    private void follow() {
+        int kind = near ? MELEE : CUT;
+        combo = Math.min(combo + 1, chain(kind) - 1);
+        strike(kind);
     }
 
     boolean cast(int skill) {
@@ -228,7 +334,7 @@ final class Hero {
         if (on == guarding) return;
         guarding = on;
         if (on) {
-            fresh = sinceGuard > 0.30f; // 一通乱按碰不出借势
+            fresh = sinceGuard > 0.30f || pressAge > 9; // 一通乱按碰不出借势
             pressAge = 0;
             raise();
         } else {
@@ -236,9 +342,9 @@ final class Hero {
         }
     }
 
-    /** 随时可以收招架起来；锁着的、守势见底的不行 */
+    /** 随时可以收招架起来；锁着的、体力见底的不行 */
     private void raise() {
-        if (locked() || shattered || state == GUARD || state == VAULT || state == WALL) return;
+        if (locked() || shattered || vigor < 4 || state == GUARD || state == VAULT || state == WALL) return;
         set(GUARD);
         events.warded();
     }
@@ -248,9 +354,51 @@ final class Hero {
         return state == GUARD && fresh && pressAge < NICK;
     }
 
-    /** 守势被打空：震退、散架 */
+    /**
+     * 挨了一记：硬直、震退或者掀飞。
+     *
+     * @param behind 从背后来的
+     */
+    void hurt(Strike s, boolean behind) {
+        pend = -1;
+        topple = behind ? 1 : -1;
+        wall = null;
+        if (s.stun == Strike.LAUNCH) {
+            set(THROWN);
+            vx = topple * s.push;
+            vy = 560;
+            grounded = false;
+            airborne();
+            high = true;
+            return;
+        }
+        reel = Strike.STUN[s.stun];
+        set(REEL);
+        vx = topple * s.push;
+        if (!grounded) vy = Math.max(vy, 180);
+    }
+
+    /** 受身：掀飞的半空里、摔下来的那一刻按瞬影或跳，花半格体力立刻稳住 */
+    private boolean tech() {
+        if (state == THROWN ? t < 0.16f : state != DOWN || t < 0.06f) return false;
+        if (vigor < PIP / 2) return false;
+        spend(PIP / 2);
+        boolean air = state == THROWN;
+        pend = -1;
+        way = -1;
+        brushed = true;
+        set(DASH);
+        t = DASH_OUT; // 只要后半段：轻轻一翻，落定
+        vx = air ? 0 : -260;
+        vy = air ? 260 : 0;
+        airborne();
+        events.recovered();
+        return true;
+    }
+
+    /** 体力被打空：震退、散架 */
     void shatter(float push) {
-        ward = 0;
+        vigor = 0;
         shattered = true;
         set(BROKEN);
         vx = push;
@@ -272,7 +420,7 @@ final class Hero {
     }
 
     void jump() {
-        if (postpone(A_JUMP)) return;
+        if (tech() || postpone(A_JUMP)) return;
         if (state == WALL) {
             if (world.brow(wall) - y < World.REACH && world.open(wall)) vault(wall);
             else kick();
@@ -324,12 +472,32 @@ final class Hero {
     }
 
     void dash() {
-        if (postpone(A_DASH)) return;
-        if (dashCd > 0 || state == WALL || !grounded && airDashed) return;
+        dash(1);
+    }
+
+    /** 瞬影随时能用：打断自己的任何一招，也能从格挡里直接闪出去。@param to 1 往前，-1 往后撤 */
+    boolean dash(int to) {
+        if (tech()) return true;
+        if (postpone(to > 0 ? A_DASH : A_BACK)) return false;
+        if (dashCd > 0 || state == WALL || !grounded && airDashed) return false;
+        if (!fit(PIP)) {
+            events.winded();
+            return false;
+        }
         if (!grounded) airDashed = true;
-        dashCd = 0.45f;
+        spend(PIP);
+        dashCd = 0.15f;
+        way = to;
+        brushed = false;
+        jammed = 0;
         set(DASH);
         events.dashed();
+        return true;
+    }
+
+    /** 此刻瞬影放得出来 */
+    boolean nimble() {
+        return dashCd <= 0 && fit(PIP) && state != WALL && (grounded || !airDashed) && !locked();
     }
 
     /** 打中了东西：空中的翻云和瞬步都回来，可以一直连下去 */
@@ -385,33 +553,41 @@ final class Hero {
         about = M.approach(about, 0, 15, dt);
         pressAge += dt;
         sinceGuard += dt;
-        wardIdle += dt;
+        idle += dt;
+        jammed -= dt;
         if (state == GUARD) {
-            wardIdle = 0;
-            ward -= WARD_DRAIN * dt;
-            if (!guarding) set(rest());
-            else if (ward <= 0) shatter(-120);
-        } else if (wardIdle > (shattered ? WARD_REST * 0.5f : WARD_REST)) {
-            ward = Math.min(WARD, ward + WARD_BACK * dt);
-            if (ward >= WARD) shattered = false;
+            idle = 0;
+            vigor -= WARD_DRAIN * dt;
+            if (!guarding && jammed <= 0) set(rest());
+            else if (vigor <= 0) shatter(-120);
+        } else if (idle > (shattered ? VIGOR_REST * 0.5f : VIGOR_REST)) {
+            vigor = Math.min(VIGOR, vigor + VIGOR_BACK * dt);
+            if (vigor >= VIGOR) shattered = false;
         }
-        if (guarding && state != GUARD && (!acting() || fired && t > 0.26f) && state != DASH && state != DIVE && state != WINDUP && state != LAND) raise();
+        if (guarding && state != GUARD && (!acting() || state < REEL && fired && t > 0.26f) && state != DASH && state != DIVE && state != WINDUP && state != LAND) raise();
         if (state == RUN && want <= 0.1f || state == IDLE && want > 0.1f) set(rest());
         if (pend >= 0) {
             pendAge -= dt;
-            if (pendAge < 0) pend = -1;
-            else if (!locked()) release();
+            if (state == THROWN && t > 0.16f && (pend == A_JUMP || pend == A_DASH || pend == A_BACK) && tech()) pend = -1;
+            else if (pendAge < 0) pend = -1;
+            else if (!locked() && jammed <= 0) release();
         }
         float go = cruise(), targetVx = grounded ? go : want > 0.1f ? SPEED * Math.min(1, want * 1.3f) : 0;
         switch (state) {
             case DASH:
-                targetVx = 1900;
-                vy = 0;
-                if (t > 0.22f) set(rest());
+                if (t < DASH_IN) vx = 0;
+                else if (t < DASH_OUT) vx = way * (way > 0 ? FAR : BACK) / (DASH_OUT - DASH_IN);
+                else if (t - dt < DASH_OUT) {
+                    vx = way > 0 ? 620 : -210;
+                    events.arrived();
+                }
+                targetVx = t < DASH_OUT ? vx : way > 0 ? Math.max(120, go) : 0;
+                if (t < DASH_OUT + 0.04f) vy = 0;
+                if (t > DASH_TIME) set(rest());
                 break;
-            case SLIDE: // 下坡时不停，越滑越快
-                targetVx = SPEED * (1.2f + M.clamp(-slope * 1.5f, 0, 0.8f));
-                if (t > 0.55f && slope > -0.13f) set(rest());
+            case SLIDE: // 一窜出去最快，随后慢慢泄；下坡时不停，越滑越快
+                targetVx = SPEED * (1.72f - 1.05f * M.clamp(t / SLIDE_TIME, 0, 1) + M.clamp(-slope * 2.7f, 0, 1.3f));
+                if (t > SLIDE_TIME && slope > -0.13f) set(rest());
                 break;
             case LAND:
                 targetVx = go * 0.30f;
@@ -449,14 +625,41 @@ final class Hero {
                 }
                 if (combo == 2 && (beat == 0 && t >= LOOSE_AT || beat == 1 && t >= CLOSE_AT)) events.followed(beat++);
                 if (queued && combo < 2 && t > CUT_HIT[combo] + CHAIN) {
-                    combo++;
-                    begin(CUT);
+                    follow();
                 } else if (t > CUT_TIME[combo]) {
                     boolean again = queued;
                     comboKeep = 0.42f;
                     set(rest());
                     if (again) attack();
                 }
+                break;
+            case MELEE: {
+                float hit = MELEE_HIT[combo];
+                targetVx = t < hit + 0.05f ? Math.max(lunge, targetVx * 0.6f) : combo == 3 ? 0 : targetVx * 0.45f;
+                if (!fired && t >= hit) {
+                    fired = true;
+                    events.slashed(combo);
+                }
+                if (queued && fired && combo < 3 && t > hit + MELEE_NEXT[combo]) {
+                    follow();
+                } else if (t > MELEE_TIME[combo]) {
+                    boolean again = queued;
+                    comboKeep = combo == 3 ? 0 : 0.42f;
+                    set(rest());
+                    if (again) attack();
+                }
+                break;
+            }
+            case REEL:
+                targetVx = 0;
+                if (t > reel + 0.06f) set(rest());
+                break;
+            case THROWN:
+                targetVx = vx * 0.6f;
+                break;
+            case DOWN:
+                targetVx = 0;
+                if (t > DOWN_TIME) set(rest());
                 break;
             case HAT:
             case DEVOUR:
@@ -496,9 +699,14 @@ final class Hero {
         } else if (state == WALL) {
             cling(dt);
         } else {
-            boolean snappy = state == DASH || state == DIVE || state == ECLIPSE;
+            boolean snappy = state == DASH && t < DASH_OUT || state == DIVE || state == ECLIPSE;
             float ease = grounded ? vx < 0 ? 11 : targetVx < 60 ? 9 : 7 : targetVx < 60 ? 2.4f : vx < 0 ? 8 : 6; // 空中松手只是慢慢收住
-            vx = M.approach(vx, targetVx, snappy ? 40 : vx > SPEED * 1.3f && state != SLIDE ? 12 : ease, dt);
+            if (state == DASH) ease = 14;
+            else if (state == REEL || state == DOWN) ease = grounded ? 6.5f : 2;
+            else if (state == THROWN) ease = 0.8f;
+            else if (state == MELEE) ease = t < MELEE_HIT[combo] + 0.05f ? 30 : 9;
+            else if (state == SLIDE) ease = t < 0.05f ? 26 : 9;
+            vx = M.approach(vx, targetVx, snappy ? 60 : vx > SPEED * 1.3f && state != SLIDE ? 12 : ease, dt);
             float px = x, py = y;
             x += vx * dt;
             fall(dt);
@@ -521,16 +729,18 @@ final class Hero {
         pend = -1;
         if (a == A_JUMP) jump();
         else if (a == A_DOWN) down();
-        else if (a == A_DASH) dash();
+        else if (a == A_DASH) dash(1);
+        else if (a == A_BACK) dash(-1);
         else if (a == A_ATTACK) attack();
         else cast(a - A_CAST);
     }
 
     private void fall(float dt) {
-        if (grounded || state == DASH || state == WINDUP || state == ECLIPSE) return;
+        if (grounded || state == DASH && t < DASH_OUT + 0.04f || state == WINDUP || state == ECLIPSE) return;
         // 顶点稍作滞空；空中出招时身形一顿
-        float hang = state == CUT ? (vy < 0 ? 0.22f : 0.8f) : Math.abs(vy) < 170 ? 0.58f : 1;
-        if (state == CUT && vy < -220) vy = M.approach(vy, -220, 16, dt);
+        boolean slash = state == CUT || state == MELEE;
+        float hang = slash ? (vy < 0 ? 0.22f : 0.8f) : state == THROWN ? 0.80f : Math.abs(vy) < 170 ? 0.58f : 1;
+        if (slash && vy < -220) vy = M.approach(vy, -220, 16, dt);
         if (state >= HAT && state <= LOTUS) { // 空中施术时身形悬住
             hang = 0.3f;
             if (vy < -90) vy = M.approach(vy, -90, 18, dt);
@@ -587,7 +797,7 @@ final class Hero {
 
     /** 脚下是否还在跑（出招时上身动、两腿不停） */
     boolean stride() {
-        return grounded && vx > 45 && (state == RUN || state == SOFT && want > 0.1f || want > 0.1f && (state == CUT || state == HAT || state == DEVOUR));
+        return grounded && vx > 45 && (state == RUN || state == SOFT && want > 0.1f || want > 0.1f && (state == CUT || state == HAT || state == DEVOUR || state == MELEE && combo < 2 && lunge < 400));
     }
 
     /** 从脚底到斗笠尖 */
@@ -685,6 +895,10 @@ final class Hero {
         if (state == DIVE) {
             set(LAND);
             events.slammed();
+        } else if (state == THROWN) {
+            set(DOWN);
+            wall = null;
+            events.fell();
         } else if (state != DASH && !acting()) {
             set(SOFT);
             wall = null;
@@ -721,7 +935,17 @@ final class Hero {
 
     private static final Clip DIVE_CLIP = new Clip(0f, Pose.WINDUP, 0.06f, Pose.DIVE);
     private static final Clip SLAM_CLIP = new Clip(0f, Pose.SLAM, 0.10f, Pose.SLAM, 0.42f, Pose.SLAM_HOLD);
-    private static final Clip DASH_CLIP = new Clip(0f, Pose.DASH_IN, 0.04f, Pose.DASH, 0.24f, Pose.DASH);
+    private static final Clip DASH_CLIP = new Clip(0f, Pose.DASH_IN, 0.02f, Pose.DASH, DASH_OUT, Pose.DASH, 0.125f, Pose.ARRIVE, DASH_TIME, Pose.ARRIVE);
+    private static final Clip SLIDE_CLIP = new Clip(0f, Pose.DUCK, 0.045f, Pose.DUCK, 0.10f, Pose.SLIDE, SLIDE_TIME, Pose.SLIDE);
+    /** 葬月那一圈：绕竖轴转足 360 度 */
+    static final Clip[] MELEE_CLIP = {
+            new Clip(0f, Pose.CLAW_WIND, 0.030f, Pose.CLAW_WIND, 0.075f, Pose.CLAW, 0.15f, Pose.CLAW_END, 0.32f, Pose.CLAW_END),
+            new Clip(0f, Pose.RISE_WIND, 0.035f, Pose.RISE_WIND, 0.080f, Pose.RISE, 0.16f, Pose.RISE_END, 0.34f, Pose.RISE_END),
+            new Clip(0f, Pose.LUNGE_WIND, 0.060f, Pose.LUNGE_WIND, 0.100f, Pose.LUNGE, 0.26f, Pose.LUNGE, 0.42f, Pose.LUNGE_END),
+            new Clip(0f, Pose.MOON_WIND, 0.130f, Pose.turn(Pose.MOON_WIND, 0, 0, -26), 0.180f, Pose.turn(Pose.MOON, 0, 0, 60), 0.30f, Pose.turn(Pose.MOON, 0, 0, 300),
+                    0.37f, Pose.turn(Pose.MOON_END, 0, 0, 360), 0.56f, Pose.turn(Pose.MOON_END, 0, 0, 360), 0.74f, Pose.turn(Pose.IDLE, 0, 0, 360))};
+    /** 起身：躺着、一膝点地、站定 */
+    private static final Clip DOWN_CLIP = new Clip(0f, Pose.LYING, 0.28f, Pose.LYING, 0.46f, Pose.KNEEL, DOWN_TIME, Pose.IDLE);
     static final Clip[] CUT_CLIP = {
             new Clip(0f, Pose.FLICK_WIND, 0.03f, Pose.FLICK_WIND, 0.07f, Pose.FLICK, 0.18f, Pose.FLICK, 0.32f, Pose.FLICK_END),
             new Clip(0f, Pose.SWEEP_WIND, 0.03f, Pose.SWEEP_WIND, 0.08f, Pose.SWEEP, 0.20f, Pose.SWEEP, 0.34f, Pose.SWEEP_END),
@@ -826,12 +1050,37 @@ final class Hero {
                 omega = t < 0.2f ? 42 : 14;
                 break;
             case DASH:
-                DASH_CLIP.sample(t, aim);
-                omega = 42;
+                if (way > 0) DASH_CLIP.sample(t, aim);
+                else System.arraycopy(Pose.RETREAT, 0, aim, 0, Pose.COUNT);
+                omega = 52;
                 break;
             case SLIDE:
-                target = Pose.SLIDE;
-                omega = 22;
+                SLIDE_CLIP.sample(t, aim);
+                aim[Pose.F_SH] += 5 * M.sin(t * 60); // 拖地的那只手被石子颠着
+                aim[Pose.PY] += 1.2f * M.sin(t * 74);
+                omega = t < 0.14f ? 54 : 30;
+                break;
+            case MELEE:
+                MELEE_CLIP[combo].sample(t, aim);
+                omega = 58;
+                spin = 80;
+                break;
+            case REEL:
+                System.arraycopy(topple < 0 ? Pose.FLINCH : Pose.STUMBLE, 0, aim, 0, Pose.COUNT);
+                blend(aim, Pose.IDLE, M.smooth(reel * 0.55f, reel + 0.08f, t), aim);
+                omega = t < 0.08f ? 60 : 20;
+                break;
+            case THROWN:
+                System.arraycopy(Pose.FLUNG, 0, aim, 0, Pose.COUNT);
+                aim[Pose.PITCH] = topple * (46 + 38 * M.smooth(0, 0.4f, t));
+                omega = 34;
+                spin = 16;
+                break;
+            case DOWN:
+                DOWN_CLIP.sample(t, aim);
+                aim[Pose.PITCH] = topple * 88 * (1 - M.smooth(0.26f, 0.46f, t));
+                omega = t < 0.28f ? 46 : 26;
+                spin = 30;
                 break;
             case WALL:
                 System.arraycopy(Pose.CLING, 0, aim, 0, Pose.COUNT);
@@ -856,10 +1105,9 @@ final class Hero {
             case GUARD: {
                 System.arraycopy(Pose.WARD, 0, aim, 0, Pose.COUNT);
                 float jolt = M.smooth(0.16f, 0, wardIdleHit);
-                aim[Pose.LEAN] -= 9 * jolt;
-                aim[Pose.N_EL] += 34 * jolt;
-                aim[Pose.PY] -= 5 * jolt;
-                omega = 42;
+                aim[Pose.LEAN] -= 14 * jolt;
+                aim[Pose.PY] -= 6 * jolt + 0.9f * M.sin(time * 5);
+                omega = 70;
                 break;
             }
             case BROKEN:
@@ -874,7 +1122,7 @@ final class Hero {
             default:
                 break;
         }
-        if (stride && state >= CUT && state < GUARD) { // 边跑边出招：上身按招式，腿和重心照旧
+        if (stride && (state >= CUT && state < GUARD || state == MELEE)) { // 边跑边出招：上身按招式，腿和重心照旧
             walk(legs);
             System.arraycopy(legs, Pose.N_HIP, aim, Pose.N_HIP, Pose.ROLL - Pose.N_HIP);
             aim[Pose.PY] = legs[Pose.PY];
@@ -912,6 +1160,9 @@ final class Hero {
             float s = Rig.S;
             float low = Math.min(Math.min(rig.y(Rig.AN_N), rig.y(Rig.AN_F)) - 14 * s,
                     Math.min(rig.y(Rig.TOE_N), rig.y(Rig.TOE_F)) - 7 * s);
+            if (state == DOWN || state == MELEE) {
+                for (int i = 0; i < Rig.COUNT; i++) low = Math.min(low, rig.y(i) - 8 * s);
+            }
             if (state == SLIDE || state == LAND) {
                 low = Math.min(low, Math.min(Math.min(rig.y(Rig.KN_F), rig.y(Rig.KN_N)) - 9 * s, rig.y(Rig.PELVIS) - 16 * s));
             }
@@ -989,8 +1240,9 @@ final class Hero {
         high = true;
         wall = null;
         pend = -1;
-        ward = WARD;
+        vigor = VIGOR;
         shattered = false;
+        jammed = 0;
         shift = dip = dipV = 0;
         set(JUMP);
         pose.snap(Pose.DESCEND);

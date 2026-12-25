@@ -42,34 +42,37 @@ read -r W H < <(adb exec-out screencap -p | python3 -c 'import sys,struct; d=sys
 echo "屏幕 ${W}x${H}"
 at() { echo $(($1 * H / 720)); }
 key() { adb shell input tap $((W - (26 + $1) * H / 720)) "$(at "$2")"; }
+# 右半边空处的手势：点一下是跳，往哪边滑就往哪边瞬影，下滑滑铲、坠星
+GX=$((W * 58 / 100)); GY=$(at 330)
+leap() { adb shell input tap $GX $GY; }
+swipe() { adb shell input swipe $GX $GY $((GX + $1 * H / 720)) $((GY + $2 * H / 720)) 70; }
 SX=$(at 300); SY=$(at 500)
 adb shell input motionevent DOWN "$SX" "$SY"
 adb shell input motionevent MOVE "$(at 385)" "$SY"; sleep 6
 shot 2-right
 adb shell input motionevent MOVE "$(at 210)" "$SY"; sleep 6
 shot 3-left
-key 218 646; shot 4-jump
-key 218 646; shot 4-flip
+leap; shot 4-jump
+leap; shot 4-flip
 adb shell input motionevent UP "$(at 210)" "$SY"; sleep 4
 shot 5-idle
-key 204 528; shot 6-dash
+swipe 200 0; shot 6-dash
 sleep 2
-adb shell input swipe $((W * 6 / 10)) $((H / 3)) $((W * 6 / 10)) $((H * 6 / 10)) 80
-shot 7-slide
+swipe 0 190; shot 7-slide
 sleep 2
 check "走动"
 
-key 84 612; key 84 612; key 84 612
+key 116 588; key 116 588; key 116 588
 shot 8-combo
 sleep 2
-key 326 634; shot 9-hat
-key 326 634; shot 9-swap   # 斗笠还在外面时再点：换影
+key 306 498; shot 9-hat
+key 306 498; shot 9-swap   # 斗笠还在外面时再点：换影
 sleep 1
-key 304 526; shot 10-ghost
+key 202 408; shot 10-ghost
 sleep 1
-key 192 420; shot 11-lotus
+key 66 394; shot 11-lotus
 sleep 1
-key 72 458
+key 70 262
 for i in 1 2 3 4 5 6 7 8 9 10 11 12; do sleep 13; shot "12-eclipse-$i"; done # 模拟器很慢，大招要放很久，隔一会儿拍一张
 check "技能键"
 sleep 6
@@ -105,9 +108,9 @@ from 24-shade-maw abyss 0,4 10 3
 from 25-shade-halt abyss 1,5 9 4
 from 26-shade-night abyss 1,6 12 3
 adb shell dumpsys gfxinfo "$PKG" | sed -n '1,30p' > shots/gfxinfo-shade.txt || true
-key 344 416; sleep 1
-# 格挡：按住键，看气罩和守势条
-adb shell input swipe $((W - 344 * H / 720)) "$(at 416)" $((W - 344 * H / 720)) "$(at 416)" 9000 &
+leap; sleep 1
+# 格挡：按住键，看裹起来的斗篷、死气和体力条
+adb shell input swipe $((W - 322 * H / 720)) "$(at 634)" $((W - 322 * H / 720)) "$(at 634)" 9000 &
 sleep 5; shot 27-guard; wait $!
 check "格挡"
 from 28-shade-fall abyss 1,9 13 5

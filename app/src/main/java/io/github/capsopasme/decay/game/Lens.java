@@ -51,6 +51,12 @@ final class Lens {
         }
     }
 
+    /** 到了就停：拖影赶紧收掉，落点要看得清 */
+    void settle(float dt) {
+        smearX = M.approach(smearX, 0, 26, dt);
+        smearY = M.approach(smearY, 0, 26, dt);
+    }
+
     void split(float px) {
         split = Math.max(split, px);
     }

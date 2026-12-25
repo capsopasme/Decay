@@ -37,7 +37,7 @@ public final class Preview {
         float fps = Float.parseFloat(args[3]);
         List<float[]> script = new ArrayList<>();
         if (args.length > 4 && !args[4].isEmpty()) {
-            String names = "jump,down,dash,hold,release,atk,hat,ghost,lotus,ult,left,right,stop,walkl,walkr,map,guard,unguard,";
+            String names = "jump,down,dash,hold,release,atk,hat,ghost,lotus,ult,left,right,stop,walkl,walkr,map,guard,unguard,back,";
             for (String step : args[4].split(",")) {
                 String[] p = step.split(":");
                 script.add(new float[]{Float.parseFloat(p[0]), List.of(names.split(",")).indexOf(p[1])});

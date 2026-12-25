@@ -3,8 +3,8 @@ package io.github.capsopasme.decay.game;
 /** AGSL 着色器源码。电脑预览用同一份（SkSL 兼容）。 */
 public final class Shaders {
     public static final int SKY = 0, SMOKE = 1, CLOTH = 2, SOUL = 3, WAVE = 4, FILM = 5, ROCK = 6, HALT = 7, LENS = 8, WATER = 9, CAVE = 10,
-            HUSK = 11, STAR = 12, GLARE = 13, WARD = 14, VOID = 15;
-    public static final int COUNT = 16;
+            HUSK = 11, STAR = 12, GLARE = 13, WARD = 14, VOID = 15, ARC = 16, TRAIL = 17;
+    public static final int COUNT = 18;
     /** 每个着色器的浮点参数名与长度、贴图参数名 */
     public static final String[][] FLOATS = {{"res:2", "time:1", "scroll:1", "sun:2", "eclipse:1", "grow:1", "tone:3"},
             {"origin:2", "cell:1", "time:1", "size:2", "gain:1"},
@@ -21,10 +21,12 @@ public final class Shaders {
             {"time:1", "look:2", "open:1", "rage:1", "part:1"},
             {"eye:2", "time:1", "power:1", "s0:4", "s1:4", "s2:4", "s3:4", "base:1"},
             {"time:1", "power:1", "nick:1", "hit:2", "age:1", "show:1"},
-            {"res:2", "time:1", "drift:2", "sun:2", "r:1", "rage:1", "dim:1"}};
+            {"res:2", "time:1", "drift:2", "sun:2", "r:1", "rage:1", "dim:1"},
+            {"head:1", "sweep:1", "dir:1", "thick:1", "age:1", "seed:1", "hot:1"},
+            {"len:1", "age:1", "seed:1", "part:1"}};
     public static final String[][] CHILDREN = {{"noise"}, {"noise", "dens"}, {"noise", "tex", "vol"}, {"noise", "tex", "vol"},
             {"noise"}, {"noise"}, {"noise"}, {"noise", "content"}, {"content"}, {"noise"}, {"noise"},
-            {"noise", "tex"}, {"noise"}, {"noise"}, {"noise"}, {"noise"}};
+            {"noise", "tex"}, {"noise"}, {"noise"}, {"noise"}, {"noise"}, {"noise"}, {"noise"}};
 
     public static final String[] SRC = {
             // ---- 宣纸天色：朱砂残日、淡墨流云、地平线的雾
@@ -628,7 +630,8 @@ public final class Shaders {
                     + "  col += float3(0.055,0.012,0.040) * dark;\n"
                     + "  return half4(col, a + dark);\n"
                     + "}\n",
-            // ---- 护身死气：平时绕着人的那层气收成一只卵形的罩。守势越低裂纹越多；挡住的地方荡开一圈水纹
+            // ---- 护身死气：斗篷裹成一枚茧，死气贴着茧往上烧。体力越低烧得越弱、裂得越开；挡住的地方荡开一圈水纹。
+            //      原点在茧心，茧的半宽、半高约 38、62
             "uniform shader noise;\n"
                     + "uniform float time;\n"
                     + "uniform float power;\n"
@@ -637,32 +640,31 @@ public final class Shaders {
                     + "uniform float age;\n"
                     + "uniform float show;\n"
                     + "half4 main(float2 p) {\n"
-                    + "  float2 q = p / float2(74.0, 94.0);\n"
-                    + "  float wob = (noise.eval(p*0.55 + float2(time*17.0, -time*29.0)).r - 0.5)*0.075;\n"
-                    + "  float d = length(q) + wob;\n"
-                    + "  if (d > 1.16) return half4(0.0);\n"
-                    + "  float2 o = q / max(length(q), 0.01);\n"
-                    + "  float a1 = noise.eval(o*30.0 + float2(time*21.0, d*46.0 - time*13.0)).r;\n"
-                    + "  float a2 = noise.eval(o*70.0 + float2(-time*33.0, d*92.0 + time*17.0)).g;\n"
-                    + "  float sw = a1*0.62 + a2*0.38;\n"
-                    + "  float in1 = 1.0 - smoothstep(0.985, 1.015, d);\n"
-                    + "  float rim = smoothstep(0.34, 1.0, d);\n"
-                    + "  float front = smoothstep(-0.50, 0.70, o.x);\n"
-                    + "  float ink = in1 * rim*rim * (0.30 + 1.25*smoothstep(0.36, 0.74, sw)) * front;\n"
-                    + "  float line = exp(-abs(d - 0.985)*58.0) * (0.35 + 0.95*sw) * (0.03 + 0.97*front*front);\n"
-                    + "  line += 0.45*exp(-abs(d - 0.86 - 0.05*sw)*34.0) * smoothstep(0.42, 0.75, sw) * front*front;\n"
+                    + "  float up = clamp(-p.y / 62.0, -1.0, 2.2);\n"
+                    + "  float sway = (noise.eval(float2(p.y*0.35 + time*52.0, 20.0)).g - 0.5) * 26.0 * smoothstep(-0.2, 1.6, up);\n"
+                    + "  float2 q = float2(p.x + sway, p.y);\n"
+                    + "  float n1 = noise.eval(float2(q.x*0.95 + 11.0, q.y*0.46 + time*92.0)).r;\n"
+                    + "  float n2 = noise.eval(float2(q.x*2.30 + 60.0, q.y*1.05 + time*176.0)).g;\n"
+                    + "  float lick = n1*0.64 + n2*0.36;\n"
+                    + "  float2 e = q / float2(42.0 - 7.0*max(up, 0.0), q.y < 0.0 ? 82.0 : 64.0);\n"
+                    + "  float d = length(e) - (lick - 0.40) * (0.62 + 0.75*max(up, 0.0)) * (0.55 + 0.45*power);\n"
+                    + "  float in1 = 1.0 - smoothstep(0.96, 1.06, d);\n"
+                    + "  float shell = smoothstep(0.50, 0.98, d) * in1;\n"
+                    + "  float ink = shell * (0.35 + 0.95*smoothstep(0.34, 0.66, lick));\n"
+                    + "  float line = exp(-abs(d - 0.97)*15.0) * (0.30 + 1.0*smoothstep(0.36, 0.72, n2));\n"
+                    + "  line += 0.45*exp(-abs(d - 0.74)*20.0) * smoothstep(0.50, 0.74, n1);\n"
                     + "  float low = 1.0 - power;\n"
-                    + "  float crack = (1.0 - smoothstep(0.0, 0.010 + 0.030*low, abs(noise.eval(p*1.25 + float2(31.0, 7.0)).g - 0.5))) * smoothstep(0.30, 0.95, low) * in1 * smoothstep(0.15, 0.7, d) * (0.15 + 0.85*front);\n"
-                    + "  float rr = length(q - hit) - age*3.4;\n"
-                    + "  float ring = (exp(-rr*rr*70.0) + 0.6*exp(-(rr + 0.24)*(rr + 0.24)*120.0)) * exp(-age*5.5) * in1;\n"
-                    + "  float3 dark = float3(0.095,0.045,0.200);\n"
-                    + "  float3 hot = mix(float3(0.52,0.33,0.98), float3(0.97,0.94,1.00), clamp(nick + ring*0.6, 0.0, 1.0));\n"
-                    + "  float a = clamp(ink*0.95 + 0.05*in1*front, 0.0, 0.90);\n"
-                    + "  float3 col = mix(dark, hot, clamp(0.55*smoothstep(0.55, 0.9, sw)*rim + 0.2*nick, 0.0, 1.0)) * a;\n"
-                    + "  float g = clamp(line + crack*0.85 + ring*0.95 + nick*in1*(0.20 + 0.55*rim), 0.0, 1.0);\n"
+                    + "  float crack = (1.0 - smoothstep(0.0, 0.012 + 0.030*low, abs(noise.eval(p*1.35 + float2(31.0, 7.0)).g - 0.5))) * smoothstep(0.35, 0.95, low) * (1.0 - smoothstep(0.7, 1.0, length(p / float2(38.0, 60.0))));\n"
+                    + "  float rr = length(p / 60.0 - hit) - age*3.6;\n"
+                    + "  float ring = (exp(-rr*rr*60.0) + 0.6*exp(-(rr + 0.24)*(rr + 0.24)*110.0)) * exp(-age*5.0) * (1.0 - smoothstep(1.2, 1.7, length(p / 60.0)));\n"
+                    + "  float3 hot = mix(float3(0.50,0.28,0.98), float3(0.96,0.92,1.00), clamp(nick + ring*0.7 + line*line*0.4, 0.0, 1.0));\n"
+                    + "  float a = clamp(ink*0.94, 0.0, 0.92);\n"
+                    + "  float3 col = mix(float3(0.050,0.022,0.110), float3(0.30,0.13,0.62), smoothstep(0.52, 0.80, lick)*0.9) * a;\n"
+                    + "  float g = clamp(line*0.92*(0.45 + 0.55*power) + crack*0.9 + ring + nick*in1*(0.25 + 0.75*shell), 0.0, 1.0);\n"
                     + "  col = hot*g + col*(1.0 - g);\n"
                     + "  a = g + a*(1.0 - g);\n"
-                    + "  return half4(col*show, a*show);\n"
+                    + "  float edge = 1.0 - smoothstep(66.0, 84.0, abs(p.x));\n"
+                    + "  return half4(col*show*edge, a*show*edge);\n"
                     + "}\n",
             // ---- 无昼：它眼睛里头的天。正中一轮吞光的黑日，盘面斜切过去；墨云横着流，天边压着一线残红
             "uniform shader noise;\n"
@@ -706,6 +708,76 @@ public final class Shaders {
                     + "  col += mix(float3(1.00,0.24,0.22), float3(1.00,0.88,0.78), disk*disk) * disk * (0.35 + 0.95*grain);\n"
                     + "  col *= dim;\n"
                     + "  return half4(clamp(col, 0.0, 1.0), 1.0);\n"
+                    + "}\n",
+            // ---- 刀光：一弯月牙。外缘恒为半径 100；head 是刀尖此刻的角度，身后拖 sweep 那么长。外缘一线白热，往里是紫，再往里是枯笔的墨
+            "uniform shader noise;\n"
+                    + "uniform float head;\n"
+                    + "uniform float sweep;\n"
+                    + "uniform float dir;\n"
+                    + "uniform float thick;\n"
+                    + "uniform float age;\n"
+                    + "uniform float seed;\n"
+                    + "uniform float hot;\n"
+                    + "half4 main(float2 p) {\n"
+                    + "  float r = length(p) / 100.0;\n"
+                    + "  if (r > 1.10 || r < 0.08) return half4(0.0);\n"
+                    + "  float a = atan(p.y, p.x);\n"
+                    + "  float s = (head - a) * dir;\n"
+                    + "  s = s - 6.2831853*floor(s / 6.2831853);\n"
+                    + "  float u = s / sweep;\n"
+                    + "  if (u > 1.0) return half4(0.0);\n"
+                    + "  float tu = a * 40.7436654;\n"
+                    + "  float n1 = noise.eval(float2(tu*1.0 + seed*37.0, r*165.0)).r;\n"
+                    + "  float n2 = noise.eval(float2(tu*2.0 + seed*71.0, r*390.0)).g;\n"
+                    + "  float bristle = n1*0.62 + n2*0.38;\n"
+                    + "  float th = thick * pow(1.0 - u, 0.72) * smoothstep(0.0, 0.10, u) * (1.0 - 0.45*age);\n"
+                    + "  float outer = 1.0 - 0.10*u*u - 0.05*age;\n"
+                    + "  float d = (outer - r) / max(th, 0.002);\n"
+                    + "  if (d < -0.25 || d > 1.0) return half4(0.0);\n"
+                    + "  float eat = age*1.30 - 0.28 + 0.55*u*age;\n"
+                    + "  float keep = smoothstep(eat, eat + 0.20, bristle*0.80 + 0.34*(1.0 - d));\n"
+                    + "  float inside = smoothstep(-0.02, 0.04, d) * (1.0 - smoothstep(0.62 + 0.5*(bristle - 0.5), 1.0, d));\n"
+                    + "  float ink = inside * keep * (0.42 + 0.9*smoothstep(0.32, 0.66, bristle));\n"
+                    + "  float px = (outer - r) * 100.0;\n"
+                    + "  float line = exp(-abs(px - 1.2) / (1.2 + 2.0*(1.0 - u))) * pow(1.0 - u, 0.7) * smoothstep(0.0, 0.05, u) * (1.0 - age) * step(-0.02, d + 0.2);\n"
+                    + "  float glow = exp(-max(px, 0.0) / (7.0 + 12.0*(1.0 - u))) * (1.0 - u) * (1.0 - age) * step(-0.01, px) * (0.35 + 0.9*bristle);\n"
+                    + "  float3 dark = mix(float3(0.045,0.020,0.095), float3(0.34,0.15,0.74), clamp(glow*1.1 + 0.35*smoothstep(0.60, 0.85, bristle), 0.0, 1.0));\n"
+                    + "  float ia = clamp(ink, 0.0, 0.94);\n"
+                    + "  float3 col = dark * ia;\n"
+                    + "  float g = clamp(glow*0.80 + line*1.25, 0.0, 1.0);\n"
+                    + "  float3 lit = mix(float3(0.58,0.32,1.00), float3(1.00,0.97,1.00), clamp(line*1.2 + hot*glow*0.6, 0.0, 1.0));\n"
+                    + "  col = lit*g + col*(1.0 - g);\n"
+                    + "  ia = g + ia*(1.0 - g);\n"
+                    + "  return half4(col, ia);\n"
+                    + "}\n",
+            // ---- 瞬影掠过的那一笔：x 从起点到落点，y 是上下。枯笔飞白，先从起点那头干掉；正中一线冷光
+            "uniform shader noise;\n"
+                    + "uniform float len;\n"
+                    + "uniform float age;\n"
+                    + "uniform float seed;\n"
+                    + "uniform float part;\n"
+                    + "half4 main(float2 p) {\n"
+                    + "  float u = clamp(p.x / len, 0.0, 1.0);\n"
+                    + "  float v = p.y / 60.0;\n"
+                    + "  float n1 = noise.eval(float2(p.x*0.085 + seed*53.0 - age*14.0, p.y*2.30 + seed*19.0)).r;\n"
+                    + "  float n2 = noise.eval(float2(p.x*0.210 + seed*17.0 - age*30.0, p.y*5.60)).g;\n"
+                    + "  float br = n1*0.62 + n2*0.38;\n"
+                    + "  float wide = (0.30 + 0.62*pow(u, 0.8)) * smoothstep(0.0, 0.05, u) * (1.0 - pow(u, 7.0)) * (1.0 - 0.35*age);\n"
+                    + "  float lane = abs(v + 0.10*(n1 - 0.5));\n"
+                    + "  float body = 1.0 - smoothstep(wide*0.55, wide, lane + (0.5 - br)*0.55);\n"
+                    + "  float eat = age*1.55 - 0.42 - 0.40*u*(1.0 - age);\n"
+                    + "  float keep = smoothstep(eat, eat + 0.16, br*0.9 + 0.12*(1.0 - lane));\n"
+                    + "  float ink = clamp(body*keep*(0.40 + 0.95*smoothstep(0.36, 0.62, br)), 0.0, 0.95);\n"
+                    + "  float cool = (1.0 - age); cool = cool*cool;\n"
+                    + "  float line = exp(-lane*lane*520.0) * smoothstep(0.0, 0.55, u) * cool * (0.4 + 0.9*n2);\n"
+                    + "  float halo = exp(-lane*7.5) * smoothstep(0.02, 0.6, u) * cool * (0.30 + 0.9*br) * smoothstep(0.0, 0.03, 1.0 - u);\n"
+                    + "  float rim = smoothstep(0.30, 0.60, body) * (1.0 - smoothstep(0.60, 0.95, body)) * keep;\n"
+                    + "  float3 col = mix(float3(0.050,0.024,0.105), float3(0.36,0.17,0.80), clamp(halo*1.3 + 0.55*rim, 0.0, 1.0)) * ink;\n"
+                    + "  float g = clamp(halo*0.55 + line, 0.0, 1.0);\n"
+                    + "  float3 lit = mix(float3(0.55,0.30,1.00), float3(0.98,0.95,1.00), clamp(line*1.4, 0.0, 1.0));\n"
+                    + "  col = lit*g + col*(1.0 - g);\n"
+                    + "  float a = g + ink*(1.0 - g);\n"
+                    + "  return half4(col, a);\n"
                     + "}\n",
     };
 

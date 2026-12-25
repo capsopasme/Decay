@@ -279,77 +279,80 @@ final class Arts {
 
     // ---------------------------------------------------------------- 技能键
 
-    static final int KUNAI = 0, HAT = 1, GHOST = 2, LOTUS = 3, SUN = 4, SWAP = 5, AUTO = 6, SAND = 7, LEAP = 8, DASH = 9, MAP = 10, WARD = 11, LEAVE = 12;
+    static final int KUNAI = 0, HAT = 1, GHOST = 2, LOTUS = 3, SUN = 4, SWAP = 5, AUTO = 6, SAND = 7, LEAP = 8, DASH = 9, MAP = 10, WARD = 11, LEAVE = 12, EDGE = 13;
+
+    /** 图集里每格多大；格子的半边长是键半径的多少倍（make_keys.py 里的 SPAN） */
+    static final int KEY = 256;
+    private static final float SPAN = 1.30f;
+    /** 图案在图集里的第几格，-1 是没有画成图的（那几个小键仍是矢量） */
+    private static final int[] CELL = {1, 4, 6, 7, 8, 5, -1, -1, -1, -1, -1, 3, -1, 2};
+    private final float[] keyXy = new float[8], keyUv = new float[8], waited = new float[CELL.length], fresh = new float[CELL.length];
+    private final int[] keyC = new int[4];
+    private float keyTime;
+
+    private void cell(Gfx g, int i, float x, float y, float r, int color) {
+        float h = r * SPAN, u = i % 3 * KEY + 1, v = i / 3 * KEY + 1;
+        for (int k = 0; k < 4; k++) {
+            keyXy[k * 2] = x + ((k & 1) == 0 ? -h : h);
+            keyXy[k * 2 + 1] = y + (k < 2 ? -h : h);
+            keyUv[k * 2] = u + ((k & 1) == 0 ? 0 : KEY - 2);
+            keyUv[k * 2 + 1] = v + (k < 2 ? 0 : KEY - 2);
+            keyC[k] = color;
+        }
+        g.tris(as.keys, keyXy, keyUv, keyC, 4, QUAD, 6, 0, false);
+    }
+
+    /** 每帧画键之前走一次钟 */
+    void keysTick(float time) {
+        float dt = M.clamp(time - keyTime, 0, 0.1f);
+        keyTime = time;
+        for (int i = 0; i < fresh.length; i++) fresh[i] = Math.max(0, fresh[i] - dt * 2.4f);
+    }
 
     /**
+     * 一枚技能键：墨色的底盘，上面一枚浮雕。按下去缩一圈、亮起来；冷却时压暗，一道光沿着盘面转回来，转满的一瞬亮一下。
+     *
      * @param left 冷却剩余比例 0..1
      * @param seconds 冷却剩余秒数
      */
     void button(Gfx g, float x, float y, float r, int icon, float left, float seconds, float time, boolean down) {
-        float k = down ? 0.9f : 1;
-        r *= k;
         boolean ready = left <= 0;
-        g.circle(x, y, r, ready ? 0xB0171024 : 0x80322C40);
-        if (ready) g.glow(x, y, r * 1.5f, M.alpha(0x508038E0, 0.7f + 0.3f * M.sin(time * 4)), true);
-        brush.begin();
-        for (int p = 0; p < 36; p++) {
-            float s = p / 35f, a = -2.2f + s * 6.1f;
-            brush.add(x + M.cos(a) * r, y + M.sin(a) * r, r * 0.11f * (1 - s * 0.55f), ready ? 0xF0F4EEF8 : 0x90C8C0D4);
-        }
-        brush.draw(g, as.dry, false);
-        icon(g, icon, x, y, r, ready ? 1 : 0.45f, time);
+        if (waited[icon] > 0 && ready) fresh[icon] = 1;
+        waited[icon] = left;
+        float pop = fresh[icon], k = (down ? 0.92f : 1) + 0.10f * pop * pop;
+        r *= k;
+        if (ready) g.glow(x, y, r * 1.55f, M.alpha(0x4A7838E0, 0.75f + 0.25f * M.sin(time * 3)), true);
+        if (down) g.glow(x, y, r * 1.75f, 0x90A070FF, true);
+        cell(g, 0, x, y, r, ready ? 0xF6FFFFFF : 0xD0A49CB4);
+        cell(g, CELL[icon], x, y, r, ready ? 0xFFFFFFFF : 0xE0746A8C);
         if (!ready) {
-            int n = 2 + (int) (left * 30);
+            int n = 2 + (int) (left * 34);
             poly[0] = x;
             poly[1] = y;
             for (int p = 0; p < n; p++) {
                 float a = -M.PI / 2 - left * M.TAU * p / (n - 1f);
-                poly[2 + p * 2] = x + M.cos(a) * (r - 3);
-                poly[3 + p * 2] = y + M.sin(a) * (r - 3);
+                poly[2 + p * 2] = x + M.cos(a) * r * 0.95f;
+                poly[3 + p * 2] = y + M.sin(a) * r * 0.95f;
             }
-            g.poly(poly, n + 1, 0x9A0A0612);
-            if (seconds > 0) g.text(String.valueOf((int) Math.ceil(seconds)), x, y + 9, 26, 0xFFFFFFFF, Gfx.CENTER);
+            g.poly(poly, n + 1, 0x8C0A0612);
+            float a = -M.PI / 2 - left * M.TAU;
+            batch.begin(g, as.soft, false);
+            batch.line(x + M.cos(a) * r * 0.16f, y + M.sin(a) * r * 0.16f, x + M.cos(a) * r * 0.93f, y + M.sin(a) * r * 0.93f, 0.6f, 2.6f, 0x00D8C0FF, 0xF0E8DCFF);
+            batch.end();
+            if (seconds > 0) g.text(String.valueOf((int) Math.ceil(seconds)), x, y + r * 0.21f, r * 0.60f, 0xFFFFFFFF, Gfx.CENTER);
+        }
+        if (pop > 0.01f) {
+            g.glow(x, y, r * 1.5f, M.alpha(0xE0B088FF, pop), true);
+            loop(g, x, y, r * (1.05f + 0.45f * (1 - pop)), 2.4f * pop + 0.2f, M.alpha(0xFFE8DCFF, pop));
         }
     }
 
     private static final int PALE = 0xFFF6F0FC, LILAC = 0xFFB694F4, DEEP = 0xFF6A48B8, NIGHT = 0xFF140C22;
 
-    /** 键上的图案。都画在半径约 0.62 r 的圆里 */
+    /** 右上角那几个小键的图案 */
     void icon(Gfx g, int kind, float x, float y, float r, float a, float time) {
         int pale = M.alpha(PALE, a), lilac = M.alpha(LILAC, a), deep = M.alpha(DEEP, a);
         switch (kind) {
-            case KUNAI: {
-                float k = r / 46, ct = 0.7071f * k, st = -0.7071f * k; // 刃尖指向右上
-                batch.begin(g, as.soft, false);
-                for (int i = -1; i <= 1; i += 2) { // 两道风痕
-                    float ox = -st * 13 * i, oy = ct * 13 * i;
-                    batch.line(x + ox - 24 * ct, y + oy - 24 * st, x + ox + 6 * ct, y + oy + 6 * st, 0.5f, 1.6f, lilac & 0xFFFFFF, lilac);
-                }
-                batch.line(x - 7 * ct, y - 7 * st, x - 21 * ct, y - 21 * st, 2.6f * k, 2.4f * k, pale, lilac);
-                batch.end();
-                facet(g, x, y, ct, st, 33, 0, 4, -8.6f, -8, -2.4f, -8, 0, 4, 0, pale);
-                facet(g, x, y, ct, st, 33, 0, 4, 8.6f, -8, 2.4f, -8, 0, 4, 0, lilac);
-                loop(g, x - 26.5f * ct, y - 26.5f * st, 5.2f * k, 1.5f * k, pale);
-                break;
-            }
-            case SWAP: // 斗笠外面绕一对首尾相逐的弧
-                for (int i = 0; i < 2; i++) sweep(g, x, y, r * 0.66f, i * M.PI + time * 1.4f, 2.2f, r * 0.055f, i == 0 ? pale : lilac);
-                hatIcon(g, x, y - r * 0.02f, r * 0.62f, pale, lilac, deep);
-                break;
-            case WARD: { // 一弯护在身前的气罩，罩里一点魂火
-                for (int i = 0; i < 3; i++) {
-                    float q = r * (0.72f - 0.20f * i);
-                    brush.begin();
-                    for (int k = 0; k <= 18; k++) {
-                        float u = k / 18f, an = -1.30f + 2.60f * u;
-                        brush.add(x - r * 0.18f + M.cos(an) * q, y + M.sin(an) * q * 1.12f, r * (0.085f - 0.018f * i) * M.sin(M.PI * (0.08f + 0.84f * u)) + 0.4f, i == 0 ? pale : i == 1 ? lilac : deep);
-                    }
-                    brush.draw(g, as.soft, false);
-                }
-                g.glow(x - r * 0.26f, y, r * 0.34f, M.alpha(0xF0C8A4FF, a), true);
-                g.circle(x - r * 0.26f, y, r * 0.12f, pale);
-                break;
-            }
             case LEAVE: // 一道门，一支往外走的箭
                 g.line(x - 11, y - 13, x - 11, y + 13, 3, pale);
                 g.line(x - 11, y - 13, x + 1, y - 13, 3, pale);
@@ -357,79 +360,6 @@ final class Arts {
                 g.line(x - 4, y, x + 13, y, 3, lilac);
                 g.line(x + 7, y - 6, x + 13, y, 3, lilac);
                 g.line(x + 7, y + 6, x + 13, y, 3, lilac);
-                break;
-            case HAT:
-                hatIcon(g, x, y - r * 0.08f, r * 0.92f, pale, lilac, deep);
-                brush.begin(); // 笠下一圈旋着的刃光
-                for (int i = 0; i <= 20; i++) {
-                    float t = i / 20f, an = 0.15f + t * 2.85f;
-                    brush.add(x + M.cos(an) * r * 0.60f, y + r * 0.20f + M.sin(an) * r * 0.20f, r * 0.05f * M.sin(M.PI * t) + 0.3f, lilac);
-                }
-                brush.draw(g, as.soft, false);
-                break;
-            case GHOST:
-                ghostIcon(g, x, y, r, a);
-                break;
-            case LOTUS:
-                for (int i = 0; i < 5; i++) { // 先画两边，正中那瓣压在最上面
-                    int q = i == 4 ? 0 : i < 2 ? (i == 0 ? -2 : 2) : (i == 2 ? -1 : 1);
-                    petal(g, x, y + r * 0.40f, q * 0.62f, r * (0.94f - 0.10f * Math.abs(q)), r * 0.20f, q == 0 ? pale : Math.abs(q) == 1 ? lilac : deep);
-                }
-                batch.begin(g, as.soft, false);
-                batch.line(x - r * 0.46f, y + r * 0.50f, x + r * 0.46f, y + r * 0.50f, 0.4f, 0.4f, lilac, lilac);
-                batch.line(x - r * 0.26f, y + r * 0.50f, x + r * 0.26f, y + r * 0.50f, r * 0.035f, r * 0.035f, pale, pale);
-                batch.end();
-                break;
-            case SUN: {
-                float d = r * 0.40f;
-                batch.begin(g, as.soft, false);
-                for (int i = 0; i < 16; i++) { // 冕：长短不一的火舌
-                    float an = i * M.TAU / 16 + time * 0.12f, len = d * (1.34f + 0.26f * M.hash(i * 7) + 0.10f * M.sin(time * 3 + i * 2));
-                    batch.line(x + M.cos(an) * d, y + M.sin(an) * d, x + M.cos(an + 0.10f) * len, y + M.sin(an + 0.10f) * len, r * 0.06f, 0.4f, lilac, deep & 0xFFFFFF);
-                }
-                batch.end();
-                g.circle(x, y, d * 1.05f, pale);
-                g.circle(x - d * 0.10f, y + d * 0.09f, d * 0.94f, M.alpha(NIGHT, Math.min(1, a + 0.3f)));
-                g.glow(x + d * 0.72f, y - d * 0.66f, d * 0.62f, M.alpha(0xFFF6ECFF, a), true);
-                break;
-            }
-            case LEAP: // 一片羽，两道往上的风
-                for (int side = -1; side <= 1; side += 2) {
-                    brush.begin();
-                    for (int i = 0; i <= 10; i++) {
-                        float t = i / 10f;
-                        brush.add(x + side * r * (0.46f - 0.10f * t * t), y + r * (0.46f - 0.70f * t), r * 0.05f * (1 - t * 0.7f), M.mix(deep, lilac, t));
-                    }
-                    brush.draw(g, as.soft, false);
-                }
-                for (int side = -1; side <= 1; side += 2) { // 羽片两半，一明一暗
-                    poly[0] = x + r * 0.06f;
-                    poly[1] = y - r * 0.62f;
-                    poly[2] = x + side * r * 0.23f;
-                    poly[3] = y - r * 0.16f;
-                    poly[4] = x + side * r * 0.19f;
-                    poly[5] = y + r * 0.16f;
-                    poly[6] = x + side * r * 0.03f;
-                    poly[7] = y + r * 0.36f;
-                    poly[8] = x;
-                    poly[9] = y + r * 0.10f;
-                    g.poly(poly, 5, side > 0 ? pale : lilac);
-                }
-                batch.begin(g, as.soft, false);
-                batch.line(x + r * 0.05f, y - r * 0.50f, x - r * 0.05f, y + r * 0.62f, r * 0.018f, r * 0.045f, M.alpha(NIGHT, a), pale);
-                batch.end();
-                break;
-            case DASH: // 一道侧身的残影：三笔快墨，笔锋朝前
-                for (int i = 0; i < 3; i++) {
-                    float ly = y + (i - 1) * r * 0.30f, from = x - r * (0.60f - 0.14f * Math.abs(i - 1)), to = x + r * (0.62f - 0.24f * Math.abs(i - 1));
-                    brush.begin();
-                    for (int q = 0; q <= 10; q++) {
-                        float t = q / 10f;
-                        brush.add(M.lerp(from, to, t), ly + r * 0.05f * M.sin(t * M.PI) * (1 - i), r * (i == 1 ? 0.13f : 0.075f) * (float) Math.pow(Math.sin(Math.PI * Math.pow(t, 1.9)), 0.9) + 0.4f,
-                                M.mix(i == 1 ? lilac : deep, i == 1 ? pale : lilac, t));
-                    }
-                    brush.draw(g, as.soft, false);
-                }
                 break;
             case MAP: { // 半展的卷轴，上面一条山线
                 float w = r * 0.50f, h = r * 0.34f;
@@ -507,72 +437,6 @@ final class Arts {
         g.poly(poly, 3, color);
     }
 
-    /** 尖顶阔檐的斗笠：亮面、暗面、檐下的一道影 */
-    private void hatIcon(Gfx g, float x, float y, float r, int pale, int lilac, int deep) {
-        float top = y - r * 0.46f, brim = y + r * 0.20f;
-        quad(x - r * 0.76f, brim + r * 0.03f, x, brim + r * 0.19f, x + r * 0.76f, brim + r * 0.03f, x, brim - r * 0.12f);
-        g.poly(poly, 4, deep);
-        poly[0] = x + r * 0.03f;
-        poly[1] = top;
-        poly[2] = x + r * 0.30f;
-        poly[3] = y - r * 0.10f;
-        poly[4] = x + r * 0.76f;
-        poly[5] = brim + r * 0.03f;
-        poly[6] = x + r * 0.36f;
-        poly[7] = brim + r * 0.08f;
-        poly[8] = x - r * 0.06f;
-        poly[9] = brim + r * 0.09f;
-        g.poly(poly, 5, pale);
-        poly[2] = x - r * 0.26f;
-        poly[3] = y - r * 0.10f;
-        poly[4] = x - r * 0.76f;
-        poly[5] = brim + r * 0.03f;
-        poly[6] = x - r * 0.38f;
-        poly[7] = brim + r * 0.08f;
-        g.poly(poly, 5, lilac);
-    }
-
-    private void petal(Gfx g, float x, float y, float lean, float len, float wide, int color) {
-        float ux = M.sin(lean), uy = -M.cos(lean);
-        int n = 0;
-        for (int side = 1; side >= -1; side -= 2) {
-            for (int i = 0; i <= 8; i++) {
-                float t = side > 0 ? i / 8f : 1 - i / 8f, w = wide * (float) Math.pow(Math.sin(Math.PI * Math.pow(t, 0.78)), 0.85) * side;
-                poly[n * 2] = x + ux * len * t - uy * w;
-                poly[n * 2 + 1] = y + uy * len * t + ux * w;
-                n++;
-            }
-        }
-        g.poly(poly, n, M.mix(color, NIGHT | 0xFF000000, 0.18f) & 0xFFFFFF | color & 0xFF000000);
-        batch.begin(g, as.soft, false); // 瓣脊一线亮
-        batch.line(x + ux * len * 0.25f, y + uy * len * 0.25f, x + ux * len * 0.92f, y + uy * len * 0.92f, wide * 0.16f, 0.4f, color, color);
-        batch.end();
-    }
-
-    /** 鬼面：尖角、吊眼、一口獠牙 */
-    private void ghostIcon(Gfx g, float x, float y, float r, float a) {
-        float k = r * 0.0105f;
-        float[] skull = {-34, -48, -20, -34, 0, -38, 20, -34, 34, -48, 38, -18, 34, 4, 22, 18, 18, 40, 9, 30, 0, 44, -9, 30, -18, 40, -22, 18, -34, 4, -38, -18};
-        for (int i = 0; i < skull.length; i += 2) {
-            poly[i] = x + skull[i] * k * 1.18f;
-            poly[i + 1] = y + skull[i + 1] * k * 1.18f + r * 0.02f;
-        }
-        g.poly(poly, skull.length / 2, M.alpha(PALE, a));
-        int hole = M.alpha(0xFF1A0F2C, Math.min(1, a + 0.3f));
-        for (int side = -1; side <= 1; side += 2) {
-            quad(x + side * 7 * k, y - 2 * k, x + side * 30 * k, y - 20 * k, x + side * 33 * k, y - 3 * k, x + side * 17 * k, y + 8 * k);
-            g.poly(poly, 4, hole);
-            g.glow(x + side * 21 * k, y - 5 * k, 11 * k, M.alpha(0xFFC48CFF, a), true);
-        }
-        poly[0] = x;
-        poly[1] = y + 8 * k;
-        poly[2] = x - 5 * k;
-        poly[3] = y + 19 * k;
-        poly[4] = x + 5 * k;
-        poly[5] = y + 19 * k;
-        g.poly(poly, 3, hole);
-    }
-
     /** 左手的摇杆：一圈枯墨，当中一粒墨珠 */
     void stick(Gfx g, float x, float y, float tx, float ty, float full, float a) {
         g.circle(x, y, full, M.alpha(0x38171024, a));
@@ -598,7 +462,7 @@ final class Arts {
         }
     }
 
-    private final float[] wardU = new float[7], domeXy = new float[8], domeUv = {-88, -110, 88, -110, -88, 110, 88, 110};
+    private final float[] wardU = new float[7], domeXy = new float[8], domeUv = {-86, -150, 86, -150, -86, 78, 86, 78};
     private final int[] domeCol = {-1, -1, -1, -1};
 
     /** 护身的气罩。(hx,hy) 是挡住的地方（以罩心为原点、罩缘为 1），age 是挡住到现在多久 */
@@ -610,25 +474,51 @@ final class Arts {
         wardU[4] = hy;
         wardU[5] = age;
         wardU[6] = show;
-        float k = 0.86f + 0.14f * show + 0.10f * nick;
+        float k = 1.35f - 0.35f * show + 0.08f * nick; // 从外头猛地收拢到身上
         for (int i = 0; i < 4; i++) {
-            domeXy[i * 2] = x + domeUv[i * 2] * k;
+            domeXy[i * 2] = x + domeUv[i * 2] * k * 0.86f;
             domeXy[i * 2 + 1] = y + domeUv[i * 2 + 1] * k;
         }
-        g.glow(x, y, 130, M.alpha(0x40703CD8, show * (0.6f + nick)), true);
+        g.glow(x, y, 120, M.alpha(0x34703CD8, show * (0.6f + nick)), true);
         g.shaded(Shaders.WARD, wardU, as.noise, null, null, domeXy, domeUv, domeCol, 4, QUAD, 6, false);
     }
 
-    /** 人头顶的守势条：快见底时发红，碎了以后一格一格长回来 */
-    void wardBar(Gfx g, float x, float y, float amount, boolean shattered, float time, float a) {
-        float half = 62, blink = amount < 0.3f || shattered ? 0.65f + 0.35f * M.sin(time * 18) : 1;
+    /** 人头顶的体力，四格：瞬影用掉整整一格，格挡慢慢耗。快见底时发红，打空了以后要长满才能再用 */
+    void vigor(Gfx g, float x, float y, float amount, boolean shattered, float winded, float time, float a) {
+        float half = 66, gap = 3.4f, w = (2 * half - 3 * gap) / 4, blink = amount < 0.25f || shattered ? 0.65f + 0.35f * M.sin(time * 18) : 1;
         batch.begin(g, as.soft, false);
-        batch.line(x - half - 5.6f, y, x + half + 5.6f, y, 11.4f, 11.4f, M.alpha(0x80D8C8F4, a), M.alpha(0x80D8C8F4, a));
-        batch.line(x - half - 4, y, x + half + 4, y, 8.6f, 8.6f, M.alpha(0xFF120A1E, a), M.alpha(0xFF120A1E, a));
-        int c0 = shattered ? 0xFF8C5A74 : amount < 0.3f ? 0xFFFF6A80 : 0xFFB48CFF, c1 = shattered ? 0xFFC08AA0 : amount < 0.3f ? 0xFFFFB0B8 : 0xFFF4ECFF;
-        if (amount > 0.01f) batch.line(x - half, y, x - half + 2 * half * amount, y, 5.4f, 5.4f, M.alpha(c0, a * blink), M.alpha(c1, a * blink));
-        for (int i = 1; i < 4; i++) batch.line(x - half + half * 0.5f * i, y - 5, x - half + half * 0.5f * i, y + 5, 1.2f, 1.2f, M.alpha(0xC0120A1E, a), M.alpha(0xC0120A1E, a));
+        batch.line(x - half - 7, y, x + half + 7, y, 12f, 12f, M.alpha(0x70D8C8F4, a), M.alpha(0x70D8C8F4, a));
+        batch.line(x - half - 5.4f, y, x + half + 5.4f, y, 9.2f, 9.2f, M.alpha(0xFF120A1E, a), M.alpha(0xFF120A1E, a));
+        int c0 = shattered ? 0xFF8C5A74 : amount < 0.25f ? 0xFFFF6A80 : 0xFFA884FF, c1 = shattered ? 0xFFC08AA0 : amount < 0.25f ? 0xFFFFB0B8 : 0xFFF4ECFF;
+        for (int i = 0; i < 4; i++) {
+            float l = x - half + i * (w + gap), k = M.clamp(amount * 4 - i, 0, 1);
+            batch.line(l, y, l + w, y, 5.6f, 5.6f, M.alpha(M.mix(0xFF2C2042, 0xFFB02848, winded), a), M.alpha(M.mix(0xFF2C2042, 0xFFB02848, winded), a));
+            if (k > 0.01f) batch.line(l, y, l + w * k, y, 5.6f, 5.6f, M.alpha(k < 1 ? M.mix(0xFF000000, c0, 0.7f) : c0, a * blink), M.alpha(k < 1 ? c0 : c1, a * blink));
+        }
         batch.end();
+    }
+
+    /** 手势的说明：一圈淡墨，四个方向各是什么 */
+    void compass(Gfx g, float x, float y, float a, float time) {
+        float r = 58, beat = 5 * M.sin(time * 3.4f);
+        for (int i = 0; i < 2; i++) g.glow(x, y + 14, 250 - 40 * i, M.alpha(0xE6120A1E, a), false); // 衬一团深墨，天亮天黑都看得清
+        g.circle(x, y, r * 0.60f, M.alpha(0x60B090F0, a));
+        g.text("点 · 跳", x, y + 8, 22, M.alpha(0xFFF6EEF8, a), Gfx.CENTER);
+        String[] names = {"瞬影", "滑铲 / 坠星", "瞬影", "跳"};
+        for (int i = 0; i < 4; i++) {
+            float dx = i == 0 ? 1 : i == 2 ? -1 : 0, dy = i == 1 ? 1 : i == 3 ? -1 : 0, cx = x + dx * (r + beat), cy = y + dy * (r + beat);
+            poly[0] = cx + dx * 15;
+            poly[1] = cy + dy * 15;
+            poly[2] = cx - dx * 4 - dy * 13;
+            poly[3] = cy - dy * 4 + dx * 13;
+            poly[4] = cx + dx * 2;
+            poly[5] = cy + dy * 2;
+            poly[6] = cx - dx * 4 + dy * 13;
+            poly[7] = cy - dy * 4 - dx * 13;
+            g.poly(poly, 4, M.alpha(0xF0E6D8FF, a));
+            g.text(names[i], cx + dx * 26, cy + dy * 38 + 8, 22, M.alpha(0xFFF6EEF8, a), i == 0 ? Gfx.LEFT : i == 2 ? Gfx.RIGHT : Gfx.CENTER);
+        }
+        g.text("按住 · 御风", x, y + 128, 20, M.alpha(0xD0F6EEF8, a), Gfx.CENTER);
     }
 
     /** 主角的魂火：剩几朵就亮几朵 */

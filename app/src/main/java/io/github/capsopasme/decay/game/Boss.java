@@ -11,7 +11,7 @@ package io.github.capsopasme.decay.game;
  * 合抱：双镰自两侧合拢，跳起来，或者干脆贴到它怀里；一线：目光犁过地面，跳过去，身后的裂口随后喷发；
  * 曝：星瞳大睁，光照到哪儿伤到哪儿，躲到碑影里去。
  */
-final class Boss {
+final class Boss extends Nemesis {
     /** 场地：正中、左右能走到的边、再远就算离开了 */
     static final float HOME = 31100, LEFT = 30020, RIGHT = 32180, OUT_L = 28420, OUT_R = 33900;
     /** 以下都是相对脚下的高度：眼、胸口 */
@@ -41,18 +41,84 @@ final class Boss {
     private final Hooks hooks;
     private final Rng rng;
 
-    int state = SLEEP, act = REST, stage;
-    /** 当前状态、当前招式演了多久；它自己的钟 */
-    float age, t, clock;
+    int state = SLEEP, act = REST;
     float x = HOME, y, vx, floor = 2000;
-    float hp = HP, shown = HP;
     /** 上一次离场之后，要先走远了才会再来 */
-    boolean beaten, met;
+    boolean beaten;
     private boolean away = true;
 
-    /** 报招的题字 */
-    int move;
-    float moveAge = 9;
+    /** 每一招落在人身上的分量 */
+    private static final Strike CLEAVE = Strike.of("裁", 28, Strike.KNOCK), NAIL = Strike.of("坠针", 30, Strike.LAUNCH), STARFALL = Strike.of("星坠", 22, Strike.KNOCK),
+            HUG = Strike.of("合抱", 36, Strike.LAUNCH), GAZE = Strike.of("一线", 28, Strike.KNOCK), VENT = Strike.of("裂口", 15, Strike.FLINCH), SCORCH = Strike.dread("曝", Strike.KNOCK);
+
+    @Override
+    String title() {
+        return NAME;
+    }
+
+    @Override
+    String line() {
+        return LINE;
+    }
+
+    @Override
+    String[] moves() {
+        return MOVES;
+    }
+
+    @Override
+    String[] hints() {
+        return HINTS;
+    }
+
+    @Override
+    float[] gates() {
+        return GATE;
+    }
+
+    @Override
+    boolean bare() {
+        return state == FIGHT && act == WEARY;
+    }
+
+    /** 刀正悬着、手臂正张开的时候 */
+    @Override
+    boolean winding() {
+        return act == EMBRACE && t < GATHER * quick() || act == GLARE && t < GLARE_WIND || act == LANCE && t < SQUINT * quick() || edges[0].mode == Edge.AIM || edges[1].mode == Edge.AIM;
+    }
+
+    @Override
+    float faceX() {
+        return eyeX();
+    }
+
+    @Override
+    void bodies(Foe chest, Foe head, int side) {
+        for (int i = 0; i < 2; i++) {
+            Foe d = i == 0 ? chest : head;
+            d.head = i == 1;
+            d.core = CHEST;
+            d.rx = d.head ? 44 : 116; // 躯干连着下摆那一圈，贴上去就砍得到
+            d.ry = d.head ? 58 : 196;
+            d.alive = open();
+            d.x = side * (d.head ? eyeX() : x);
+            d.y = d.head ? eyeY() - CHEST : floor;
+        }
+    }
+
+    /** 一口气没上来：架势散了，头垂下去 */
+    @Override
+    void collapse() {
+        if (act == GLARE || act == EMBRACE) { // 这两招收不住，势先记着
+            poise = 0.95f;
+            broken = 0;
+            return;
+        }
+        clear();
+        weary(2.2f);
+        stir = 1;
+        flash = 1;
+    }
 
     // ---------------------------------------------------------------- 身段（弹簧追着目标走，画的时候直接取用）
 
@@ -109,11 +175,11 @@ final class Boss {
 
     private float rest = 1, jerk;
     private int last = -1, spree;
-    private float poise;
 
     Boss(long seed, World world, Hooks hooks) {
         this.hooks = hooks;
         rng = new Rng(seed * 13 + 9);
+        hp = shown = HP;
         for (int i = 0; i < orbs.length; i++) {
             Orb o = orbs[i] = new Orb();
             o.a = i * 2.399f;
@@ -133,11 +199,13 @@ final class Boss {
         pose[HALO_SIZE] = 1;
     }
 
+    @Override
     boolean fighting() {
         return state == WAKE || state == FIGHT || state == BREAK;
     }
 
     /** 站在场上，看得见 */
+    @Override
     boolean present() {
         return state != SLEEP && state != GONE && state != HOLLOW;
     }
@@ -178,6 +246,7 @@ final class Boss {
     }
 
     /** 此刻打得动 */
+    @Override
     boolean open() {
         return state == FIGHT;
     }
@@ -300,6 +369,7 @@ final class Boss {
     }
 
     /** 主角散形重聚：这一段从头来过，之前打掉的不还 */
+    @Override
     void retry() {
         if (!fighting()) return;
         if (state == WAKE) return;
@@ -343,7 +413,7 @@ final class Boss {
         t += dt;
         clock += dt;
         moveAge += dt;
-        poise = Math.max(0, poise - 90 * dt);
+        settle(dt);
         flash = M.approach(flash, 0, 11, dt);
         heat = M.approach(heat, 0, 3.5f, dt);
         shown = M.approach(shown, hp, flash > 0.1f ? 0.6f : 4, dt);
@@ -378,14 +448,14 @@ final class Boss {
             poseV[i] += ((want[i] - pose[i]) * stiff - poseV[i] * 1.55f * (float) Math.sqrt(stiff)) * dt;
             pose[i] += poseV[i] * dt;
         }
-        for (Edge e : edges) stepEdge(e, dt, hero, c, hx, hy);
-        for (int i = 0; i < orbs.length; i++) stepOrb(orbs[i], i, dt, hero, c, hx, hy);
+        for (Edge e : edges) stepEdge(e, dt, world, hero, c, hx);
+        for (int i = 0; i < orbs.length; i++) stepOrb(orbs[i], i, dt, world, hero, c);
         for (int i = 0; i < VENTS; i++) {
             if (ventT[i] > VENT_WAIT + VENT_TIME) continue;
             float was = ventT[i];
             ventT[i] += dt;
             if (was < VENT_WAIT && ventT[i] >= VENT_WAIT) hooks.toll(BLAST, ventX[i], floor, 0.35f);
-            if (ventT[i] > VENT_WAIT && ventT[i] < VENT_WAIT + 0.18f) strike(hero, c, hx, hy, ventX[i] - 40, ventX[i] + 40, floor, floor + 190, 15);
+            if (ventT[i] > VENT_WAIT && ventT[i] < VENT_WAIT + 0.18f) strike(hero, c, world, ventX[i] - 40, ventX[i] + 40, floor, floor + 190, VENT);
         }
     }
 
@@ -572,7 +642,7 @@ final class Boss {
         if (act != REST && act != ORBS && act != PIN && act != GLARE) vx = M.approach(vx, 0, 5, dt);
         switch (act) {
             case REST:
-                drift(dt, hx + (dx > 0 ? -430 : 430), Math.abs(dx) > 820 ? 430 : 170, 2.2f);
+                drift(dt, hx + (dx > 0 ? -340 : 340), Math.abs(dx) > 820 ? 430 : 130, 2.2f);
                 if (t > rest) next(Math.abs(dx));
                 break;
             case SWEEP:
@@ -587,7 +657,7 @@ final class Boss {
                 volley(q, hx, hero.vx * world.side);
                 break;
             case EMBRACE:
-                embrace(dt, q, hero, c, hx, hy);
+                embrace(dt, q, world, hero, c, hx);
                 break;
             case LANCE:
                 lance(dt, q, hero, c, hx, hy);
@@ -641,13 +711,6 @@ final class Boss {
         while (a < odds.length - 1 && (pick -= odds[a]) > 0) a++;
         last = a;
         go(a);
-    }
-
-    /** 碰到人就算一下。框是真实坐标；人滑着的时候身子贴地 */
-    private boolean strike(Hero h, Combat c, float hx, float hy, float x0, float x1, float y0, float y1, float power) {
-        float tall = h.state == Hero.SLIDE ? 58 : 138;
-        if (hx + 20 < x0 || hx - 20 > x1 || hy + tall < y0 || hy + 8 > y1) return false;
-        return c.wound(M.clamp(hx, x0, x1) * M.sign(h.x * hx), M.clamp(hy + 80, y0, y1), power);
     }
 
     // 裁：一低一高两道横斩，后段接连而来
@@ -736,7 +799,7 @@ final class Boss {
 
     static final float GATHER = 0.86f, REACH = 700, SAFE = 118;
 
-    private void embrace(float dt, float q, Hero hero, Combat c, float hx, float hy) {
+    private void embrace(float dt, float q, World world, Hero hero, Combat c, float hx) {
         float wind = GATHER * q, close = 0.30f;
         if (t < wind) {
             stiff = 74;
@@ -763,7 +826,7 @@ final class Boss {
                 if (!claspHit) {
                     for (int s = -1; s <= 1; s += 2) {
                         float at = x + s * clasp;
-                        if (Math.abs(hx - x) > SAFE && strike(hero, c, hx, hy, at - 44, at + 44, floor, floor + 150, 36)) claspHit = true;
+                        if (Math.abs(hx - x) > SAFE && strike(hero, c, world, at - 44, at + 44, floor, floor + 150, HUG)) claspHit = true;
                     }
                 }
                 if ((t + dt - wind) / close >= 1) hooks.toll(CLASP, x, floor, 1);
@@ -813,11 +876,11 @@ final class Boss {
             // 光是斜着下来的：身子每个高度上光在哪儿都不一样
             float ex = eyeX(), top = eyeY() - floor;
             for (float h = 20; h < 140; h += 40) {
-                float yy = hy + h * (hero.state == Hero.SLIDE ? 0.4f : 1) - floor;
+                float yy = hy + h * hero.tall() / 138 - floor;
                 if (yy < 0 || yy > top) continue;
                 float at = M.lerp(beamX, ex, yy / top), old = M.lerp(was, ex, yy / top);
                 if (hx + 24 > Math.min(at, old) && hx - 24 < Math.max(at, old)) {
-                    c.wound(hero.x, floor + yy, 28);
+                    c.wound(hero.x, floor + yy, GAZE);
                     break;
                 }
             }
@@ -859,7 +922,7 @@ final class Boss {
             stir = 1;
             glare = M.approach(glare, 1.05f + 0.1f * M.sin(clock * 37), 16, dt) * M.smooth(1.0f, 0.88f, k) + 0;
             hooks.toll(SHINE, eyeX(), eyeY(), glare);
-            if (k > 0.05f && k < 0.9f && !shaded(hx, hy)) c.wound(hero.x + 60 * M.sign(x - hx) * M.sign(hero.x * hx), hy + 100, -1);
+            if (k > 0.05f && k < 0.9f && !shaded(hx, hy)) c.wound(hero.x + 60 * M.sign(x - hx) * M.sign(hero.x * hx), hy + 100, SCORCH);
         } else {
             glare = M.approach(glare, 0, 10, dt);
             weary(2.6f);
@@ -878,9 +941,11 @@ final class Boss {
     }
 
     /** 被借势弹开：裹在壳里的它只是一晃，攒着的势却泄了一大截 */
+    @Override
     void parried() {
         if (state != FIGHT) return;
-        poise += 420;
+        unsettle(0.30f);
+        if (state != FIGHT) return;
         flash = Math.max(flash, 0.7f);
         poseV[NOD] += 1.4f;
         poseV[BOB] -= 90;
@@ -897,7 +962,7 @@ final class Boss {
         e.marks = Math.min(8, e.marks + 1);
     }
 
-    private void stepEdge(Edge e, float dt, Hero hero, Combat c, float hx, float hy) {
+    private void stepEdge(Edge e, float dt, World world, Hero hero, Combat c, float hx) {
         int side = e == edges[0] ? -1 : 1;
         float q = quick();
         e.t += dt;
@@ -926,7 +991,7 @@ final class Boss {
                 trace(e);
                 e.x += e.vx * M.lerp(0.25f, 1.08f, M.smooth(0, 0.15f, e.t)) * dt; // 起步稍慢，看得见它动了再躲也来得及
                 if (e.t > 0.42f) e.y += (e.t - 0.42f) * 2600 * dt;
-                if (e.t < 0.55f && !e.hit) e.hit = strike(hero, c, hx, hy, e.x - HALF * 0.86f, e.x + HALF * 0.95f, e.y - 22, e.y + 22, 28);
+                if (e.t < 0.55f && !e.hit) e.hit = strike(hero, c, world, e.x - HALF * 0.86f, e.x + HALF * 0.95f, e.y - 22, e.y + 22, CLEAVE);
                 if (e.hit && (c.touched == Combat.BLOCKED || c.touched == Combat.PARRIED)) { // 被挡开：刀打着旋弹回去
                     e.rot += 1.1f * e.dir;
                     home(e);
@@ -953,7 +1018,7 @@ final class Boss {
             case Edge.FALL:
                 trace(e);
                 e.y -= (2600 + 9000 * e.t) * dt;
-                if (!e.hit) e.hit = strike(hero, c, hx, hy, e.x - 34, e.x + 34, e.y - HALF, e.y + HALF * 0.8f, 30);
+                if (!e.hit) e.hit = strike(hero, c, world, e.x - 34, e.x + 34, e.y - HALF, e.y + HALF * 0.8f, NAIL);
                 if (e.y - HALF < floor - 34) {
                     e.y = floor + HALF - 34;
                     e.mode = Edge.STUCK;
@@ -995,7 +1060,7 @@ final class Boss {
 
     // ---------------------------------------------------------------- 黑日
 
-    private void stepOrb(Orb o, int i, float dt, Hero hero, Combat c, float hx, float hy) {
+    private void stepOrb(Orb o, int i, float dt, World world, Hero hero, Combat c) {
         o.a += o.speed * dt * (act == ORBS ? 2.4f : 1);
         float rx = o.r * (1.2f + 0.4f * pose[WIDE]) * M.cos(o.a), sn = M.sin(o.a);
         float ox = x + rx + lag[2] * 0.5f, oy = y + 300 + (i % 3 - 1) * 74 + pose[BOB] * 1.3f - sn * o.r * o.tilt;
@@ -1026,7 +1091,7 @@ final class Boss {
                 break;
             }
             case Orb.BOOM:
-                if (o.t < 0.14f) strike(hero, c, hx, hy, o.toX - BLAST_R * 0.8f, o.toX + BLAST_R * 0.8f, floor, floor + 110, 22);
+                if (o.t < 0.14f) strike(hero, c, world, o.toX - BLAST_R * 0.8f, o.toX + BLAST_R * 0.8f, floor, floor + 110, STARFALL);
                 if (o.t > BOOM) {
                     o.mode = Orb.HIDE;
                     o.t = 0;
@@ -1058,10 +1123,11 @@ final class Boss {
      * @param head 打在星瞳上：更疼
      * @return 实际掉了多少血；0 表示打不动
      */
+    @Override
     float hurt(float amount, boolean head, float away) {
         if (state != FIGHT || clock == struckAt) return 0; // 同一波冲击同时扫到头和身子，只算一次
         struckAt = clock;
-        amount *= (head ? 1.5f : 1) * (act == WEARY ? 1.4f : 1);
+        amount *= (head ? 1.5f : 1) * (act == WEARY ? 1.35f : 1);
         float gate = GATE[stage + 1], was = hp;
         hp = Math.max(gate, hp - amount);
         flash = Math.max(flash, M.clamp(0.07f + amount / 200, 0, 0.85f));
@@ -1070,8 +1136,8 @@ final class Boss {
         poseV[NOD] += away * (head ? 2.6f : 1.0f) * k;
         poseV[BOB] -= 60 * k;
         poseV[ROLL] += away * 1.6f * k;
-        poise += amount;
         if (hp <= gate) {
+            poise = 0;
             clear();
             act = REST;
             age = t = 0;
@@ -1079,11 +1145,8 @@ final class Boss {
             state = stage >= 3 ? SPENT : BREAK;
             if (stage >= 3) husked = true;
             if (stage >= 3) stage = 2;
-        } else if (poise > 1500 && act != WEARY && act != GLARE && act != EMBRACE) { // 被压着打，一口气没上来
-            poise = 0;
-            clear();
-            weary(1.5f);
-            stir = 1;
+        } else {
+            unsettle(amount / 1700);
         }
         return was - hp;
     }

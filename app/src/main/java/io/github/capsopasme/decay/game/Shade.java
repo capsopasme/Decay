@@ -10,7 +10,7 @@ package io.github.capsopasme.decay.game;
  * 坠日：悬到头顶钉下来，砸碎脚下的朽石，震波贴地跑；归墟：一轮小黑日把人往里拽；
  * 还日：轮到它让时间停住，四面插满刀，只留一个缺口；无昼：天光全灭，只剩一小圈亮处在走，出了圈就被蚀。
  */
-final class Shade {
+final class Shade extends Nemesis {
     static final float HP = 3800;
     static final float[] GATE = {HP, HP * 0.52f, 0};
     static final String NAME = "朔", LINE = "壳碎了，剩下的才是它";
@@ -31,15 +31,90 @@ final class Shade {
     private final Hooks hooks;
     private final Rng rng;
 
-    int state = ABSENT, act = STALK, stage;
-    float age, t, clock;
+    int state = ABSENT, act = STALK;
+
+    /** 每一招落在人身上的分量 */
+    private static final Strike CUTS = Strike.of("掠影", 22, Strike.KNOCK), DARTS = Strike.of("掠影·连", 20, Strike.FLINCH), REAL = Strike.of("分身·真", 26, Strike.KNOCK), FAKE = Strike.of("分身·影", 11, Strike.FLINCH),
+            FALLING = Strike.of("坠日", 34, Strike.LAUNCH), TREMOR = Strike.of("震波", 15, Strike.FLINCH), DRAG = Strike.of("归墟·刀", 18, Strike.FLINCH), CORE = Strike.dread("归墟·心", Strike.LAUNCH),
+            BLOOM = Strike.of("归墟·炸", 24, Strike.KNOCK), CAGE = Strike.of("还日", 58, Strike.LAUNCH), LURK = Strike.of("无昼·刀", 20, Strike.KNOCK), GLOOM = Strike.blight("无昼·蚀", Strike.FLINCH);
+
+    @Override
+    String title() {
+        return NAME;
+    }
+
+    @Override
+    String line() {
+        return LINE;
+    }
+
+    @Override
+    String[] moves() {
+        return MOVES;
+    }
+
+    @Override
+    String[] hints() {
+        return HINTS;
+    }
+
+    @Override
+    float[] gates() {
+        return GATE;
+    }
+
+    @Override
+    boolean open() {
+        return state == FIGHT;
+    }
+
+    @Override
+    boolean winding() {
+        if (act == SPLIT && images > 0 || act == PLUNGE && fallStep == 0) return true;
+        for (Line l : lines) if (l.mode == 1) return true;
+        return false;
+    }
+
+    @Override
+    boolean tough() {
+        return act != OPEN && act != SPLIT;
+    }
+
+    @Override
+    float faceX() {
+        return x;
+    }
+
+    @Override
+    void bodies(Foe chest, Foe head, int side) {
+        head.alive = false;
+        chest.head = false;
+        chest.alive = state == FIGHT && thin < 0.5f;
+        chest.core = 74;
+        chest.rx = 26;
+        chest.ry = 84;
+        chest.x = side * x;
+        chest.y = y - 94;
+    }
+
+    /** 架势散了：整个人沉下去，比平常的破绽长得多 */
+    @Override
+    void collapse() {
+        if (act == NIGHT || act == HALT && ringAge < 90) { // 天光没回来、刀还插着，收不住
+            poise = 0.95f;
+            broken = 0;
+            return;
+        }
+        for (Line l : lines) if (l.mode == 1) l.mode = 0;
+        if (mawAge < MAW_BURST) mawAge = 99;
+        gliding = false;
+        bareFor(2.4f);
+        flash = 1;
+    }
+
     /** 腰间那一点；脚尖在它下面 {@link #FOOT}，冠顶在上面约 56 */
     float x, y, vx, vy;
     static final float FOOT = 153;
-    float hp = HP, shown = HP;
-    int move;
-    float moveAge = 9;
-    boolean met;
 
     // ---------------------------------------------------------------- 身段
 
@@ -50,7 +125,7 @@ final class Shade {
     float arm, bladeRot, bladeShow, nod;
     private float wantArm, wantBlade, wantShow;
     /** 星瞳、吃痛的白闪、裂纹、怒意、散去 */
-    float open = 0.5f, flash, crack, rage, melt, heat;
+    float eye = 0.5f, flash, crack, rage, melt, heat;
     private float wantOpen = 0.5f;
     float haloX, haloY, haloSize = 1, haloShow = 1;
     /** 掌上那轮小黑日；慢半拍跟着手 */
@@ -78,7 +153,7 @@ final class Shade {
         /** 0 没有 1 亮着 2 正在斩 3 余痕 */
         int mode;
         boolean hit, ride;
-        float power;
+        Strike strike;
     }
 
     static final int LINES = 12;
@@ -129,20 +204,24 @@ final class Shade {
     Shade(long seed, Hooks hooks) {
         this.hooks = hooks;
         rng = new Rng(seed * 19 + 3);
+        hp = shown = HP;
         for (int i = 0; i < LINES; i++) lines[i] = new Line();
         java.util.Arrays.fill(sAge, 9);
         java.util.Arrays.fill(wt, 9);
     }
 
+    @Override
     boolean present() {
         return state != ABSENT;
     }
 
+    @Override
     boolean fighting() {
         return state == ARRIVE || state == FIGHT || state == RAGE;
     }
 
     /** 此刻咬得动 */
+    @Override
     boolean bare() {
         return state == FIGHT && act == OPEN;
     }
@@ -162,6 +241,7 @@ final class Shade {
         age = t = 0;
         stage = 0;
         hp = shown = HP;
+        poise = broken = 0;
         x = World.ABYSS + 420;
         y = 640;
         clear();
@@ -176,10 +256,12 @@ final class Shade {
     }
 
     /** 主角重聚：从当前这一段重来 */
+    @Override
     void retry() {
         if (state != FIGHT && state != RAGE) return;
         state = FIGHT;
         hp = shown = GATE[stage];
+        poise = 0;
         clear();
         go(STALK);
         wait = 1.8f;
@@ -245,6 +327,7 @@ final class Shade {
         t += dt;
         clock += dt;
         moveAge += dt;
+        settle(dt);
         evadeCd -= dt;
         flash = M.approach(flash, 0, 11, dt);
         heat = M.approach(heat, 0, 3.5f, dt);
@@ -265,7 +348,7 @@ final class Shade {
         for (Line l : lines) stepLine(l, dt, world, hero, c, px, py);
         for (int i = 0; i < WAVES; i++) stepWave(i, dt, world, hero, c, px, py);
         stepMaw(dt, world, hero, c, px, py);
-        stepRing(dt, hero, c, px, py);
+        stepRing(dt, world, hero, c);
         for (Line l : lines) // 刀顺着要走的那条线
             if (l.ride && (l.mode == 2 || l.mode == 1 && l.wind - l.t < 0.22f)) {
                 wantBlade = (float) Math.atan2(l.y0 - l.y1, l.x1 - l.x0);
@@ -282,7 +365,7 @@ final class Shade {
         arm = M.approach(arm, wantArm, 15, dt);
         bladeRot = turn(bladeRot, wantBlade, 17, dt);
         bladeShow = M.approach(bladeShow, wantShow, wantShow > bladeShow ? 18 : 7, dt);
-        open = M.approach(open, wantOpen, 10, dt);
+        eye = M.approach(eye, wantOpen, 10, dt);
         if (state != FALL) {
             rage = M.approach(rage, act == NIGHT || state == RAGE ? 1 : 0.5f * stage, 3, dt);
             crack = M.approach(crack, act == OPEN ? 0.85f : 0.10f + 0.28f * stage, act == OPEN ? 9 : 4, dt);
@@ -577,7 +660,7 @@ final class Shade {
 
     // ---- 掠影
 
-    private Line line(float x0, float y0, float x1, float y1, float wind, float power, boolean ride) {
+    private Line line(float x0, float y0, float x1, float y1, float wind, Strike strike, boolean ride) {
         Line best = lines[0];
         for (Line l : lines) if (l.mode == 0) {
             best = l;
@@ -592,15 +675,15 @@ final class Shade {
         best.mode = 1;
         best.hit = false;
         best.ride = ride;
-        best.power = power;
+        best.strike = strike;
         hooks.omen(DRAW, (x0 + x1) / 2, (y0 + y1) / 2, 0);
         return best;
     }
 
     /** 穿过人那一点的一条线，角度 a（世界方向） */
-    private Line across(float px, float py, float a, float wind, float power, boolean ride) {
+    private Line across(float px, float py, float a, float wind, Strike strike, boolean ride) {
         float c = M.cos(a), s = M.sin(a), back = 400, on = 400;
-        return line(px - c * back, py - s * back, px + c * on, py + s * on, wind, power, ride);
+        return line(px - c * back, py - s * back, px + c * on, py + s * on, wind, strike, ride);
     }
 
     private float lastAngle;
@@ -615,20 +698,20 @@ final class Shade {
 
     private void slash(float dt, World world, Hero hero, float px, float py) {
         count = stage == 0 ? 3 : 5;
-        float lead = hero.vx * world.side * 0.10f, cy = py + (hero.state == Hero.SLIDE ? 40 : 78);
+        float lead = hero.vx * world.side * 0.10f, cy = py + 78;
         wantShow = 1;
         wantOpen = 0.9f;
         if (stage == 0) { // 一刀一刀来
             float gap = 0.62f;
             if (done < count && t >= done * gap) {
-                Line l = across(px + lead, cy, angle(), done == 0 ? 0.50f : 0.40f, 22, true);
+                Line l = across(px + lead, cy, angle(), done == 0 ? 0.50f : 0.40f, CUTS, true);
                 blink(l.x0, l.y0);
                 done++;
             }
             if (done >= count && t > (count - 1) * gap + 0.40f + 0.30f) bareFor(1.0f);
         } else { // 五道线先一口气亮出来，再依次斩过去
             if (done < count && t >= done * 0.13f) {
-                Line l = across(px + lead * (0.6f + done * 0.5f) + rng.range(-30, 30), cy + rng.range(-20, 20), angle(), 0.72f + done * 0.05f, 20, true);
+                Line l = across(px + lead * (0.6f + done * 0.5f) + rng.range(-30, 30), cy + rng.range(-20, 20), angle(), 0.72f + done * 0.05f, DARTS, true);
                 if (done == 0) blink(l.x0, l.y0);
                 done++;
             }
@@ -637,11 +720,8 @@ final class Shade {
     }
 
     /** 从 (ax,ay) 到 (bx,by) 扫过去，碰没碰到人 */
-    private boolean cut(Hero h, Combat c, float px, float py, float ax, float ay, float bx, float by, float wide, float power) {
-        float cy = py + (h.state == Hero.SLIDE ? 32 : 74), dx = bx - ax, dy = by - ay, d2 = dx * dx + dy * dy + 1e-3f;
-        float u = M.clamp(((px - ax) * dx + (cy - ay) * dy) / d2, 0, 1), qx = ax + dx * u - px, qy = (ay + dy * u - cy) * (h.state == Hero.SLIDE ? 1.7f : 0.62f);
-        if (M.hypot(qx, qy) > wide) return false;
-        boolean landed = c.wound(M.sign(h.x * px) * (px + M.clamp(qx - dx * 0.02f, -60, 60)), cy + M.clamp(qy, -50, 50), power);
+    private boolean cut(Hero h, Combat c, World world, float ax, float ay, float bx, float by, float wide, Strike s) {
+        boolean landed = sweep(h, c, world, ax, ay, bx, by, wide, s);
         if (landed && c.touched == Combat.PARRIED) parried();
         return landed;
     }
@@ -664,11 +744,11 @@ final class Shade {
                     glideTo(l.x1, l.y1, CUT_TIME * 1.5f, 0, true);
                     wantFace = face = l.x1 > l.x0 ? 1 : -1;
                 }
-                hooks.omen(CUT, px, py + 70, l.power / 30);
+                hooks.omen(CUT, px, py + 70, l.strike.cost / 30);
             }
         } else if (l.mode == 2) {
             float a = M.clamp((was) / CUT_TIME, 0, 1), b = M.clamp(l.t / CUT_TIME, 0, 1);
-            if (!l.hit) l.hit = cut(h, c, px, py, M.lerp(l.x0, l.x1, a), M.lerp(l.y0, l.y1, a), M.lerp(l.x0, l.x1, b), M.lerp(l.y0, l.y1, b), 36, l.power);
+            if (!l.hit) l.hit = cut(h, c, world, M.lerp(l.x0, l.x1, a), M.lerp(l.y0, l.y1, a), M.lerp(l.x0, l.x1, b), M.lerp(l.y0, l.y1, b), 36, l.strike);
             if (l.t >= CUT_TIME) {
                 l.mode = 3;
                 l.t = 0;
@@ -716,7 +796,7 @@ final class Shade {
             wantOpen = 1;
         } else if (images > 0) { // 一齐扑进来
             for (int i = 0; i < images; i++) {
-                Line l = line(ix[i], iy[i], 2 * splitX - ix[i], 2 * splitY - iy[i], 0.0f, i == real ? 26 : 11, false);
+                Line l = line(ix[i], iy[i], 2 * splitX - ix[i], 2 * splitY - iy[i], 0.0f, i == real ? REAL : FAKE, false);
                 l.t = 0;
             }
             float tx = 2 * splitX - ix[real], ty = airY(world, tx, 2 * splitY - iy[real]);
@@ -757,7 +837,7 @@ final class Shade {
             gliding = false;
             y -= (3000 + 5200 * t) * dt;
             wantRot = 0;
-            if (!dropHit) dropHit = cut(hero, c, px, py, x, was - FOOT, x, y - FOOT, 42, 34);
+            if (!dropHit) dropHit = cut(hero, c, world, x, was - FOOT, x, y - FOOT, 42, FALLING);
             if (act != PLUNGE) return; // 被弹开了
             World.Mass m = world.under(x * world.side, was - FOOT + 4);
             if (m != null && m.topAt(x) >= y - FOOT) {
@@ -820,7 +900,7 @@ final class Shade {
         }
         wy[i] = g;
         if (Math.abs(px - wx[i]) < 34 && py < g + 56 && py > g - 30) {
-            if (c.wound(h.x, g + 30, 15)) wt[i] = 9;
+            if (c.wound(h.x, g + 30, TREMOR)) wt[i] = 9;
         }
     }
 
@@ -840,7 +920,7 @@ final class Shade {
         // 一边拽，一边还有刀
         float[] when = stage == 0 ? new float[]{1.3f, 2.4f} : new float[]{1.0f, 1.8f, 2.6f};
         if (done < when.length && mawAge > when[done] && mawAge < MAW_PULL) {
-            across(px + hero.vx * world.side * 0.12f + tug * 0.42f, py + 78, angle(), 0.50f, 18, false);
+            across(px + hero.vx * world.side * 0.12f + tug * 0.42f, py + 78, angle(), 0.50f, DRAG, false);
             done++;
         }
         if (mawAge > MAW_END) bareFor(1.0f);
@@ -859,12 +939,11 @@ final class Shade {
                 if (world.solid(nx, h.y + 30) == null && world.solid(nx, h.y + 90) == null) h.x = world.inside(nx);
                 if (!h.grounded) h.y += dy / d * pull * 0.8f * dt;
             }
-            if (d < 62 && !mawHit) mawHit = c.wound(h.x + 30 * M.sign(dx * world.side), mawY, -1);
+            if (d < 62 && !mawHit) mawHit = c.wound(h.x + 30 * M.sign(dx * world.side), mawY, CORE);
             if (d > 200) mawHit = false;
         }
         if (mawAge >= MAW_BURST && mawAge - dt < MAW_BURST) hooks.omen(BURST, mawX, mawY, 1);
-        float r = burstR();
-        if (r > 0 && Math.abs(d - r) < 46 && !mawHit) mawHit = c.wound(h.x + 40 * M.sign(dx * world.side), py + 74, 24);
+        if (!mawHit) mawHit = ring(h, c, world, mawX, mawY, burstR(), 46, BLOOM);
     }
 
     /** 炸开的那一圈此刻多大 */
@@ -901,7 +980,7 @@ final class Shade {
         return d <= 1 || d == BLADES - 1;
     }
 
-    private void stepRing(float dt, Hero h, Combat c, float px, float py) {
+    private void stepRing(float dt, World world, Hero h, Combat c) {
         if (ringAge > 90) return;
         ringAge += dt;
         if (stasis > 0 && (stasis -= dt) <= 0) hooks.omen(RESUME, x, y, 1);
@@ -912,7 +991,7 @@ final class Shade {
         for (int i = 0; i < BLADES && !ringHit; i++) {
             if (missing(i)) continue;
             float a = i * M.TAU / BLADES, r0 = M.lerp(RING, -60, was * was), r1 = M.lerp(RING, -60, u * u);
-            ringHit = cut(h, c, px, py, ringX + M.cos(a) * (r0 - 60), ringY + M.sin(a) * (r0 - 60), ringX + M.cos(a) * (r1 - 90), ringY + M.sin(a) * (r1 - 90), 26, 58);
+            ringHit = cut(h, c, world, ringX + M.cos(a) * (r0 - 60), ringY + M.sin(a) * (r0 - 60), ringX + M.cos(a) * (r1 - 90), ringY + M.sin(a) * (r1 - 90), 26, CAGE);
         }
     }
 
@@ -952,11 +1031,11 @@ final class Shade {
             chill = lost ? chill + dt : Math.max(0, chill - 2.2f * dt);
             if (chill > 1.1f) {
                 chill = 0.15f;
-                c.wound(hero.x, py + 74, -1);
+                c.wound(hero.x, py + 74, GLOOM);
             }
             if (t > nextCut && t < NIGHT_TIME - 0.9f) {
                 nextCut += rng.range(1.5f, 2.1f);
-                Line l = across(px + hero.vx * world.side * 0.12f, py + 78, angle(), 0.62f, 20, true);
+                Line l = across(px + hero.vx * world.side * 0.12f, py + 78, angle(), 0.62f, LURK, true);
                 blink(l.x0, l.y0);
             }
         } else {
@@ -972,6 +1051,7 @@ final class Shade {
 
     // ---------------------------------------------------------------- 挨打
 
+    @Override
     void parried() {
         if (state != FIGHT || act == OPEN) return;
         hooks.omen(PARRY, x, y, 1);
@@ -982,10 +1062,12 @@ final class Shade {
             bareFor(1.15f);
         }
         hit(70, 1);
+        unsettle(0.26f);
     }
 
     /** @return 实际掉了多少血；没破绽时只是蹭破点皮 */
-    float hurt(float amount, float away) {
+    @Override
+    float hurt(float amount, boolean head, float away) {
         if (state != FIGHT || clock == struckAt) return 0;
         struckAt = clock;
         float k = act == OPEN ? 1.15f : 0.20f;
@@ -1000,6 +1082,7 @@ final class Shade {
         if (act == OPEN) x += away * Math.min(16, amount * 0.16f);
         rotV += away * 5 * Math.min(1, amount / 50) * (k > 0.5f ? 1 : 0.3f);
         if (interrupted && state == FIGHT && act == SPLIT) bareFor(1.7f);
+        if (state == FIGHT && amount < 400) unsettle(amount / (act == OPEN ? 1500 : 1100));
         return took;
     }
 
@@ -1008,6 +1091,7 @@ final class Shade {
         hp = Math.max(gate, hp - amount);
         flash = Math.max(flash, M.clamp(0.10f + amount / 130, 0, 0.9f) * bright);
         if (hp <= gate) {
+            poise = 0;
             clear();
             age = t = 0;
             act = STALK;

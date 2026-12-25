@@ -218,7 +218,7 @@ final class ShadePaint {
         if (s.melt < 0.3f) rim(g, 0.5f * s.show * (1 - s.thin), s.act == Shade.OPEN ? 0xFFC8B0 : 0xFF5A66);
         paint(g, s.show, s.crack, s.melt);
         if (s.bladeShow > 0.02f) blade(g, s.x, s.y, s.face, s.bladeRot, s.bladeShow);
-        eye(g, s.open);
+        eye(g, s.eye);
         orb(g);
         if (s.thin > 0.02f) { // 收成的那一线
             float h = 150 + 260 * s.thin;
@@ -434,7 +434,7 @@ final class ShadePaint {
             if (l.mode < 2) continue;
             float x0 = v.sx(l.x0, 0), y0 = v.sy(l.y0, 0), x1 = v.sx(l.x1, 0), y1 = v.sy(l.y1, 0);
             float b = l.mode == 2 ? M.clamp(l.t / Shade.CUT_TIME, 0, 1) : 1, u = l.mode == 3 ? l.t / Shade.SCAR : 0, a = u == 0 ? 0 : M.smooth(0, 1, u) * 0.6f, fade = 1 - u;
-            float sx = M.lerp(x0, x1, a), sy = M.lerp(y0, y1, a), ex = M.lerp(x0, x1, b), ey = M.lerp(y0, y1, b), mx = M.lerp(sx, ex, 0.62f), my = M.lerp(sy, ey, 0.62f), wide = (l.power > 15 ? 17 : 10) * fade * fade;
+            float sx = M.lerp(x0, x1, a), sy = M.lerp(y0, y1, a), ex = M.lerp(x0, x1, b), ey = M.lerp(y0, y1, b), mx = M.lerp(sx, ex, 0.62f), my = M.lerp(sy, ey, 0.62f), wide = (l.strike.cost > 15 ? 17 : 10) * fade * fade;
             for (int k = 0; k < 3; k++) { // 一枚两头尖的柳叶：外红、中黑、芯白
                 float w = wide * (k == 0 ? 1.9f : k == 1 ? 1.05f : 0.32f);
                 int c = M.alpha(k == 0 ? 0xB0E01C34 : k == 1 ? 0xF0100308 : 0xFFFFF0E8, fade);
@@ -514,7 +514,7 @@ final class ShadePaint {
         if (shade.dark < 0.05f || !shade.present()) return;
         s = shade;
         v = view;
-        glint(g, v.sx(s.eyeX(), 0), v.sy(s.eyeY(), 0), 0.24f, s.open, s.dark * (1 - s.thin));
+        glint(g, v.sx(s.eyeX(), 0), v.sy(s.eyeY(), 0), 0.24f, s.eye, s.dark * (1 - s.thin));
         batch.begin(g, as.soft, true);
         for (World.Mass m : world.list) { // 黑里还剩崖沿上一线余烬，看得见往哪儿落脚
             if (m.x1 < World.ABYSS - 2000 || m.x0 > World.ABYSS + 2000 || !m.here()) continue;
