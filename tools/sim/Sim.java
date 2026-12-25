@@ -1457,7 +1457,7 @@ public final class Sim {
                 }
             }
         }
-        int moves = (1 << Hero.NAMES.length) - 1 & ~(1 << Hero.DOWN); // 倒地少见（乱按多半就受身了），另有一处专门测它
+        int moves = (1 << Hero.NAMES.length) - 1 & ~(1 << Hero.DOWN | 1 << Hero.THROWN); // 掀飞、倒地只有 BOSS 的重招才有，另有一处专门测
         check((kinds & 7) == 7, "有小怪没出现过 " + kinds);
         check((seen & moves) == moves, "有招式从没出现过 mask=" + Integer.toBinaryString(seen));
         System.out.printf("演示里平均每分钟挨打 %.1f 次%n", wounds / (demos * 1.5f));
