@@ -37,7 +37,7 @@ public final class Preview {
         float fps = Float.parseFloat(args[3]);
         List<float[]> script = new ArrayList<>();
         if (args.length > 4 && !args[4].isEmpty()) {
-            String names = "jump,down,dash,hold,release,atk,hat,ghost,lotus,ult,left,right,stop,walkl,walkr,map,";
+            String names = "jump,down,dash,hold,release,atk,hat,ghost,lotus,ult,left,right,stop,walkl,walkr,map,guard,unguard,back,";
             for (String step : args[4].split(",")) {
                 String[] p = step.split(":");
                 script.add(new float[]{Float.parseFloat(p[0]), List.of(names.split(",")).indexOf(p[1])});
@@ -78,6 +78,8 @@ public final class Preview {
         String at = System.getProperty("at", ""); // 例：-Dat=7000,0 从地图上这一处开始
         if (!at.isEmpty()) game.start(Float.parseFloat(at.split(",")[0]), Float.parseFloat(at.split(",")[1]));
         String duel = System.getProperty("duel", ""); // 例：-Dduel=1,4 直接和「晦」打第二段、先看合抱；第二个数给 -1 由它自己挑，0 站着不动
+        String abyss = System.getProperty("abyss", ""); // 例：-Dabyss=0,1 直接进领域和「朔」打
+        if (!abyss.isEmpty()) game.fall(Integer.parseInt(abyss.split(",")[0]), Integer.parseInt(abyss.split(",")[1]));
         if (!duel.isEmpty()) game.duel(Integer.parseInt(duel.split(",")[0]), Integer.parseInt(duel.split(",")[1]));
         try (DataOutputStream out = new DataOutputStream(new BufferedOutputStream(new FileOutputStream(args[1]), 1 << 20))) {
             RecordGfx g = new RecordGfx(out);

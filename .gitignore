@@ -8,3 +8,4 @@ __pycache__/
 tools/art/*.jpeg
 tools/art/cloak.png
 tools/art/boss_*.png
+tools/art/shade.png

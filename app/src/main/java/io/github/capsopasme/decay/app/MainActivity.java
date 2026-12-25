@@ -18,7 +18,7 @@ public final class MainActivity extends Activity {
         // 画面铺到挖孔和系统栏底下；安卓 15 起是默认行为，13、14 要自己说
         getWindow().setDecorFitsSystemWindows(false);
         view = new GameView(this);
-        view.begin(getIntent().getStringExtra("at"), getIntent().getStringExtra("duel"));
+        view.begin(getIntent().getStringExtra("at"), getIntent().getStringExtra("duel"), getIntent().getStringExtra("abyss"));
         setContentView(view);
         highRefresh();
     }

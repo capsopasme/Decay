@@ -24,6 +24,8 @@ final class HeroBody {
     float stir;
     /** 脚下地面的高度，披风不会垂进地里 */
     float floor = -1e9f;
+    /** 裹紧斗篷护身：0 照常，1 裹成一枚茧；{@link Game} 每步给出要不要裹 */
+    boolean hugging;
     /** 斗笠掷出去了 */
     boolean hatAway;
     private float smokeClock;
@@ -126,6 +128,11 @@ final class HeroBody {
         float low = groundInk * 105; // 疾走时大氅压低，让出甩在身后的双臂
 
         robe.stir = lining.stir = stir;
+        robe.wrap = M.clamp(robe.wrap + (hugging ? Verlet.H / 0.055f : -Verlet.H / 0.16f), 0, 1); // 收是一瞬，放是一抖
+        lining.wrap = robe.wrap;
+        float footX = (rig.x(Rig.AN_N) + rig.x(Rig.AN_F)) / 2, footY = Math.min(rig.y(Rig.AN_N), rig.y(Rig.AN_F)) - 4;
+        robe.hug(rig.x(Rig.NECK) + 1, rig.y(Rig.NECK) + 7, rig.x(Rig.PELVIS) + 4, rig.y(Rig.PELVIS), footX + 2, footY);
+        lining.hug(rig.x(Rig.NECK) + 5, rig.y(Rig.NECK) - 2, rig.x(Rig.PELVIS) + 11, rig.y(Rig.PELVIS), footX + 8, footY - 3); // 内衬垫在身前，前襟不透光
         // 平时收着，激荡时猛然铺开；开得快、合得慢
         float want = 0.70f - 0.10f * groundInk + 0.56f * stir + 0.42f * wings + 0.10f * spread;
         robe.open = M.approach(robe.open, want, want > robe.open ? 16 : 2.6f, Verlet.H);
@@ -222,6 +229,7 @@ final class HeroBody {
         out[1] = y;
     }
 
+    private boolean limbs;
     private final float[] fw = new float[2], up = new float[2];
 
     final Soul soul = new Soul();
@@ -473,7 +481,7 @@ final class HeroBody {
         float torsoZ = rig.z(Rig.CHEST);
         boolean nFront = rig.z(Rig.EL_N) >= torsoZ - 2, fFront = rig.z(Rig.EL_F) > torsoZ + 4;
         Sleeve sn = full ? sleeveN : null, sf = full ? sleeveF : null;
-        if (full) { // 残影不带手脚：一排叠起来只会显乱
+        if (full || limbs) { // 成排的残影不带手脚：叠起来只会显乱
             if (!fFront) arm(g, v, rig, Rig.SH_F, sf, far, FAR, far);
             if (!nFront) arm(g, v, rig, Rig.SH_N, sn, far, FAR, far);
             leg(g, v, rig, Rig.HIP_FAR, far, FAR);
@@ -481,21 +489,21 @@ final class HeroBody {
         }
         if (full) {
             skirt.draw(g, v, as, soul, stir, near);
-            streamers[1].draw(g, v, as.soft);
+            if (robe.wrap < 0.30f && gone < 0.3f) streamers[1].draw(g, v, as.soft);
         }
         torso(g, v, rig, near);
         // 手垂着时领巾盖在肩上，抬起来的手则在脸前面
         boolean raised = rig.y(Rig.HAND_N) > rig.y(Rig.NECK) - 6 * S;
-        if (full && nFront && !raised) arm(g, v, rig, Rig.SH_N, sn, near, NEAR, near);
+        if ((full || limbs) && nFront && !raised) arm(g, v, rig, Rig.SH_N, sn, near, NEAR, near);
         shawl(g, v, rig, near);
         head(g, v, rig, near);
-        if (full && fFront) arm(g, v, rig, Rig.SH_F, sf, near, MID, near);
-        if (full && nFront && raised) arm(g, v, rig, Rig.SH_N, sn, near, NEAR, near);
+        if ((full || limbs) && fFront) arm(g, v, rig, Rig.SH_F, sf, near, MID, near);
+        if ((full || limbs) && nFront && raised) arm(g, v, rig, Rig.SH_N, sn, near, NEAR, near);
     }
 
     /** 身周一圈极淡的魂光，缓缓起伏 */
     private void halo(Gfx g, View v, Rig rig) {
-        float k = 0.85f + 0.15f * M.sin(v.clock * 1.3f);
+        float k = (0.85f + 0.15f * M.sin(v.clock * 1.3f)) * (1 - soul.melt * 0.8f);
         g.glow(px(v, rig, Rig.CHEST), py(v, rig, Rig.CHEST), 104 * k, M.alpha(0x2E6A3CD8, 0.7f + 0.3f * stir), false);
         g.glow(px(v, rig, Rig.PELVIS), py(v, rig, Rig.PELVIS), 86 * k, 0x204A2CA0, false);
     }
@@ -508,15 +516,27 @@ final class HeroBody {
         eye(g, v, rig);
     }
 
+    /** 0 人在这儿；1 整个人化进墨里，什么也不剩（瞬影的路上） */
+    float gone;
+
     void draw(Gfx g, View v, Rig rig) {
         soul.time = v.clock % 64;
         smoke.upload();
         drawSmoke(g, v, 0.72f);
+        if (gone > 0.985f) return;
+        float here = 1 - gone;
+        int ink = M.alpha(0xFFFFFFFF, here);
         halo(g, v, rig);
-        lining.draw(g, v, as, soul, 0xFF8C80AC);
-        streamers[0].draw(g, v, as.soft); // 压在大氅底下，只在侧身时露一线
-        robe.draw(g, v, as, soul, 0xFFFFFFFF);
-        body(g, v, rig, true, 0xFFFFFFFF, 1);
+        lining.draw(g, v, as, soul, M.alpha(0xFF8C80AC, here));
+        boolean over = robe.wrap > 0.30f; // 裹起来的时候斗篷在身前，绦带也一并收在里头
+        if (!over && gone < 0.3f) streamers[0].draw(g, v, as.soft); // 压在大氅底下，只在侧身时露一线
+        if (!over) robe.draw(g, v, as, soul, ink);
+        body(g, v, rig, true, 0xFFFFFFFF, here);
+        if (over) {
+            robe.draw(g, v, as, soul, ink);
+            shawl(g, v, rig, ink);
+            head(g, v, rig, ink);
+        }
         eye(g, v, rig);
     }
 
@@ -559,6 +579,7 @@ final class HeroBody {
 
     /** 笠檐下的一点紫瞳，只有光，不拖尾 */
     private void eye(Gfx g, View v, Rig rig) {
+        if (soul.melt > 0.9f) return;
         float[] e = eyePos(rig);
         float x = v.sx(e[0], 0), y = v.sy(e[1], 0), pulse = 0.88f + 0.12f * M.sin(v.clock * 5);
         g.glow(x, y, 9 * pulse, 0x9A8A30FF, true);
@@ -572,6 +593,8 @@ final class HeroBody {
         final Rig rig = new Rig();
         final float[] cape = new float[Mantle.N * Mantle.ROWS * 3], face = new float[Mantle.N];
         float age = 1e9f, life = 0.3f, strength = 0.5f;
+        /** 瞬影留下的那一道：手脚俱全、原样立着，然后碎成墨 */
+        boolean whole;
         int tint;
     }
 
@@ -581,9 +604,21 @@ final class HeroBody {
         robe.copyFace(ghost.face);
         ghost.age = 0;
         ghost.tint = tint;
+        ghost.whole = false;
     }
 
     void drawGhost(Gfx g, View v, Ghost ghost, float alpha) {
+        if (ghost.whole) {
+            float melt = soul.melt, u = ghost.age / ghost.life;
+            soul.melt = 0.10f + 0.86f * u;
+            int c = M.alpha(ghost.tint, 1 - 0.35f * u);
+            robe.mesh(g, v, as, soul, ghost.cape, ghost.face, c, 1);
+            limbs = true;
+            body(g, v, ghost.rig, false, c, 1 - 0.35f * u);
+            limbs = false;
+            soul.melt = melt;
+            return;
+        }
         robe.mesh(g, v, as, soul, ghost.cape, ghost.face, M.alpha(ghost.tint, alpha), 1);
         float melt = soul.melt;
         soul.melt = 0.55f;

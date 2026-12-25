@@ -34,13 +34,17 @@ final class GameView extends View implements Choreographer.FrameCallback {
 
     /**
      * 从地图某处、或者直接从「晦」的某一段开始，模拟器上测试用。
-     * 例：adb shell am start -n …/.app.MainActivity --es at 30500,2100 --es duel 2,6
+     * 例：adb shell am start -n …/.app.MainActivity --es at 30500,2100 --es duel 2,6，或者 --es abyss 1,5 直接进领域
      */
-    void begin(String at, String duel) {
+    void begin(String at, String duel, String abyss) {
         try {
             if (at != null) {
                 String[] p = at.split(",");
                 game.start(Float.parseFloat(p[0]), Float.parseFloat(p[1]));
+            }
+            if (abyss != null) {
+                String[] p = abyss.split(",");
+                game.fall(Integer.parseInt(p[0]), Integer.parseInt(p[1]));
             }
             if (duel != null) {
                 String[] p = duel.split(",");

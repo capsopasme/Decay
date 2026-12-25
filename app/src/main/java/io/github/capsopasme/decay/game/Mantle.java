@@ -24,6 +24,35 @@ final class Mantle {
     float open = 0.8f;
     private float slow, quick, flow;
 
+    /** 裹紧：0 照常飘着，1 整幅披风收拢在身前，裹成一枚茧。茧沿着颈、腰、踝这条中线竖着立 */
+    float wrap;
+    private final float[] axis = new float[6];
+    private static final float[] GIRTH = {12, 25, 33, 35, 32, 27, 22, 15};
+
+    /** 茧的中线：颈、胯、两踝之间（世界坐标） */
+    void hug(float nx, float ny, float px, float py, float fx, float fy) {
+        axis[0] = nx;
+        axis[1] = ny;
+        axis[2] = px;
+        axis[3] = py;
+        axis[4] = fx;
+        axis[5] = fy;
+    }
+
+    /** 茧上的一点：along 从领口到下摆，across 从背后到身前 */
+    private void cocoon(float along, float across, float fat, float[] out) {
+        float s = M.clamp(along + (across - 0.5f) * 0.10f, 0, 1), k = s * 2, y = s < 0.5f ? M.lerp(axis[1], axis[3], k) : M.lerp(axis[3], axis[5], k - 1);
+        float x = s < 0.5f ? M.lerp(axis[0], axis[2], k) : M.lerp(axis[2], axis[4], k - 1), g = s * (GIRTH.length - 1);
+        int i = Math.min(GIRTH.length - 2, (int) g);
+        float w = M.lerp(GIRTH[i], GIRTH[i + 1], g - i) * fat * (1 + 0.035f * M.sin(quick * 1.7f + s * 9));
+        // 布不是平贴上去的：从背后绕到身前，靠边的地方折叠得密
+        float a = (across - 0.5f) * 2, bend = M.sin(a * 1.32f) / M.sin(1.32f);
+        out[0] = x + bend * w + 3.5f * M.sin(s * 5.2f + 1 + across * 2.2f);
+        out[1] = y - (across - 0.5f) * 9 * s;
+    }
+
+    private final float[] point = new float[2];
+
     /** 每一段布面朝哪：1 正面朝外；转身的一瞬是 -1，随后从领口到梢依次翻回来 */
     private final float[] face = new float[N];
     private float turned = 9;
@@ -220,6 +249,22 @@ final class Mantle {
                 xy[k * 2] = view.sx(midX[i] + nx * across, z);
                 xy[k * 2 + 1] = view.sy(midY[i] + ny * across, z);
                 colors[k] = M.mix(0xFF000000, tint, lit) & 0xFFFFFF | tint & 0xFF000000;
+            }
+        }
+        if (wrap > 0.01f && p == v.p) {
+            float k = wrap * wrap * (3 - 2 * wrap);
+            for (int i = 0; i < N; i++) {
+                for (int r = 0; r < ROWS; r++) {
+                    int o = i * ROWS + r;
+                    float across = r / (ROWS - 1f);
+                    // 下摆先甩过来，领口后收紧；一边收一边旋
+                    float late = M.clamp(k * 1.35f - 0.35f * (1 - i / (N - 1f)), 0, 1);
+                    cocoon(i / (N - 1f), across, 1 + 0.9f * (1 - late), point);
+                    xy[o * 2] = M.lerp(xy[o * 2], view.sx(point[0], 0), late);
+                    xy[o * 2 + 1] = M.lerp(xy[o * 2 + 1], view.sy(point[1], 0), late);
+                    float lit = 0.56f + 0.44f * M.smooth(0.15f, 0.78f, across) - 0.18f * M.smooth(0.86f, 1, across);
+                    colors[o] = M.mix(colors[o], M.mix(0xFF000000, tint, lit), late) & 0xFFFFFF | tint & 0xFF000000;
+                }
             }
         }
         int q = (N * 2 / 3 * ROWS + MID) * 2, w = MID * 2, t0 = N / 2 * ROWS * 2, t1 = (N / 2 * ROWS + ROWS - 1) * 2;

@@ -20,8 +20,12 @@ final class Combat {
         /** 蚀日：时间重新流动，断了的东西这才断开 */
         void cleaved();
 
-        /** 主角挨了一下；返回 false 表示这一下不算数（无敌、闪避中） */
-        boolean wounded(float x, float y);
+        /**
+         * 有一记打到了主角身上，分量见 {@link Strike}。
+         *
+         * @return {@link #MISS} 不算数（无敌、闪避中），{@link #HURT} 伤到了，{@link #BLOCKED} 挡住，{@link #PARRIED} 借势弹开，{@link #SMASHED} 挡是挡了、体力被打空
+         */
+        int wounded(float x, float y, Strike s);
 
         /** 踩着怒菇的伞弹起来 */
         void bounced(float x, float y);
@@ -29,9 +33,16 @@ final class Combat {
         /** 怒菇落地，孢子喷开 */
         void spored(float x, float y);
 
-        /** 打在「晦」身上；away 是把它往哪边推（真实方向），返回实际掉了多少血 */
+        /** 趁势反击的那一下打中了 */
+        void riposted(float x, float y);
+
+        /** 打在 BOSS 身上；away 是把它往哪边推（真实方向），返回实际掉了多少血 */
         float carved(float amount, boolean head, float x, float y, float away, int weight);
     }
+
+    static final int MISS = 0, HURT = 1, BLOCKED = 2, PARRIED = 3, SMASHED = 4;
+    /** 上一次碰到主角的结果 */
+    int touched;
 
     static final int FOES = 14, BLADES = 30, SHREDS = 200, SPORES = 4;
     static final float[] COOLDOWN = {4f, 5f, 7f};
@@ -113,15 +124,11 @@ final class Combat {
     /** 出手点按体型缩放 */
     private static final float U = Rig.S / 0.84f;
 
-    /** 「晦」站到了哪儿、打不打得着；坐标是真实坐标 */
-    void face(Boss b, int side) {
-        for (int i = 0; i < 2; i++) {
-            Foe d = foes[FOES - 2 + i];
-            d.alive = b.open();
-            d.x = side * (d.head ? b.eyeX() : b.x);
-            d.y = d.head ? b.eyeY() - Boss.CHEST : b.floor;
-        }
-        quiet = b.present();
+    /** BOSS 站到了哪儿、打不打得着 */
+    void face(Nemesis n, int side) {
+        n.bodies(foes[FOES - 2], foes[FOES - 1], side);
+        quiet = n.present();
+        if (!quiet) foes[FOES - 2].alive = foes[FOES - 1].alive = false;
     }
 
     /** 蚀顶的主人在场，别的小东西都不敢靠近 */
@@ -242,7 +249,7 @@ final class Combat {
                     b.oy = hit.kind == Foe.CORE ? b.y - hit.y : M.clamp(b.y - hit.y, 14, 100);
                     b.tilt = rng.range(-0.22f, 0.22f);
                     hooks.pierced(hit.x + b.ox, hit.y + b.oy);
-                    damage(hit, b.needle ? 6 : 30, b.needle ? 0 : 1, (b.needle ? 26 : 120) * way, 0);
+                    damage(hit, b.needle ? 6 : 26, b.needle ? 0 : 1, (b.needle ? 26 : 120) * way, 0);
                 } else if (Math.abs(b.x - b.fromX) > 1500) {
                     b.phase = Blade.NONE;
                 } else if (world.solid(b.x, b.y) != null) { // 钉在石壁上，溅一点火星
@@ -259,7 +266,7 @@ final class Combat {
                     float r = b.needle ? 40 : 95;
                     for (Foe d : foes) {
                         if (d.alive && (d.kind == Foe.CORE ? d == b.target : d.gap(b.x, b.y) < r)) {
-                            damage(d, b.needle ? 6 : 26, b.needle ? 0 : 2, (d.x - b.x) * 1.5f + 40, b.needle ? 0 : 150);
+                            damage(d, b.needle ? 6 : 20, b.needle ? 0 : 2, (d.x - b.x) * 1.5f + 40, b.needle ? 0 : 150);
                         }
                     }
                 }
@@ -361,14 +368,15 @@ final class Combat {
     void step(float real, float flow, World world, Hero hero) {
         float dt = real * flow, hx = hero.x, hy = hero.y;
         for (int i = 0; i < 3; i++) cool[i] -= dt;
-        if (ultAge < 0) energy = Math.min(1, energy + dt * 0.05f);
+        if (ultAge < 0) energy = Math.min(1, energy + dt * (world.inside ? 0.012f : 0.05f)); // 领域里没有日头可借，只能从它身上讨
         if (flow > 0) populate(world, hero);
         lull -= dt;
-        for (Foe d : foes) d.step(dt, world, hero, this);
+        riposte -= dt;
+        for (Foe d : foes) d.step(dt * tempo, world, hero, this);
         for (int i = 0; i < SPORES; i++) {
             if (sporeAge[i] >= SPORE_TIME) continue;
             sporeAge[i] += dt;
-            if (sporeAge[i] > 0.12f && sporeAge[i] < SPORE_TIME * 0.7f && Math.abs(hx - sporeX[i]) < 58 && hy < sporeY[i] + 46 && hy > sporeY[i] - 40) wound(sporeX[i], sporeY[i] + 30);
+            if (sporeAge[i] > 0.12f && sporeAge[i] < SPORE_TIME * 0.7f && Math.abs(hx - sporeX[i]) < 58 && hy < sporeY[i] + 46 && hy > sporeY[i] - 40) wound(sporeX[i], sporeY[i] + 30, SPORE);
         }
         if (flow > 0) {
             stepBlades(dt, world, hx, hy);
@@ -423,8 +431,51 @@ final class Combat {
 
     float lull;
 
-    boolean wound(float x, float y) {
-        return ultAge < 0 && hooks.wounded(x, y);
+    boolean wound(float x, float y, Strike s) {
+        touched = ultAge < 0 ? hooks.wounded(x, y, s) : MISS;
+        return touched != MISS;
+    }
+
+    static final Strike SPORE = Strike.of("孢子", 9, Strike.FLINCH);
+
+    // ---------------------------------------------------------------- 袖刃
+
+    /** 四段各自够多远（前、后）、上下多高、多疼、多重、推多远、挑多高 */
+    private static final float[][] EDGE = {{185, 24, -6, 160, 62, 1, 130, 0}, {190, 30, -10, 224, 66, 2, 110, 260}, {292, 0, 34, 140, 88, 2, 330, 40}, {226, 206, -20, 196, 190, 3, 520, 330}};
+
+    /** 眼前有没有够得着的：普攻凭它换成袖刃。@return 离它的边还有多远；够不着时是一个很大的数 */
+    float close(float hx, float hy) {
+        float best = 1e6f;
+        for (Foe d : foes) {
+            if (!d.alive) continue;
+            float gap = Math.abs(d.x - hx) - d.rx;
+            if (Math.abs(d.y + d.mid() - hy - 74) < 90 + d.ry && gap < best) best = gap;
+        }
+        return best;
+    }
+
+    /** 出刃。@return 打中了几个 */
+    int slash(int combo, float hx, float hy) {
+        float[] e = EDGE[combo];
+        int n = 0;
+        for (Foe d : foes) {
+            if (!d.alive) continue;
+            float dx = d.x - hx;
+            if (dx - d.rx > e[0] || dx + d.rx < -e[1] || d.y + d.mid() + d.ry < hy + e[2] || d.y + d.mid() - d.ry > hy + e[3]) continue;
+            damage(d, e[4], (int) e[5], e[6] * (dx > -10 ? 1 : -1), e[7]);
+            n++;
+        }
+        return n;
+    }
+
+    /** 借势、虚蹈之后的一小会儿：下一击格外重 */
+    float riposte;
+    /** 敌人那边时间的快慢；虚蹈之后慢下来 */
+    float tempo = 1;
+
+    /** 小怪的招被借势弹回去：自己先翻个跟头 */
+    void rebuff(Foe d, float hx) {
+        damage(d, 42, 2, 420 * Math.signum(d.x - hx), 330);
     }
 
     void spore(float x, float y) {
@@ -443,7 +494,8 @@ final class Combat {
 
     /** 被主角一路撞开：掀到身后去 */
     void bump(Foe d, Hero h) {
-        boolean rush = h.state == Hero.DASH || h.state == Hero.SLIDE;
+        if (h.state == Hero.DASH) return; // 瞬影里没有身子，穿过去就是
+        boolean rush = h.state == Hero.SLIDE;
         damage(d, rush ? 45 : 14, rush ? 2 : 1, rush ? 420 : h.vx > 300 ? -60 : 260 * Math.signum(d.x - h.x), d.kind == Foe.FROST ? 60 : 360);
     }
 
@@ -540,6 +592,12 @@ final class Combat {
     }
 
     private void damage(Foe d, float amount, int weight, float knock, float lift) {
+        if (riposte > 0 && amount > 20 && amount < 900) {
+            riposte = 0;
+            amount = amount * 1.6f + 20;
+            weight = Math.max(weight, 2);
+            hooks.riposted(d.x, d.y + d.mid());
+        }
         if (d.kind == Foe.CORE) {
             float px = d.x + rng.range(-0.6f, 0.6f) * d.rx, py = d.y + d.mid() + rng.range(-0.6f, 0.6f) * d.ry;
             float took = hooks.carved(Math.min(amount, 900), d.head, px, py, Math.signum(knock), weight);
@@ -554,6 +612,7 @@ final class Combat {
         d.vx += knock;
         d.tilt = knock > 0 ? 0.32f : -0.32f;
         d.squish(-1.2f - 1.6f * weight);
+        d.reel(weight);
         if (lift > 0) {
             d.thrown = true;
             d.vy = d.kind == Foe.SHROOM ? lift : lift * 0.7f;

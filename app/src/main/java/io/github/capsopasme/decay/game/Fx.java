@@ -69,6 +69,66 @@ final class Fx {
         nextGhost = (nextGhost + 1) % GHOSTS;
     }
 
+    /** 瞬影起手留在原地的那道影子 */
+    void shed(HeroBody body, Rig rig, int tint) {
+        HeroBody.Ghost gh = ghosts[nextGhost];
+        ghost(body, rig, tint, 0.46f, 1);
+        gh.whole = true;
+    }
+
+    private static final int BLINKS = 5;
+    static final float BLINK_TIME = 0.42f;
+    private final float[] bx0 = new float[BLINKS], bx1 = new float[BLINKS], by0 = new float[BLINKS], by1 = new float[BLINKS], bage = {9, 9, 9, 9, 9};
+    private int blink;
+
+    /** 瞬影的那一笔：起手定下起点，之后落点跟着人走，直到凝回来 */
+    void blinkFrom(float x, float y) {
+        blink = (blink + 1) % BLINKS;
+        bx0[blink] = bx1[blink] = x;
+        by0[blink] = by1[blink] = y;
+        bage[blink] = 0;
+    }
+
+    void blinkTo(float x, float y) {
+        bx1[blink] = x;
+        by1[blink] = y;
+        bage[blink] = 0;
+    }
+
+    private final float[] bu = new float[4], bxy = new float[8], buv = new float[8];
+    private final int[] bcol = {-1, -1, -1, -1};
+    private static final short[] QUAD = {0, 1, 2, 2, 1, 3};
+
+    private void blinks(Gfx g, View v) {
+        for (int i = 0; i < BLINKS; i++) {
+            float u = bage[i] / BLINK_TIME;
+            if (u >= 1) continue;
+            float x0 = v.sx(bx0[i], 0), y0 = v.sy(by0[i], 0), dx = v.sx(bx1[i], 0) - x0, dy = v.sy(by1[i], 0) - y0, len = M.hypot(dx, dy);
+            if (len < 24) continue;
+            dx /= len;
+            dy /= len;
+            bu[0] = len + 34;
+            bu[1] = u;
+            bu[2] = i * 0.31f + 0.1f;
+            for (int k = 0; k < 4; k++) {
+                float a = (k & 1) == 0 ? 0 : len + 34, b = k < 2 ? -72 : 72;
+                buv[k * 2] = a;
+                buv[k * 2 + 1] = b;
+                bxy[k * 2] = x0 + dx * a - dy * b;
+                bxy[k * 2 + 1] = y0 + dy * a + dx * b;
+            }
+            g.shaded(Shaders.TRAIL, bu, as.noise, null, null, bxy, buv, bcol, 4, QUAD, 6, false);
+        }
+    }
+
+    /** 散开的墨从四周收拢回来 */
+    void gather(float x, float y) {
+        for (int i = 0; i < 14; i++) {
+            float a = (i + rng.next()) * M.TAU / 14, r = rng.range(60, 118), s = r * 7.5f;
+            puff(x + M.cos(a) * r, y + M.sin(a) * r * 0.9f, -M.cos(a) * s, -M.sin(a) * s * 0.9f, 9, 0.5f, 0.20f, 0.55f, i % 3 == 0 ? VIOLET : DUST);
+        }
+    }
+
     /** 每步记一次手足的位置；gain 为当前动作该留多浓的墨弧 */
     void track(Rig rig, float gain, float dt) {
         trailGain = M.approach(trailGain, gain, gain > trailGain ? 30 : 9, dt);
@@ -235,6 +295,7 @@ final class Fx {
         for (int i = 0; i < RINGS; i++) rage[i] += dt;
         for (int i = 0; i < RIPPLES; i++) wage[i] += dt;
         for (int i = 0; i < STREAKS; i++) kage[i] += dt;
+        for (int i = 0; i < BLINKS; i++) bage[i] += dt;
         for (int i = 0; i < POPS; i++) page[i] += dt;
         for (int k = 0; k < DROPS; k++) {
             if (life[k] <= 0) continue;
@@ -267,7 +328,7 @@ final class Fx {
             for (int i = 0; i < gh.face.length; i++) gh.face[i] = -gh.face[i];
         }
         for (float[] a : trail) for (int i = 0; i < TRAIL; i++) a[i * 2] = -a[i * 2];
-        negate(dx, dvx, qx, qvx, qrot, qspin, rx, wx, kx0, kx1, px);
+        negate(dx, dvx, qx, qvx, qrot, qspin, rx, wx, kx0, kx1, px, bx0, bx1);
         rushX = -rushX;
     }
 
@@ -293,6 +354,7 @@ final class Fx {
             batch.sprite(v.sx(qx[k], 0), v.sy(qy[k], 0), r, r * qflat[k], qrot[k], M.alpha(qcol[k], (1 - u) * (1 - u * 0.4f)));
         }
         batch.end();
+        blinks(g, v);
         for (int i = 0; i < STREAKS; i++) streak(g, v, i);
         for (int i = 0; i < GHOSTS; i++) {
             HeroBody.Ghost gh = ghosts[(nextGhost + i) % GHOSTS];
