@@ -32,6 +32,15 @@ final class Arts {
             batch.line(x, y, x - len * 0.55f, y, w * 0.28f, 0.2f, 0xFFFBF6FF, 0x00FBF6FF);
         }
         batch.end();
+        batch.begin(g, as.soft, false);
+        for (Combat.Blade b : c.blades) {
+            if (b.phase == Combat.Blade.NONE || b.phase == Combat.Blade.HOVER && b.needle || b.age < 0 || !b.needle) continue;
+            float x = v.sx(b.x, 0), y = v.sy(b.y, 0), turn = b.vx < 0 ? M.PI + b.tilt : b.tilt;
+            float ct = M.cos(turn), st = M.sin(turn);
+            batch.line(x + 17 * ct, y + 17 * st, x - 17 * ct, y - 17 * st, 0.5f, 2.3f, 0xFF1C1230, 0xFF120B20);
+            batch.line(x + 17 * ct, y + 17 * st - 0.6f, x - 12 * ct, y - 12 * st - 0.6f, 0.4f, 0.9f, 0xFFF4ECFF, 0xC0A880F0);
+        }
+        batch.end();
         for (Combat.Blade b : c.blades) {
             if (b.phase == Combat.Blade.NONE || b.phase == Combat.Blade.HOVER && b.needle || b.age < 0) continue;
             float x = v.sx(b.x, 0), y = v.sy(b.y, 0), form = 1;
@@ -42,18 +51,11 @@ final class Arts {
                 float hot = 1 - M.clamp(b.fuse / 0.25f, 0, 1);
                 if (hot > 0) g.glow(x, y, 16 + 22 * hot, M.alpha(0xF0C8A0FF, hot), true);
             }
-            float turn = b.vx < 0 ? M.PI + b.tilt : b.tilt;
-            if (b.needle) needle(g, x, y, turn);
-            else kunai(g, x, y, turn, b.spin, form);
+            if (!b.needle) {
+                float turn = b.vx < 0 ? M.PI + b.tilt : b.tilt;
+                kunai(g, x, y, turn, b.spin, form);
+            }
         }
-    }
-
-    private void needle(Gfx g, float x, float y, float tilt) {
-        float ct = M.cos(tilt), st = M.sin(tilt);
-        batch.begin(g, as.soft, false);
-        batch.line(x + 17 * ct, y + 17 * st, x - 17 * ct, y - 17 * st, 0.5f, 2.3f, 0xFF1C1230, 0xFF120B20);
-        batch.line(x + 17 * ct, y + 17 * st - 0.6f, x - 12 * ct, y - 12 * st - 0.6f, 0.4f, 0.9f, 0xFFF4ECFF, 0xC0A880F0);
-        batch.end();
     }
 
     private void kunai(Gfx g, float x, float y, float tilt, float roll, float size) {
@@ -77,10 +79,14 @@ final class Arts {
         brush.draw(g, as.soft, false);
     }
 
+    private final float[] facetBuf = new float[10];
+
     /** 自身坐标里的一个四边形面 */
     private void facet(Gfx g, float x, float y, float ct, float st, float x0, float y0, float x1, float y1, float x2,
                        float y2, float x3, float y3, float x4, float y4, int color) {
-        float[] p = {x0, y0, x1, y1, x2, y2, x3, y3, x4, y4};
+        float[] p = facetBuf;
+        p[0] = x0; p[1] = y0; p[2] = x1; p[3] = y1; p[4] = x2;
+        p[5] = y2; p[6] = x3; p[7] = y3; p[8] = x4; p[9] = y4;
         for (int i = 0; i < 5; i++) {
             poly[i * 2] = x + p[i * 2] * ct - p[i * 2 + 1] * st;
             poly[i * 2 + 1] = y + p[i * 2] * st + p[i * 2 + 1] * ct;
@@ -287,10 +293,23 @@ final class Arts {
     /** 图案在图集里的第几格，-1 是没有画成图的（那几个小键仍是矢量） */
     private static final int[] CELL = {1, 4, 6, 7, 8, 5, -1, -1, -1, -1, -1, 3, -1, 2};
     private final float[] keyXy = new float[8], keyUv = new float[8], waited = new float[CELL.length], fresh = new float[CELL.length];
+    private static final String[] DIGITS = {"0", "1", "2", "3", "4", "5", "6", "7", "8", "9"};
+    private static final float[] MAP_LINE = {-0.42f, 0.18f, -0.20f, -0.14f, -0.02f, 0.10f, 0.16f, -0.20f, 0.42f, 0.16f};
+    private static final String[] COMPASS_NAMES = {"瞬影", "滑铲 / 坠星", "瞬影", "跳"};
+
+    private void buttonText(Gfx g, float x, float y, float r, float seconds) {
+        int sec = (int) Math.ceil(seconds);
+        String str = sec >= 0 && sec < DIGITS.length ? DIGITS[sec] : String.valueOf(sec);
+        g.text(str, x, y + r * 0.21f, r * 0.60f, 0xFFFFFFFF, Gfx.CENTER);
+    }
     private final int[] keyC = new int[4];
     private float keyTime;
 
     private void cell(Gfx g, int i, float x, float y, float r, int color) {
+        cell(g, i, x, y, r, color, 0);
+    }
+
+    private void cell(Gfx g, int i, float x, float y, float r, int color, int lift) {
         float h = r * SPAN, u = i % 3 * KEY + 1, v = i / 3 * KEY + 1;
         for (int k = 0; k < 4; k++) {
             keyXy[k * 2] = x + ((k & 1) == 0 ? -h : h);
@@ -299,7 +318,7 @@ final class Arts {
             keyUv[k * 2 + 1] = v + (k < 2 ? 0 : KEY - 2);
             keyC[k] = color;
         }
-        g.tris(as.keys, keyXy, keyUv, keyC, 4, QUAD, 6, 0, false);
+        g.tris(as.keys, keyXy, keyUv, keyC, 4, QUAD, 6, lift, false);
     }
 
     /** 每帧画键之前走一次钟 */
@@ -323,8 +342,9 @@ final class Arts {
         r *= k;
         if (ready) g.glow(x, y, r * 1.55f, M.alpha(0x4A7838E0, 0.75f + 0.25f * M.sin(time * 3)), true);
         if (down) g.glow(x, y, r * 1.75f, 0x90A070FF, true);
-        cell(g, 0, x, y, r, ready ? 0xF6FFFFFF : 0xD0A49CB4);
-        cell(g, CELL[icon], x, y, r, ready ? 0xFFFFFFFF : 0xE0746A8C);
+        int lift = ready ? 0x201C2A : 0x12101A;
+        cell(g, 0, x, y, r, ready ? 0xF6FFFFFF : 0xE4C8C0DC, lift);
+        cell(g, CELL[icon], x, y, r, ready ? 0xFFFFFFFF : 0xEC9E94BA, lift);
         if (!ready) {
             int n = 2 + (int) (left * 34);
             poly[0] = x;
@@ -334,12 +354,12 @@ final class Arts {
                 poly[2 + p * 2] = x + M.cos(a) * r * 0.95f;
                 poly[3 + p * 2] = y + M.sin(a) * r * 0.95f;
             }
-            g.poly(poly, n + 1, 0x8C0A0612);
+            g.poly(poly, n + 1, 0x641E1630);
             float a = -M.PI / 2 - left * M.TAU;
             batch.begin(g, as.soft, false);
             batch.line(x + M.cos(a) * r * 0.16f, y + M.sin(a) * r * 0.16f, x + M.cos(a) * r * 0.93f, y + M.sin(a) * r * 0.93f, 0.6f, 2.6f, 0x00D8C0FF, 0xF0E8DCFF);
             batch.end();
-            if (seconds > 0) g.text(String.valueOf((int) Math.ceil(seconds)), x, y + r * 0.21f, r * 0.60f, 0xFFFFFFFF, Gfx.CENTER);
+            if (seconds > 0) buttonText(g, x, y, r, seconds);
         }
         if (pop > 0.01f) {
             g.glow(x, y, r * 1.5f, M.alpha(0xE0B088FF, pop), true);
@@ -367,7 +387,7 @@ final class Arts {
                 g.poly(poly, 4, M.alpha(PALE, a * 0.30f));
                 batch.begin(g, as.soft, false);
                 for (int side = -1; side <= 1; side += 2) batch.line(x + side * w, y - h * 1.5f, x + side * w, y + h * 1.5f, r * 0.075f, r * 0.075f, pale, pale);
-                float[] line = {-0.42f, 0.18f, -0.20f, -0.14f, -0.02f, 0.10f, 0.16f, -0.20f, 0.42f, 0.16f};
+                float[] line = MAP_LINE;
                 for (int i = 0; i < 4; i++) batch.line(x + line[i * 2] * r, y + line[i * 2 + 1] * r, x + line[i * 2 + 2] * r, y + line[i * 2 + 3] * r, r * 0.045f, r * 0.045f, pale, pale);
                 batch.end();
                 break;
@@ -504,7 +524,7 @@ final class Arts {
         for (int i = 0; i < 2; i++) g.glow(x, y + 6, 190 - 50 * i, M.alpha(0xB0120A1E, a), false); // 衬一小团深墨，天亮天黑都看得清，又不挡住人
         g.circle(x, y, r * 0.64f, M.alpha(0x60B090F0, a));
         g.text("点·跳", x, y + 7, 20, M.alpha(0xFFF6EEF8, a), Gfx.CENTER);
-        String[] names = {"瞬影", "滑铲 / 坠星", "瞬影", "跳"};
+        String[] names = COMPASS_NAMES;
         for (int i = 0; i < 4; i++) {
             float dx = i == 0 ? 1 : i == 2 ? -1 : 0, dy = i == 1 ? 1 : i == 3 ? -1 : 0, cx = x + dx * (r + beat), cy = y + dy * (r + beat);
             poly[0] = cx + dx * 12;
@@ -535,6 +555,9 @@ final class Arts {
                 }
             }
             g.poly(poly, n, on > 0.5f ? 0xF0241636 : 0x50241636);
+        }
+        for (int i = 0; i < most; i++) {
+            float on = M.clamp(amount - i, 0, 1), cx = x + i * 27;
             if (on > 0.02f) {
                 g.glow(cx, y, 17 * (0.6f + 0.4f * on), M.alpha(0xD0904CFF, on), true);
                 g.glow(cx, y + 2, 7 * on, M.alpha(0xFFF2E4FF, on), true);
@@ -545,10 +568,14 @@ final class Arts {
     /** 大招键外圈的蓄力弧 */
     void charge(Gfx g, float x, float y, float r, float energy) {
         int n = (int) (energy * 40);
-        for (int i = 0; i < n; i++) {
-            float a = -M.PI / 2 + i / 40f * M.TAU, b = -M.PI / 2 + (i + 1) / 40f * M.TAU;
-            g.line(x + M.cos(a) * (r + 8), y + M.sin(a) * (r + 8), x + M.cos(b) * (r + 8), y + M.sin(b) * (r + 8), 4.5f,
-                    energy >= 1 ? 0xFFC08CFF : 0xD08A50E0);
+        if (n <= 0) return;
+        int col = energy >= 1 ? 0xFFC08CFF : 0xD08A50E0;
+        float rad = r + 8;
+        brush.begin();
+        for (int i = 0; i <= n; i++) {
+            float a = -M.PI / 2 + i / 40f * M.TAU;
+            brush.add(x + M.cos(a) * rad, y + M.sin(a) * rad, 2.25f, col);
         }
+        brush.draw(g, as.soft, false);
     }
 }

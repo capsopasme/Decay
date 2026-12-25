@@ -6,6 +6,8 @@ public final class Tex {
     public final int w, h;
     /** 运行时贴图的像素 (0xAARRGGBB)；素材贴图为 null */
     public final int[] px;
+    /** 可选双通道紧凑像素（Smoke 用，GL 后端直接上传 GL_RG8，零转换） */
+    public byte[] rg;
     public final boolean repeat;
     /** 像素改过一次就加一，后端据此重新上传 */
     public int version = 1;

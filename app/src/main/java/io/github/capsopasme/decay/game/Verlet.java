@@ -8,7 +8,8 @@ class Verlet {
     final float[] p, q;
     final boolean[] pinned;
     private int[] ca = new int[64], cb = new int[64];
-    private float[] rest = new float[64], stiff = new float[64];
+    private int[] ca3 = new int[64], cb3 = new int[64];
+    private float[] rest = new float[64], restSq = new float[64], stiff = new float[64];
     private boolean[] ropeOnly = new boolean[64];
     int links;
 
@@ -25,13 +26,19 @@ class Verlet {
             int m = links * 2;
             ca = java.util.Arrays.copyOf(ca, m);
             cb = java.util.Arrays.copyOf(cb, m);
+            ca3 = java.util.Arrays.copyOf(ca3, m);
+            cb3 = java.util.Arrays.copyOf(cb3, m);
             rest = java.util.Arrays.copyOf(rest, m);
+            restSq = java.util.Arrays.copyOf(restSq, m);
             stiff = java.util.Arrays.copyOf(stiff, m);
             ropeOnly = java.util.Arrays.copyOf(ropeOnly, m);
         }
         ca[links] = a;
         cb[links] = b;
+        ca3[links] = a * 3;
+        cb3[links] = b * 3;
         rest[links] = len;
+        restSq[links] = len * len;
         stiff[links] = k;
         ropeOnly[links] = rope;
         links++;
@@ -67,22 +74,37 @@ class Verlet {
     }
 
     void solve(int iterations) {
+        float[] p = this.p, rest = this.rest, restSq = this.restSq, stiff = this.stiff;
+        int[] ca = this.ca, cb = this.cb, ca3 = this.ca3, cb3 = this.cb3;
+        boolean[] pinned = this.pinned, ropeOnly = this.ropeOnly;
+        int links = this.links;
         for (int it = 0; it < iterations; it++) {
             for (int l = 0; l < links; l++) {
-                int a = ca[l] * 3, b = cb[l] * 3;
+                int a = ca3[l], b = cb3[l];
                 float dx = p[b] - p[a], dy = p[b + 1] - p[a + 1], dz = p[b + 2] - p[a + 2];
-                float d = (float) Math.sqrt(dx * dx + dy * dy + dz * dz);
-                if (d < 1e-4f || ropeOnly[l] && d < rest[l]) continue;
-                float wa = pinned[ca[l]] ? 0 : 1, wb = pinned[cb[l]] ? 0 : 1;
-                float w = wa + wb;
-                if (w == 0) continue;
-                float c = (d - rest[l]) / d * stiff[l] / w;
-                p[a] += dx * c * wa;
-                p[a + 1] += dy * c * wa;
-                p[a + 2] += dz * c * wa;
-                p[b] -= dx * c * wb;
-                p[b + 1] -= dy * c * wb;
-                p[b + 2] -= dz * c * wb;
+                float d2 = dx * dx + dy * dy + dz * dz;
+                if (d2 < 1e-8f || ropeOnly[l] && d2 <= restSq[l]) continue;
+                boolean pa = pinned[ca[l]], pb = pinned[cb[l]];
+                if (pa && pb) continue;
+                float d = (float) Math.sqrt(d2);
+                float c = (d - rest[l]) / d * stiff[l];
+                if (!pa && !pb) {
+                    c *= 0.5f;
+                    p[a] += dx * c;
+                    p[a + 1] += dy * c;
+                    p[a + 2] += dz * c;
+                    p[b] -= dx * c;
+                    p[b + 1] -= dy * c;
+                    p[b + 2] -= dz * c;
+                } else if (!pa) {
+                    p[a] += dx * c;
+                    p[a + 1] += dy * c;
+                    p[a + 2] += dz * c;
+                } else {
+                    p[b] -= dx * c;
+                    p[b + 1] -= dy * c;
+                    p[b + 2] -= dz * c;
+                }
             }
         }
     }

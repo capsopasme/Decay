@@ -8,13 +8,32 @@ package io.github.capsopasme.decay.game;
 final class Smoke {
     static final int W = 128, H = 96;
     static final float CELL = 4.4f;
+    private static final float[] EDGE = new float[W * H];
+
+    static {
+        for (int j = 0; j < H; j++) {
+            int dy = Math.min(j, H - 1 - j);
+            for (int i = 0; i < W; i++) {
+                EDGE[j * W + i] = M.smooth(0, 6, Math.min(Math.min(i, W - 1 - i), dy));
+            }
+        }
+    }
 
     final Tex tex = new Tex("smoke", W, H, new int[W * H], false);
+    private final byte[] rg = new byte[W * H * 2];
+    private final float[] cosI = new float[W];
     private float[] d = new float[W * H], e = new float[W * H], d2 = new float[W * H], e2 = new float[W * H];
     /** 网格左上角的世界坐标（y 向上） */
     float left, top;
+    /** 上次上传后有像素变化的活跃网格范围（闭区间）；maxX < minX 表示全空 */
+    int minX = 0, maxX = -1, minY = 0, maxY = -1;
+    private boolean dirty = true;
     private float lastHx, lastHy;
     private boolean init;
+
+    Smoke() {
+        tex.rg = rg;
+    }
 
     void follow(float hx, float hy) {
         float nl = hx - W * CELL * 0.66f, nt = hy + H * CELL * 0.62f;
@@ -45,12 +64,16 @@ final class Smoke {
         e = e2;
         e2 = t;
         left = next;
+        dirty = true;
     }
 
     void clear() {
         java.util.Arrays.fill(d, 0);
         java.util.Arrays.fill(e, 0);
         init = false;
+        dirty = true;
+        minX = 0;
+        maxX = -1;
     }
 
     /** 在世界坐标处喷一团 */
@@ -68,6 +91,7 @@ final class Smoke {
                 e[k] = Math.min(1.2f, e[k] + violet * f);
             }
         }
+        dirty = true;
     }
 
     /**
@@ -79,41 +103,74 @@ final class Smoke {
         float by = (-46 + hvy * 0.36f) / CELL * dt; // 网格 y 向下：死气往上冒
         float swirl = 46f / CELL * dt;
         float keep = (float) Math.exp(-dt * 1.9f), keepE = (float) Math.exp(-dt * 3.0f);
+        float[] d = this.d, e = this.e, d2 = this.d2, e2 = this.e2, cosI = this.cosI;
+        for (int i = 0; i < W; i++) cosI[i] = M.cos(i * 0.17f + time * 1.4f);
         // 网格跟着角色走，但角色的实际位移已经用 hvx 抵消在平流里
         for (int j = 0; j < H; j++) {
             float a = M.sin(j * 0.21f + time * 1.7f);
+            float tj1 = j * 0.135f - time * 2.3f;
+            float tj2 = -j * 0.115f + time * 2.0f;
+            int row = j * W;
             for (int i = 0; i < W; i++) {
-                float vx = bx + swirl * (a + 0.7f * M.sin((i + j) * 0.135f - time * 2.3f));
-                float vy = by + swirl * (M.cos(i * 0.17f + time * 1.4f) + 0.7f * M.cos((i - j) * 0.115f + time * 2.0f));
+                float vx = bx + swirl * (a + 0.7f * M.sin(i * 0.135f + tj1));
+                float vy = by + swirl * (cosI[i] + 0.7f * M.cos(i * 0.115f + tj2));
                 float sx = i - vx, sy = j - vy;
-                int k = j * W + i;
+                int k = row + i;
                 if (sx < 0 || sy < 0 || sx >= W - 1 || sy >= H - 1) {
                     d2[k] = e2[k] = 0;
                     continue;
                 }
                 int x = (int) sx, y = (int) sy, s = y * W + x;
                 float fx = sx - x, fy = sy - y;
-                float w00 = (1 - fx) * (1 - fy), w10 = fx * (1 - fy), w01 = (1 - fx) * fy, w11 = fx * fy;
+                float ifx = 1 - fx, ify = 1 - fy;
+                float w00 = ifx * ify, w10 = fx * ify, w01 = ifx * fy, w11 = fx * fy;
                 d2[k] = (d[s] * w00 + d[s + 1] * w10 + d[s + W] * w01 + d[s + W + 1] * w11) * keep;
                 e2[k] = (e[s] * w00 + e[s + 1] * w10 + e[s + W] * w01 + e[s + W + 1] * w11) * keepE;
             }
         }
-        float[] t = d;
-        d = d2;
-        d2 = t;
-        t = e;
-        e = e2;
-        e2 = t;
+        this.d = d2;
+        this.d2 = d;
+        this.e = e2;
+        this.e2 = e;
+        dirty = true;
     }
 
     void upload() {
+        if (!dirty) return;
+        dirty = false;
         int[] px = tex.px;
-        for (int k = 0; k < W * H; k++) {
-            int i = k % W, j = k / W;
-            float edge = M.smooth(0, 6, Math.min(Math.min(i, W - 1 - i), Math.min(j, H - 1 - j)));
-            int r = (int) (Math.min(1, d[k]) * edge * 255), g = (int) (Math.min(1, e[k]) * edge * 255);
-            px[k] = 0xFF000000 | r << 16 | g << 8;
+        byte[] rg = this.rg;
+        float[] d = this.d, e = this.e, edgeArr = EDGE;
+        int lx = W, rx = -1, ty = H, by = -1;
+        for (int j = 0; j < H; j++) {
+            int row = j * W;
+            for (int i = 0; i < W; i++) {
+                int k = row + i;
+                float dk = d[k], ek = e[k];
+                if (dk <= 0.008f && ek <= 0.008f) {
+                    px[k] = 0xFF000000;
+                    rg[k * 2] = 0;
+                    rg[k * 2 + 1] = 0;
+                    continue;
+                }
+                float edge = edgeArr[k];
+                int r = (int) ((dk > 1 ? 1 : dk) * edge * 255);
+                int g = (int) ((ek > 1 ? 1 : ek) * edge * 255);
+                px[k] = 0xFF000000 | r << 16 | g << 8;
+                rg[k * 2] = (byte) r;
+                rg[k * 2 + 1] = (byte) g;
+                if (r > 2 || g > 2) {
+                    if (i < lx) lx = i;
+                    if (i > rx) rx = i;
+                    if (j < ty) ty = j;
+                    if (j > by) by = j;
+                }
+            }
         }
+        minX = lx;
+        maxX = rx;
+        minY = ty;
+        maxY = by;
         tex.version++;
     }
 }

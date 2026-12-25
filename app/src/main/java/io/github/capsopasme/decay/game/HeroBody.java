@@ -566,7 +566,11 @@ final class HeroBody {
     private final float[] smokeU = new float[7];
 
     private void drawSmoke(Gfx g, View v, float gain) {
+        if (smoke.maxX < smoke.minX) return;
         float l = v.sx(smoke.left, 0), t = v.sy(smoke.top, 0);
+        // 留出 shader 中 noise 扰动 (约 ±9 格) 的安全边
+        int x0 = Math.max(0, smoke.minX - 10), x1 = Math.min(Smoke.W, smoke.maxX + 11);
+        int y0 = Math.max(0, smoke.minY - 10), y1 = Math.min(Smoke.H, smoke.maxY + 11);
         smokeU[0] = l;
         smokeU[1] = t;
         smokeU[2] = Smoke.CELL;
@@ -574,7 +578,7 @@ final class HeroBody {
         smokeU[4] = Smoke.W;
         smokeU[5] = Smoke.H;
         smokeU[6] = gain;
-        g.effect(Shaders.SMOKE, l, t, l + Smoke.W * Smoke.CELL, t + Smoke.H * Smoke.CELL, smokeU, as.noise, smoke.tex);
+        g.effect(Shaders.SMOKE, l + x0 * Smoke.CELL, t + y0 * Smoke.CELL, l + x1 * Smoke.CELL, t + y1 * Smoke.CELL, smokeU, as.noise, smoke.tex);
     }
 
     /** 笠檐下的一点紫瞳，只有光，不拖尾 */

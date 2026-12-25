@@ -53,6 +53,25 @@ public interface Gfx {
     /** 接下来画的先收进一张离屏的层里（可以嵌套）。打开和关闭时画布上只能有整屏的平移旋转 */
     void openLayer();
 
+    /** 可选优化：指定层边缘留白，并可只追踪/模糊紧致包围盒。非 GL 后端直接退回 {@link #openLayer()} */
+    default void openLayer(float pad, boolean tightBounds) {
+        openLayer();
+    }
+
+    /** 后端是否支持 Early-Z 深度预通道（仅 OpenGL ES 后端为真） */
+    default boolean supportsDepthPrepass() {
+        return false;
+    }
+
+    default void beginDepthPrepass() {
+    }
+
+    default void beginDepthTest() {
+    }
+
+    default void endDepthTest() {
+    }
+
     /**
      * 收尾并落到画面上。
      *

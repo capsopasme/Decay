@@ -71,6 +71,7 @@ final class World {
     /** 一处地界：名字、范围、天色 */
     static final class Region {
         String name, line;
+        String[] chars;
         float x0, x1, y0, y1;
         /** 天色：红绿蓝的倍数，和雾的浓淡 */
         float r = 1, g = 1, b = 1;
@@ -88,6 +89,8 @@ final class World {
     final ArrayList<Mass> list = new ArrayList<>();
     /** 画的次序：立在别的山体上的先画，再由低到高，脚下才不露缝 */
     final ArrayList<Mass> order = new ArrayList<>();
+    /** 分区预排序数组：按 x0 升序，查询时早停并跳过不可见区域 */
+    Mass[] waters, outerAll, outerSolid, abyssAll, abyssSolid;
     final ArrayList<Wind> winds = new ArrayList<>();
     final ArrayList<Nest> nests = new ArrayList<>();
     final ArrayList<Region> regions = new ArrayList<>();
@@ -125,6 +128,39 @@ final class World {
         }
         order.addAll(list);
         order.sort((a, b) -> Float.compare(rank(a), rank(b)));
+        buildPartitions();
+    }
+
+    private void buildPartitions() {
+        ArrayList<Mass> wa = new ArrayList<>(), oa = new ArrayList<>(), os = new ArrayList<>(), aa = new ArrayList<>(), as = new ArrayList<>();
+        for (Mass m : list) {
+            if (m.kind == WATER) wa.add(m);
+            if (m.x0 >= ABYSS - 4000) {
+                aa.add(m);
+                if (m.solid()) as.add(m);
+            } else {
+                oa.add(m);
+                if (m.solid()) os.add(m);
+            }
+        }
+        java.util.Comparator<Mass> byX0 = (a, b) -> Float.compare(a.x0, b.x0);
+        oa.sort(byX0);
+        os.sort(byX0);
+        aa.sort(byX0);
+        as.sort(byX0);
+        waters = wa.toArray(new Mass[0]);
+        outerAll = oa.toArray(new Mass[0]);
+        outerSolid = os.toArray(new Mass[0]);
+        abyssAll = aa.toArray(new Mass[0]);
+        abyssSolid = as.toArray(new Mass[0]);
+    }
+
+    private Mass[] all() {
+        return inside ? abyssAll : outerAll;
+    }
+
+    private Mass[] solids() {
+        return inside ? abyssSolid : outerSolid;
     }
 
     private float rank(Mass m) {
@@ -188,9 +224,23 @@ final class World {
         x *= side;
         float best = NONE;
         Mass pick = null;
-        for (int i = 0; i < list.size(); i++) {
-            Mass m = list.get(i);
-            if (x < m.x0 || x > m.x1 || !m.here()) continue;
+        Mass[] arr = outerAll == null ? null : (x >= ABYSS - 4000 ? abyssAll : outerAll);
+        if (arr == null) {
+            for (int i = 0; i < list.size(); i++) {
+                Mass m = list.get(i);
+                if (x < m.x0 || x > m.x1 || !m.here()) continue;
+                float t = m.topAt(x);
+                if (t <= yMax && t > best) {
+                    best = t;
+                    pick = m;
+                }
+            }
+            return pick;
+        }
+        for (int i = 0; i < arr.length; i++) {
+            Mass m = arr[i];
+            if (m.x0 > x) break;
+            if (x > m.x1 || !m.here()) continue;
             float t = m.topAt(x);
             if (t <= yMax && t > best) {
                 best = t;
@@ -203,9 +253,18 @@ final class World {
     /** 这一点埋在哪块山体里；不在石头里则 null */
     Mass solid(float x, float y) {
         x *= side;
-        for (int i = 0; i < list.size(); i++) {
-            Mass m = list.get(i);
-            if (m.solid() && x >= m.x0 && x <= m.x1 && y < m.topAt(x) - 1 && y > m.underAt(x) + 1) return m;
+        Mass[] arr = outerSolid == null ? null : (x >= ABYSS - 4000 ? abyssSolid : outerSolid);
+        if (arr == null) {
+            for (int i = 0; i < list.size(); i++) {
+                Mass m = list.get(i);
+                if (m.solid() && x >= m.x0 && x <= m.x1 && y < m.topAt(x) - 1 && y > m.underAt(x) + 1) return m;
+            }
+            return null;
+        }
+        for (int i = 0; i < arr.length; i++) {
+            Mass m = arr[i];
+            if (m.x0 > x) break;
+            if (x <= m.x1 && y < m.topAt(x) - 1 && y > m.underAt(x) + 1) return m;
         }
         return null;
     }
@@ -224,9 +283,20 @@ final class World {
     float ceiling(float x, float y) {
         x *= side;
         float best = -NONE;
-        for (int i = 0; i < list.size(); i++) {
-            Mass m = list.get(i);
-            if (!m.solid() || m.under == null || x < m.x0 || x > m.x1) continue;
+        Mass[] arr = outerSolid == null ? null : (x >= ABYSS - 4000 ? abyssSolid : outerSolid);
+        if (arr == null) {
+            for (int i = 0; i < list.size(); i++) {
+                Mass m = list.get(i);
+                if (!m.solid() || m.under == null || x < m.x0 || x > m.x1) continue;
+                float u = m.underAt(x);
+                if (u > y - 1 && u < best) best = u;
+            }
+            return best;
+        }
+        for (int i = 0; i < arr.length; i++) {
+            Mass m = arr[i];
+            if (m.x0 > x) break;
+            if (m.under == null || x > m.x1) continue;
             float u = m.underAt(x);
             if (u > y - 1 && u < best) best = u;
         }
@@ -236,9 +306,9 @@ final class World {
     /** 从 a 往前走到 b 时撞上的石壁（身子从 y 到 y+tall）；没有则 null */
     Mass wallAt(float a, float b, float y, float tall) {
         Mass pick = null;
-        for (int i = 0; i < list.size(); i++) {
-            Mass m = list.get(i);
-            if (!m.solid()) continue;
+        Mass[] arr = solids();
+        for (int i = 0; i < arr.length; i++) {
+            Mass m = arr[i];
             float n = near(m);
             if (n > a && n <= b && brow(m) > y + 8 && foot(m, true) < y + tall && (pick == null || brow(m) > brow(pick))) pick = m;
         }
@@ -247,9 +317,9 @@ final class World {
 
     /** 倒退时撞上的石壁 */
     Mass wallBehind(float a, float b, float y, float tall) {
-        for (int i = 0; i < list.size(); i++) {
-            Mass m = list.get(i);
-            if (!m.solid()) continue;
+        Mass[] arr = solids();
+        for (int i = 0; i < arr.length; i++) {
+            Mass m = arr[i];
             float f = far(m);
             if (f < a && f >= b && back(m) > y + 8 && foot(m, false) < y + tall) return m;
         }
@@ -261,9 +331,9 @@ final class World {
     /** 掉在崖沿下面时，前方够得着的那道崖沿 */
     Mass lip(float x, float y) {
         Mass pick = null;
-        for (int i = 0; i < list.size(); i++) {
-            Mass m = list.get(i);
-            if (!m.solid()) continue;
+        Mass[] arr = solids();
+        for (int i = 0; i < arr.length; i++) {
+            Mass m = arr[i];
             float n = near(m), t = brow(m);
             if (n > x - 20 && n - x < 270 && y < t - 8 && y > t - REACH && foot(m, true) < y + 60 && open(m) && (pick == null || t < brow(pick))) pick = m;
         }
@@ -278,9 +348,10 @@ final class World {
 
     /** 身后不远是不是刚掉下来的那道崖边 */
     boolean edgeBehind(float x, float y) {
-        for (int i = 0; i < list.size(); i++) {
-            Mass m = list.get(i);
-            if (m.solid() && x >= far(m) && x - far(m) < 190 && y < back(m) + 10 && y > foot(m, false)) return true;
+        Mass[] arr = solids();
+        for (int i = 0; i < arr.length; i++) {
+            Mass m = arr[i];
+            if (x >= far(m) && x - far(m) < 190 && y < back(m) + 10 && y > foot(m, false)) return true;
         }
         return false;
     }

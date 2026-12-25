@@ -189,11 +189,21 @@ public final class Pose {
      * @param travel 一次着地期间身体前进的距离（骨架单位）
      * @param dip    重心额外压低多少（落地卸力）
      */
+    private static void setPose(float[] out, float lean, float bend, float twist, float head, float py,
+                                float nsh, float nsa, float nel, float fsh, float fsa, float fel,
+                                float nhip, float nha, float nknee, float nfoot,
+                                float fhip, float fha, float fknee, float ffoot) {
+        out[0] = lean; out[1] = bend; out[2] = twist; out[3] = head; out[4] = py;
+        out[5] = nsh; out[6] = nsa; out[7] = nel; out[8] = fsh; out[9] = fsa; out[10] = fel;
+        out[11] = nhip; out[12] = nha; out[13] = nknee; out[14] = nfoot;
+        out[15] = fhip; out[16] = fha; out[17] = fknee; out[18] = ffoot;
+        out[19] = 0; out[20] = 0; out[21] = 0;
+    }
+
     static void run(float phase, float travel, float dip, float slope, float[] out) {
         float s2 = M.sin(phase * 2 - 0.9f);
-        float[] p = of(43, 9, 7, -38, HIP_H - Rig.PELVIS_H - 1.6f * s2 - dip,
+        setPose(out, 43, 9, 7, -38, HIP_H - Rig.PELVIS_H - 1.6f * s2 - dip,
                 -92, 9, 4, -104, 12, 6, 0, 4, 0, 0, 0, 4, 0, 0);
-        System.arraycopy(p, 0, out, 0, COUNT);
         float hip = Rig.PELVIS_H + out[PY];
         out[LEAN] += 9 * slope;
         out[HEAD] -= 9 * slope;
@@ -206,8 +216,7 @@ public final class Pose {
     /** 踱步：负手而行，步子不大，身子不起伏，像在自家院子里走 */
     static void walk(float phase, float travel, float dip, float slope, float[] out) {
         float s = M.sin(phase), s2 = M.sin(phase * 2 + 0.6f);
-        float[] p = of(1, 1, 12 + 4 * s, 6, -2.4f - 1.1f * s2 - dip, -42, 8, 52, -44, 8, 54, 0, 5, 0, 0, 0, 5, 0, 0);
-        System.arraycopy(p, 0, out, 0, COUNT);
+        setPose(out, 1, 1, 12 + 4 * s, 6, -2.4f - 1.1f * s2 - dip, -42, 8, 52, -44, 8, 54, 0, 5, 0, 0, 0, 5, 0, 0);
         float hip = Rig.PELVIS_H + out[PY];
         for (int leg = N_HIP, k = 0; k < 2; k++, leg = F_HIP) {
             float u = phase / M.TAU + 0.5f * k, x, y, toe;

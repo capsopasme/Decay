@@ -2160,7 +2160,20 @@ public final class Game implements Hero.Events, Combat.Hooks, Boss.Hooks, Shade.
         sun(w, z, mid, oy);
         if (halted) g.openLayer(); // 时停：除了他，整个天地都收进一层里冻住
         boolean soft = Lens.soft(lens.back);
-        if (soft) g.openLayer();
+        if (soft) {
+            float bpad = Math.abs(tilt) < 0.001f ? Math.min(Gfx.LAYER_PAD, lens.back * 3 + 12) : Gfx.LAYER_PAD;
+            g.openLayer(bpad, false);
+        }
+        boolean depth = g.supportsDepthPrepass() && !soft;
+        if (depth) {
+            g.beginDepthPrepass();
+            g.save();
+            zoomTo(g, z, mid, oy);
+            scene.look(land, w, h, z, mid, oy);
+            scene.rockMask(g, land, world);
+            g.restore();
+            g.beginDepthTest();
+        }
         if (below) scene.abyss(g, land, w, h, abyss.fold);
         else scene.sky(g, land, w, h, dark);
         eclipse.dial(g, ult, scene.sunX, scene.sunY, scene.sunSize);
@@ -2175,7 +2188,7 @@ public final class Game implements Hero.Events, Combat.Hooks, Boss.Hooks, Shade.
         zoomTo(g, z, mid, oy);
         scene.look(land, w, h, z, mid, oy);
         float tx = hero.x * side, tv = hero.vx * side;
-        scene.ground(g, land, world, tx, hero.y, tv);
+        scene.ground(g, land, world, tx, hero.y, tv, depth);
         if ((veiled || below) && ult >= 0) {
             g.save();
             zoomTo(g, 1 / z, mid, oy); // 黑日按画面坐标画，先把世界的缩放抵消掉
@@ -2242,7 +2255,7 @@ public final class Game implements Hero.Events, Combat.Hooks, Boss.Hooks, Shade.
         reflect(g);
         g.restore();
         soft = Lens.soft(lens.body);
-        if (soft) g.openLayer();
+        if (soft) g.openLayer(Math.min(Gfx.LAYER_PAD, lens.body * 3 + 8), true);
         g.save();
         zoomTo(g, z, mid, oy);
         mirror(g);
@@ -2463,7 +2476,13 @@ public final class Game implements Hero.Events, Combat.Hooks, Boss.Hooks, Shade.
             g.glow(0, 0, 230, M.alpha(paper, 0.46f * a), false);
             g.restore();
         }
-        for (int i = 0; i < n; i++) g.text(region.name.substring(i, i + 1), cx + (i - (n - 1) / 2f) * 74, 150 + slide, 56, M.alpha(day, a), Gfx.CENTER);
+        String[] chars = region.chars;
+        if (chars == null) {
+            chars = new String[n];
+            for (int i = 0; i < n; i++) chars[i] = region.name.substring(i, i + 1);
+            region.chars = chars;
+        }
+        for (int i = 0; i < n; i++) g.text(chars[i], cx + (i - (n - 1) / 2f) * 74, 150 + slide, 56, M.alpha(day, a), Gfx.CENTER);
         float half = 170 * M.smooth(0.2f, 1.0f, regionAge);
         g.line(cx - half, 172, cx + half, 172, 1.6f, M.alpha(day, a * 0.7f));
         g.text(region.line, cx, 204, 23, M.alpha(day, a * 0.8f), Gfx.CENTER);

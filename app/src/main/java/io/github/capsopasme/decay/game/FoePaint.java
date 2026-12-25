@@ -82,14 +82,14 @@ final class FoePaint {
     // ---------------------------------------------------------------- 一只一只画
 
     void draw(Gfx g, View v, Combat c, Hero h, float screenW, float dark) {
-        int day = M.mix(0xFFF6F2FA, 0xFF7468AC, dark);
+        int day = M.mix(0xFFFFFFFF, 0xFFB8AED8, dark);
         spores(g, v, c);
         for (Foe d : c.foes) {
             if (d.spare() || d.kind == Foe.CORE) continue;
             float x = v.sx(d.x, 0), y = v.sy(d.y, 0);
             if (x < -420 || x > screenW + 520) continue;
             if (d.alive && d.floor > -9999) shadow(g, v, d);
-            int lift = !d.alive || d.hurt <= 0.05f ? 0 : d.hurt > 0.15f ? 0x908AA0 : 0x383048;
+            int lift = !d.alive ? 0 : d.hurt <= 0.05f ? 0x1E1C24 : d.hurt > 0.15f ? 0x908AA0 : 0x383048;
             if (d.kind == Foe.SHROOM) shroom(g, d, x, y, day, lift);
             else if (d.kind == Foe.FROST) frost(g, d, x, y, day, lift, v.time);
             else drake(g, d, h, x, y, day, lift);

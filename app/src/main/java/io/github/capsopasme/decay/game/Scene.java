@@ -9,12 +9,35 @@ final class Scene {
     private final Assets as;
     private final float[] skyU = new float[11];
     private final float[] ridge = new float[(RIDGE + 3) * 2];
+    /** 远山/倒山 GPU 三角带 + 顶部 1.3px AA 羽化边（3 行 × (RIDGE+1) 列），避免每帧 CPU 光栅化大 Path */
+    private final float[] mxy = new float[(RIDGE + 1) * 6];
+    private final int[] mcol = new int[(RIDGE + 1) * 3];
+    private final short[] midx = new short[RIDGE * 12];
+    /** Early-Z 深度预通道用实心山体不透明内芯缓冲 */
+    private final float[] maskXy = new float[COLS * 4];
+    private final int[] maskCol = new int[COLS * 2];
     private final Batch batch = new Batch();
     private final Relics relics;
 
     Scene(Assets as) {
         this.as = as;
         relics = new Relics(as);
+        for (int i = 0, o = 0; i < RIDGE; i++) {
+            int a = i * 3, b = a + 3;
+            midx[o++] = (short) a;
+            midx[o++] = (short) (a + 1);
+            midx[o++] = (short) b;
+            midx[o++] = (short) b;
+            midx[o++] = (short) (a + 1);
+            midx[o++] = (short) (b + 1);
+            midx[o++] = (short) (a + 1);
+            midx[o++] = (short) (a + 2);
+            midx[o++] = (short) (b + 1);
+            midx[o++] = (short) (b + 1);
+            midx[o++] = (short) (a + 2);
+            midx[o++] = (short) (b + 2);
+        }
+        java.util.Arrays.fill(maskCol, 0xFF000000);
     }
 
     /** 残日（蚀日时是黑轮）在画面上的位置和大小 */
@@ -80,13 +103,24 @@ final class Scene {
                 ridge[i * 2 + 1] = yy;
                 max = Math.max(max, yy);
             }
-            int k = (RIDGE + 1) * 2;
-            ridge[k] = w + PAD;
-            ridge[k + 1] = Math.min(-PAD, max);
-            ridge[k + 2] = -PAD;
-            ridge[k + 3] = Math.min(-PAD, max);
-            int c = shade(layer == 0 ? 0xFF2A1020 : 0xFF170A14, light);
-            g.polyGrad(ridge, RIDGE + 3, -PAD, c, Math.max(20, max), M.alpha(shade(layer == 0 ? 0xFF4A1826 : 0xFF260E1A, light), 1));
+            int c0 = shade(layer == 0 ? 0xFF2A1020 : 0xFF170A14, light);
+            int c1 = M.alpha(shade(layer == 0 ? 0xFF4A1826 : 0xFF260E1A, light), 1);
+            float yTop = Math.min(-PAD, max), yBot = Math.max(20, max), span = Math.max(yBot - yTop, 0.1f);
+            for (int i = 0; i <= RIDGE; i++) {
+                float rx = ridge[i * 2], ry = ridge[i * 2 + 1];
+                int v0 = i * 3;
+                mxy[v0 * 2] = rx;
+                mxy[v0 * 2 + 1] = yTop;
+                mcol[v0] = c0;
+                mxy[v0 * 2 + 2] = rx;
+                mxy[v0 * 2 + 3] = ry;
+                int cr = M.mix(c0, c1, (ry - yTop) / span);
+                mcol[v0 + 1] = cr;
+                mxy[v0 * 2 + 4] = rx;
+                mxy[v0 * 2 + 5] = ry + 1.3f;
+                mcol[v0 + 2] = cr & 0x00FFFFFF;
+            }
+            g.tris(null, mxy, null, mcol, (RIDGE + 1) * 3, midx, RIDGE * 12, 0, false);
         }
         for (int i = 0; i < 15; i++) { // 远处漂着的碎石
             float depth = 0.10f + 0.16f * M.hash(i * 7), span = w + 300, px = ((M.hash(i * 3) * span * 2 - x * depth - v.time * (5 + 9 * M.hash(i))) % span + span) % span - 150;
@@ -146,12 +180,23 @@ final class Scene {
             ridge[i * 2 + 1] = y;
             min = Math.min(min, y);
         }
-        int k = (RIDGE + 1) * 2;
-        ridge[k] = w + PAD;
-        ridge[k + 1] = Math.max(h + PAD, min);
-        ridge[k + 2] = -PAD;
-        ridge[k + 3] = Math.max(h + PAD, min);
-        g.polyGrad(ridge, RIDGE + 3, min, top, base + 62 + lift, bottom);
+        float y1 = Math.max(base + 62 + lift, min + 0.1f), span = y1 - min;
+        float yFloor = Math.max(h + PAD, min);
+        for (int i = 0; i <= RIDGE; i++) {
+            float rx = ridge[i * 2], ry = ridge[i * 2 + 1];
+            int ct = M.mix(top, bottom, (ry - min) / span);
+            int v0 = i * 3;
+            mxy[v0 * 2] = rx;
+            mxy[v0 * 2 + 1] = ry - 1.3f;
+            mcol[v0] = ct & 0x00FFFFFF;
+            mxy[v0 * 2 + 2] = rx;
+            mxy[v0 * 2 + 3] = ry;
+            mcol[v0 + 1] = ct;
+            mxy[v0 * 2 + 4] = rx;
+            mxy[v0 * 2 + 5] = Math.max(ry, Math.min(y1, yFloor));
+            mcol[v0 + 2] = bottom;
+        }
+        g.tris(null, mxy, null, mcol, (RIDGE + 1) * 3, midx, RIDGE * 12, 0, false);
     }
 
     private void mist(Gfx g, View v, float w, float y, float par, int color) {
@@ -188,8 +233,40 @@ final class Scene {
 
     private final float[] caveU = new float[7], waterU = new float[7];
 
+    /** Early-Z 深度预通道：只写入实心山体绝对不透明的内芯，让背后天色/远山/洞壁/水体被 GPU 硬件剔除 */
+    void rockMask(Gfx g, View v, World world) {
+        for (World.Mass m : world.order) {
+            if (!m.solid()) continue;
+            float hi = Math.max(m.hi, 0) + (m.hi < 0 ? m.hi : 0), lo = m.under == null ? -9000 : m.low;
+            if (!seen(m.x0 - 120, m.x1 + 120, lo, hi + 20)) continue;
+            float ix0 = m.joinL ? m.x0 - 2 : m.x0 + 40;
+            float ix1 = m.joinR ? m.x1 + 2 : m.x1 - 40;
+            if (ix1 <= ix0) continue;
+            float a = Math.max(ix0, seeL), b = Math.min(ix1, seeR);
+            if (b <= a) continue;
+            float step = Math.max(World.STEP * 2, (b - a) / (COLS - 4));
+            int n = 0, tick = (int) Math.floor(a / step);
+            float bottomFloor = seeB - 100;
+            for (float x = a; ; ) {
+                float yTop = m.topAt(x) - 10;
+                float yBot = m.under == null ? bottomFloor : m.underAt(x) + 10;
+                if (yTop < yBot) yTop = yBot;
+                float sx = v.sx(x, 0);
+                maskXy[n * 2] = sx;
+                maskXy[n * 2 + 1] = v.sy(yTop, 0);
+                n++;
+                maskXy[n * 2] = sx;
+                maskXy[n * 2 + 1] = v.sy(yBot, 0);
+                n++;
+                if (x >= b || n >= COLS * 2 - 2) break;
+                x = Math.min(b, ++tick * step);
+            }
+            if (n >= 4) g.tris(null, maskXy, null, maskCol, n, strip, (n / 2 - 1) * 6, 0, false);
+        }
+    }
+
     /** 主角之后的一切地貌。hx、hy、hvx 是主角的真实坐标 */
-    void ground(Gfx g, View v, World world, float hx, float hy, float hvx) {
+    void ground(Gfx g, View v, World world, float hx, float hy, float hvx, boolean depthTested) {
         if (seen(5900, 12200, -2400, 160)) { // 洞壁先垫底
             float l = v.sx(Math.max(seeL, 5900), 0), r = v.sx(Math.min(seeR, 12140), 0), t = v.sy(Math.min(seeT, 100), 0), b = v.sy(Math.max(seeB, -2300), 0);
             caveU[0] = v.camX - v.shakeX;
@@ -205,7 +282,8 @@ final class Scene {
             float reach = Relics.REACH[r.kind] * r.size;
             if (r.kind != Relics.INSCRIPTION && seen(r.x - reach, r.x + reach, r.y - (r.kind == Relics.SHAFT ? 1300 : 80), r.y + Relics.TALL[r.kind] * r.size + 40)) relics.draw(g, v, r, night, tr, tg, tb);
         }
-        for (World.Mass m : world.order) if (m.kind == World.WATER) water(g, v, m); // 水先画，池底和岸压在上面
+        for (World.Mass m : world.waters) if (seen(m.x0 - 80, m.x1 + 80, m.top[0] - 360, m.top[0] + 160)) water(g, v, m); // 水先画，池底和岸压在上面
+        if (depthTested) g.endDepthTest();
         for (World.Mass m : world.order) if (m.solid()) rock(g, v, m);
         for (World.Relic r : world.relics) if (r.kind == Relics.INSCRIPTION && seen(r.x - 220, r.x + 220, r.y - 800, r.y + 20)) relics.draw(g, v, r, night, tr, tg, tb); // 刻在石面上的字
         for (World.Mass m : world.order) {
@@ -224,16 +302,20 @@ final class Scene {
                     break;
             }
         }
+        batch.begin(g, as.soft, false);
         for (World.Mass m : world.order) {
             if (m.kind > World.LEDGE) continue;
-            grass(g, v, world, m, hx, hy, hvx, false);
+            grassBatched(v, world, m, hx, hy, hvx, false);
         }
-        winds(g, v, world);
+        windsBatched(v, world);
+        batch.end();
     }
 
     /** 压在主角身前的：几丛芦苇、镜头跟前虚掉的影子 */
     void front(Gfx g, View v, World world, float hx, float hy, float hvx) {
-        for (World.Mass m : world.order) if (m.kind == World.ROCK) grass(g, v, world, m, hx, hy, hvx, true);
+        batch.begin(g, as.soft, false);
+        for (World.Mass m : world.order) if (m.kind == World.ROCK) grassBatched(v, world, m, hx, hy, hvx, true);
+        batch.end();
         for (World.Relic r : world.relics) {
             if (r.kind == Relics.SHAFT && seen(r.x - 700, r.x + 700, r.y - 1300, r.y)) relics.shaft(g, v, r, 0.35f);
         }
@@ -253,8 +335,8 @@ final class Scene {
     }
 
     private int stone() {
-        float k = 1 - 0.62f * night;
-        int r = (int) (255 * Math.min(1, k * (0.55f + 0.45f * tr))), g = (int) (255 * Math.min(1, k * (0.55f + 0.45f * tg))), b = (int) (255 * Math.min(1, k * (0.55f + 0.45f * tb)));
+        float k = 1 - 0.36f * night;
+        int r = (int) (255 * Math.min(1, k * (0.72f + 0.28f * tr))), g = (int) (255 * Math.min(1, k * (0.72f + 0.28f * tg))), b = (int) (255 * Math.min(1, k * (0.72f + 0.28f * tb)));
         return 0xFF000000 | r << 16 | g << 8 | b;
     }
 
@@ -313,7 +395,7 @@ final class Scene {
 
     /** 顶沿压一笔浓墨 */
     private void crest(Gfx g, View v, World.Mass m) {
-        int ink = 0xFF0C0912;
+        int ink = 0xFF282236;
         float a = Math.max(m.x0 - 2, seeL), b = Math.min(m.x1 + 2, seeR), step = 48;
         if (b <= a) return;
         batch.begin(g, as.soft, false);
@@ -340,8 +422,8 @@ final class Scene {
             float s = M.hash(i * 31 + m.seed), x = i * 46 + 30 * (M.hash(i * 17) - 0.5f);
             float y = m.underAt(x), len = 16 + 150 * s * s * s, wide = 5 + 13 * s;
             float sx = v.sx(x, 0), sy = v.sy(y, 0) - 10;
-            batch.line(sx, sy, sx + 3 * (s - 0.5f), sy + len, wide, 0.7f, 0xFF120E1A, 0xFF241D33);
-            batch.line(sx - wide * 0.4f, sy + 6, sx, sy + len * 0.9f, wide * 0.26f, 0.4f, 0x00584C78, 0x90786AA0);
+            batch.line(sx, sy, sx + 3 * (s - 0.5f), sy + len, wide, 0.7f, 0xFF342E48, 0xFF544B70);
+            batch.line(sx - wide * 0.4f, sy + 6, sx, sy + len * 0.9f, wide * 0.26f, 0.4f, 0x00786CA0, 0xA0A498CC);
             float drip = (v.time * 0.27f + s * 7) % 1;
             if (s > 0.62f && drip < 0.34f) {
                 float d = drip / 0.34f;
@@ -367,7 +449,7 @@ final class Scene {
             for (int i = 1; i < n; i++) {
                 float x = m.x0 + i * 20 + 10 * (M.hash(m.seed + i * 3) - 0.5f), y = m.topAt(x), len = 20 + 32 * M.hash(m.seed + i * 7);
                 float mx = x + 13 * (M.hash(m.seed + i * 11) - 0.5f), ex = x + 24 * (M.hash(m.seed + i * 5) - 0.5f);
-                int dark = 0xFF05030A, hot = M.alpha(0xFFB47CFF, Math.min(1, worn * 1.4f));
+                int dark = 0xFF1E182B, hot = M.alpha(0xFFB47CFF, Math.min(1, worn * 1.4f));
                 for (int k = 0; k < (worn > 0 ? 2 : 1); k++) {
                     int c = k == 0 ? dark : hot;
                     float wd = k == 0 ? 1.7f : 0.9f;
@@ -406,7 +488,7 @@ final class Scene {
                 tri[k * 2] = v.sx(x, 0) + M.cos(a) * q;
                 tri[k * 2 + 1] = v.sy(y, 0) + M.sin(a) * q * 0.8f;
             }
-            g.poly(tri, 5, M.alpha(0xFF1A1524, fade));
+            g.poly(tri, 5, M.alpha(0xFF423A58, fade));
         }
     }
 
@@ -432,7 +514,7 @@ final class Scene {
     private void bridge(Gfx g, View v, World.Mass m, float hvx) {
         int n = (int) ((m.x1 - m.x0) / World.STEP);
         boolean torn = m.x0 > 4300 && m.x0 < 5400, tornR = !torn && m.x1 < 5400; // 断口在哪一头
-        int rope = 0xFF1A1424, wood = 0xFF241C2C, lit = 0xFF5A4E68;
+        int rope = 0xFF3E354E, wood = 0xFF524662, lit = 0xFF9488A8;
         batch.begin(g, as.soft, false);
         float px = 0, py = 0, was = 62;
         for (int i = 0; i <= n; i++) {
@@ -476,17 +558,16 @@ final class Scene {
         for (int side = -1; side <= 1; side += 2) { // 桥头的石桩
             if (side < 0 ? torn : tornR) continue;
             float x = v.sx(side < 0 ? m.x0 - 8 : m.x1 + 8, 0), y = v.sy(m.topAt(side < 0 ? m.x0 : m.x1), 0);
-            batch.line(x, y + 8, x + side * 5, y - 84, 9, 6.5f, 0xFF15101E, 0xFF221B2E);
-            batch.line(x + 3, y, x + side * 5 + 2, y - 80, 1.6f, 1.2f, 0x806A5E80, 0xC08A7EA4);
+            batch.line(x, y + 8, x + side * 5, y - 84, 9, 6.5f, 0xFF3A314C, 0xFF524768);
+            batch.line(x + 3, y, x + side * 5 + 2, y - 80, 1.6f, 1.2f, 0xA09A8EB4, 0xD0BAB0D4);
         }
         batch.end();
     }
 
-    /** 上升的风：一缕缕往上抽的淡墨 */
-    private void winds(Gfx g, View v, World world) {
+    /** 上升的风：一缕缕往上抽的淡墨（调用方已开启 batch） */
+    private void windsBatched(View v, World world) {
         for (World.Wind q : world.winds) {
             if (!seen(q.x0 - 40, q.x1 + 40, q.y0, q.y1)) continue;
-            batch.begin(g, as.soft, false);
             float tall = q.y1 - q.y0;
             for (int i = 0; i < 26; i++) {
                 float s = M.hash(i * 7 + 3), run = (v.time * (0.30f + 0.30f * s) * 900 / tall + M.hash(i * 3)) % 1, len = 90 + 190 * M.hash(i * 5);
@@ -495,18 +576,16 @@ final class Scene {
                 int c = M.alpha(i % 4 == 0 ? 0x90A884F0 : dusk(0x70F2EEF4, 0x70A89CD0), fade);
                 batch.line(v.sx(x + bend, 0), v.sy(y, 0), v.sx(x + top, 0), v.sy(y + len, 0), 0.5f, 2.2f + 2 * s, c & 0xFFFFFF, c);
             }
-            batch.end();
         }
     }
 
     // ---------------------------------------------------------------- 草与苇
 
-    /** 草叶随风，人掠过时被带得伏倒；苇地里还立着高高的芦花 */
-    private void grass(Gfx g, View v, World world, World.Mass m, float hx, float hy, float hvx, boolean front) {
+    /** 草叶随风，人掠过时被带得伏倒；苇地里还立着高高的芦花（调用方已开启 batch） */
+    private void grassBatched(View v, World world, World.Mass m, float hx, float hy, float hvx, boolean front) {
         float a = Math.max(m.x0 + 24, seeL), b = Math.min(m.x1 - 14, seeR);
         if (b <= a || m.hi < seeB || m.kind == World.LEDGE && m.hi > seeT) return;
         World.Region region = null;
-        batch.begin(g, as.soft, false);
         int first = (int) Math.ceil(a / 64), last = (int) Math.floor(b / 64);
         for (int i = first; i <= last; i++) {
             float seed = M.hash(m.seed + i * 17), x = i * 64 + M.hash(m.seed + i * 5) * 50;
@@ -525,11 +604,14 @@ final class Scene {
                 }
             }
         }
-        batch.end();
     }
 
     private static boolean drowned(World world, float x, float top) {
-        for (World.Mass m : world.order) if (m.kind == World.WATER && x > m.x0 && x < m.x1 && top < m.top[0]) return top > m.top[0] - 700;
+        World.Mass[] ws = world.waters;
+        for (int i = 0; i < ws.length; i++) {
+            World.Mass m = ws[i];
+            if (x > m.x0 && x < m.x1 && top < m.top[0]) return top > m.top[0] - 700;
+        }
         return false;
     }
 
@@ -540,8 +622,8 @@ final class Scene {
             float bend = -5 - 5 * M.sin(time * 2.1f + wx * 0.013f + k) + (k - blades / 2f) * 3.2f - push * 26;
             float bx = x + (k - blades / 2f) * 3.4f, down = Math.abs(push), mx = bx + bend * 0.32f, my = y - len * 0.58f * (1 - 0.25f * down);
             float ex = bx + bend * 1.15f, ey = y - len * (1 - 0.5f * down);
-            int c = k % 3 == 2 ? 0xE0382E48 : 0xFF100C18;
-            batch.line(bx, y + 3, mx, my, 2.0f, 1.6f, 0xFF0C0912, c);
+            int c = k % 3 == 2 ? 0xE060557A : 0xFF3E3552;
+            batch.line(bx, y + 3, mx, my, 2.0f, 1.6f, 0xFF2E273D, c);
             batch.line(mx, my, ex, ey, 1.6f, 0.4f, c, c);
         }
     }
@@ -549,7 +631,7 @@ final class Scene {
     /** 一茎芦苇：弯弯的细秆、几片披下来的长叶、一穗被风吹向一边的白花 */
     private void stalk(float x, float y, float time, float wx, float f, float push, boolean front, float tall) {
         float len = (74 + 92 * f) * tall * (front ? 1.10f : 1), wind = 0.30f + 0.13f * M.sin(time * 1.25f + wx * 0.006f) + 0.05f * M.sin(time * 2.9f + wx * 0.02f) + 0.9f * push;
-        int ink = front ? 0xFF15101E : 0xFF3A3146, leaf = front ? 0xF0231B2E : 0xE04E445C, plume = dusk(front ? 0xF0CFC4C6 : 0xD8B9AEB8, 0xD07C70A4), core = dusk(front ? 0xF08D7E88 : 0xD08C8092, 0xD0584C78);
+        int ink = front ? 0xFF322A42 : 0xFF5A506E, leaf = front ? 0xF0443958 : 0xE06E6482, plume = dusk(front ? 0xF0ECE4E8 : 0xE0DDD4DF, 0xD89A8EC4), core = dusk(front ? 0xF0B2A4B0 : 0xD8ADA2B6, 0xD8766A98);
         float px = x, py = y + 4;
         for (int i = 1; i <= 6; i++) { // 越往上弯得越多
             float t = i / 6f, a = -wind * t * t * 1.5f, nx = px + len / 6 * M.sin(a), ny = py - len / 6 * M.cos(a);

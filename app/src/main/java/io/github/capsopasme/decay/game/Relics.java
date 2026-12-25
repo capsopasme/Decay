@@ -20,11 +20,15 @@ final class Relics {
         this.as = as;
     }
 
-    /** 按天色染一遍 */
+    /** 按天色染一遍并柔和提亮，久看不累 */
     private int ink(int c) {
-        c = M.mix(c, c & 0xFF000000 | 0x130E1C, 0.72f * night);
-        int x = Math.min(255, (int) ((c >> 16 & 255) * (0.5f + 0.5f * r))), y = Math.min(255, (int) ((c >> 8 & 255) * (0.5f + 0.5f * g1))),
-                z = Math.min(255, (int) ((c & 255) * (0.5f + 0.5f * b)));
+        c = M.mix(c, c & 0xFF000000 | 0x2A233A, 0.45f * night);
+        int x = Math.min(255, (int) ((c >> 16 & 255) * (0.65f + 0.35f * r)));
+        int y = Math.min(255, (int) ((c >> 8 & 255) * (0.65f + 0.35f * g1)));
+        int z = Math.min(255, (int) ((c & 255) * (0.65f + 0.35f * b)));
+        x += (255 - x) * 62 >> 8;
+        y += (255 - y) * 62 >> 8;
+        z += (255 - z) * 62 >> 8;
         return c & 0xFF000000 | x << 16 | y << 8 | z;
     }
 
@@ -167,6 +171,13 @@ final class Relics {
         poly[i * 2 + 1] = y - py * ct + px * st;
     }
 
+    private static final float[] STELE_RIM_BUF = new float[10];
+    private static final float[] STELE_FACE_BUF = new float[14];
+    private static final float[] LANTERN_CAP = {-34, -10, -22, -20, -9, -34, 0, -46, 9, -34, 22, -20, 34, -10, 20, -13, -20, -13};
+    private static final float[] BELL_SIDE = {118, -60, 112, 0, 100, 60, 92, 130, 84, 180, 62, 214, 26, 232};
+    private static final float[] BELL_BANDS = {40, 58, 150, 164};
+    private static final float[] BOAT_HULL = {-330, 96, -290, 26, -180, -26, 60, -36, 240, -10, 330, 62, 372, 150, 300, 96, 180, 62, 20, 52, -120, 58, -240, 78};
+
     private void stele(Gfx g, World.Relic q, float x, float y, float k) {
         float ct = M.cos(q.turn), st = M.sin(q.turn), w = 44 * k, h = 226 * k, d = 13 * k, cut = (0.10f + 0.22f * M.hash(q.seed)) * h;
         y += 10;
@@ -176,12 +187,17 @@ final class Relics {
         quad(x - w * 1.2f, y - 30 * k, x + w * 1.2f, y - 30 * k, x + w * 1.12f, y - 34 * k, x - w * 1.12f, y - 34 * k);
         g.poly(poly, 4, ink(0xFF5E546C));
         // 厚度那一面（向光）
-        float[] rim = {w, 0, w, h - cut, w * 0.45f, h - cut * 0.55f, w * 0.1f, h - cut * 0.2f, -w * 0.4f, h};
+        float[] rim = STELE_RIM_BUF;
+        rim[0] = w; rim[1] = 0; rim[2] = w; rim[3] = h - cut; rim[4] = w * 0.45f; rim[5] = h - cut * 0.55f;
+        rim[6] = w * 0.1f; rim[7] = h - cut * 0.2f; rim[8] = -w * 0.4f; rim[9] = h;
         for (int i = 0; i < 5; i++) at(i, x, y, rim[i * 2], rim[i * 2 + 1] + 20 * k, ct, st);
         for (int i = 4; i >= 0; i--) at(9 - i, x, y, rim[i * 2] + d, rim[i * 2 + 1] + 20 * k + d * 0.5f, ct, st);
         g.poly(poly, 10, ink(0xFF8D8398));
         // 碑面：断掉一角
-        float[] face = {-w, 0, w, 0, w, h - cut, w * 0.45f, h - cut * 0.55f, w * 0.1f, h - cut * 0.2f, -w * 0.4f, h, -w, h * 0.985f};
+        float[] face = STELE_FACE_BUF;
+        face[0] = -w; face[1] = 0; face[2] = w; face[3] = 0; face[4] = w; face[5] = h - cut;
+        face[6] = w * 0.45f; face[7] = h - cut * 0.55f; face[8] = w * 0.1f; face[9] = h - cut * 0.2f;
+        face[10] = -w * 0.4f; face[11] = h; face[12] = -w; face[13] = h * 0.985f;
         for (int i = 0; i < 7; i++) at(i, x, y, face[i * 2], face[i * 2 + 1] + 20 * k, ct, st);
         g.polyGrad(poly, 7, y - h, ink(0xFF4A4158), y, ink(0xFF201A29));
         batch.begin(g, as.soft, false);
@@ -250,7 +266,7 @@ final class Relics {
         for (int i = -1; i <= 1; i++) batch.line(cx + i * 14 * k, cy + 21 * k, cx + i * 14 * k, cy - 14 * k, i == 0 ? 1.7f * k : 3.4f * k, i == 0 ? 1.7f * k : 3.4f * k, dark, dark);
         batch.line(cx - 14 * k, cy + 3 * k, cx + 14 * k, cy + 3 * k, 1.3f * k, 1.3f * k, dark, dark);
         batch.end();
-        float[] cap = {-34, -10, -22, -20, -9, -34, 0, -46, 9, -34, 22, -20, 34, -10, 20, -13, -20, -13};
+        float[] cap = LANTERN_CAP;
         for (int i = 0; i < cap.length; i += 2) {
             poly[i] = cx + cap[i] * k;
             poly[i + 1] = cy + cap[i + 1] * k;
@@ -422,7 +438,7 @@ final class Relics {
 
     private void bell(Gfx g, World.Relic q, float x, float y, float k) {
         float ct = M.cos(q.turn), st = M.sin(q.turn);
-        float[] side = {118, -60, 112, 0, 100, 60, 92, 130, 84, 180, 62, 214, 26, 232};
+        float[] side = BELL_SIDE;
         int n = side.length / 2;
         for (int i = 0; i < n; i++) {
             at(i, x, y, side[i * 2] * k, side[i * 2 + 1] * k, ct, st);
@@ -431,7 +447,7 @@ final class Relics {
         g.polyGrad(poly, 2 * n, y - 230 * k, ink(0xFF4F5560), y + 30 * k, ink(0xFF17161F));
         batch.begin(g, as.soft, false);
         int band = ink(0xFF7C8088), dark = ink(0xFF14121B);
-        for (float h : new float[]{40, 58, 150, 164}) {
+        for (float h : BELL_BANDS) {
             float w = h < 100 ? 103 : 88;
             at(0, x, y, -w * k, h * k, ct, st);
             at(1, x, y, w * k, h * k, ct, st);
@@ -470,7 +486,7 @@ final class Relics {
 
     private void boat(Gfx g, World.Relic q, float x, float y, float k) {
         float ct = M.cos(q.turn), st = M.sin(q.turn);
-        float[] hull = {-330, 96, -290, 26, -180, -26, 60, -36, 240, -10, 330, 62, 372, 150, 300, 96, 180, 62, 20, 52, -120, 58, -240, 78};
+        float[] hull = BOAT_HULL;
         int n = hull.length / 2;
         for (int i = 0; i < n; i++) at(i, x, y, hull[i * 2] * k, hull[i * 2 + 1] * k, ct, st);
         g.polyGrad(poly, n, y - 130 * k, ink(0xFF423744), y + 30 * k, ink(0xFF17121D));
@@ -669,12 +685,19 @@ final class Relics {
 
     /** 《招魂》里的几句，刻在巨碑上，已经磨得很淡 */
     private static final String[] CARVED = {"魂兮归来", "去君恒干", "何为四方", "舍君乐处", "反故居些"};
+    private static final String[][] CARVED_CHARS = new String[CARVED.length][4];
+
+    static {
+        for (int s = 0; s < CARVED.length; s++) {
+            for (int i = 0; i < 4; i++) CARVED_CHARS[s][i] = CARVED[s].substring(i, i + 1);
+        }
+    }
 
     private void inscription(Gfx g, World.Relic q, float x, float y) {
-        String s = CARVED[Math.floorMod((int) (q.x / 300), CARVED.length)];
+        String[] s = CARVED_CHARS[Math.floorMod((int) (q.x / 300), CARVED.length)];
         for (int i = 0; i < 4; i++) {
             float cy = y + 170 + i * 142;
-            String c = s.substring(i, i + 1);
+            String c = s[i];
             g.text(c, x + 3, cy + 3, 128, ink(0x50F0E8F0), Gfx.CENTER);
             g.text(c, x, cy, 128, ink(0x9C1B1524), Gfx.CENTER);
         }
