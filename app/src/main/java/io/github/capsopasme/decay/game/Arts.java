@@ -500,25 +500,25 @@ final class Arts {
 
     /** 手势的说明：一圈淡墨，四个方向各是什么 */
     void compass(Gfx g, float x, float y, float a, float time) {
-        float r = 58, beat = 5 * M.sin(time * 3.4f);
-        for (int i = 0; i < 2; i++) g.glow(x, y + 14, 250 - 40 * i, M.alpha(0xE6120A1E, a), false); // 衬一团深墨，天亮天黑都看得清
-        g.circle(x, y, r * 0.60f, M.alpha(0x60B090F0, a));
-        g.text("点 · 跳", x, y + 8, 22, M.alpha(0xFFF6EEF8, a), Gfx.CENTER);
+        float r = 48, beat = 4 * M.sin(time * 3.4f);
+        for (int i = 0; i < 2; i++) g.glow(x, y + 6, 190 - 50 * i, M.alpha(0xB0120A1E, a), false); // 衬一小团深墨，天亮天黑都看得清，又不挡住人
+        g.circle(x, y, r * 0.64f, M.alpha(0x60B090F0, a));
+        g.text("点·跳", x, y + 7, 20, M.alpha(0xFFF6EEF8, a), Gfx.CENTER);
         String[] names = {"瞬影", "滑铲 / 坠星", "瞬影", "跳"};
         for (int i = 0; i < 4; i++) {
             float dx = i == 0 ? 1 : i == 2 ? -1 : 0, dy = i == 1 ? 1 : i == 3 ? -1 : 0, cx = x + dx * (r + beat), cy = y + dy * (r + beat);
-            poly[0] = cx + dx * 15;
-            poly[1] = cy + dy * 15;
-            poly[2] = cx - dx * 4 - dy * 13;
-            poly[3] = cy - dy * 4 + dx * 13;
+            poly[0] = cx + dx * 12;
+            poly[1] = cy + dy * 12;
+            poly[2] = cx - dx * 3 - dy * 10;
+            poly[3] = cy - dy * 3 + dx * 10;
             poly[4] = cx + dx * 2;
             poly[5] = cy + dy * 2;
-            poly[6] = cx - dx * 4 + dy * 13;
-            poly[7] = cy - dy * 4 - dx * 13;
+            poly[6] = cx - dx * 3 + dy * 10;
+            poly[7] = cy - dy * 3 - dx * 10;
             g.poly(poly, 4, M.alpha(0xF0E6D8FF, a));
-            g.text(names[i], cx + dx * 26, cy + dy * 38 + 8, 22, M.alpha(0xFFF6EEF8, a), i == 0 ? Gfx.LEFT : i == 2 ? Gfx.RIGHT : Gfx.CENTER);
+            g.text(names[i], cx + dx * 21, cy + dy * 30 + 7, 20, M.alpha(0xFFF6EEF8, a), i == 0 ? Gfx.LEFT : i == 2 ? Gfx.RIGHT : Gfx.CENTER);
         }
-        g.text("按住 · 御风", x, y + 128, 20, M.alpha(0xD0F6EEF8, a), Gfx.CENTER);
+        g.text("按住 · 御风", x, y + 112, 18, M.alpha(0xD0F6EEF8, a), Gfx.CENTER);
     }
 
     /** 主角的魂火：剩几朵就亮几朵 */

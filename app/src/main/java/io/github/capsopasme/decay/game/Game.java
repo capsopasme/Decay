@@ -264,6 +264,7 @@ public final class Game implements Hero.Events, Combat.Hooks, Boss.Hooks, Shade.
             if (Math.max(Math.abs(dx), Math.abs(dy)) < far) return;
             f.swiped = true;
             f.rest = AGAIN;
+            hintAge += 1.8f; // 会用了，说明就早些收掉
             f.x0 = x;
             f.y0 = y;
             if (Math.abs(dx) > Math.abs(dy) * 0.85f) {
@@ -311,6 +312,7 @@ public final class Game implements Hero.Events, Combat.Hooks, Boss.Hooks, Shade.
         for (Finger f : fingers) {
             if (f.id != pointer) continue;
             if (f.button < 0 && !f.swiped && !f.leapt) hero.jump();
+            if (f.button < 0) hintAge += 0.7f;
             f.id = -1;
         }
     }
@@ -1012,6 +1014,7 @@ public final class Game implements Hero.Events, Combat.Hooks, Boss.Hooks, Shade.
         // 它歇着、垂着头的时候贴上去用袖刃；起手了就拉开
         float like = boss.act == Boss.WEARY || boss.act == Boss.REST ? 250 : 520;
         steer = gap > like + 50 ? to : gap < like - 130 ? -to : 0;
+        if (hero.state == Hero.MELEE) steer = 0; // 正打着就别往后退，刀会挥反
         if (boss.act == Boss.WEARY && gap > 520 && gap < 900 && hero.vigor > 60 && hero.nimble() && to * world.side > 0) hero.dash();
         if (spare > 0 || hero.locked()) return;
         if (to * world.side < 0 && hero.turnable()) about();
@@ -1128,6 +1131,7 @@ public final class Game implements Hero.Events, Combat.Hooks, Boss.Hooks, Shade.
             if (gap > 420 && gap < 900 && slip && Math.abs(dy) < 160) hero.dash();
             if (spare > 0 || hero.locked() || gap > 760 || Math.abs(dy) > 260) return;
             if (to * world.side < 0) about();
+            if (hero.near) steer = 0;
             spare = hero.near ? 0.10f : 0.16f;
             if (combat.energy >= 1) act(9);
             else if (combat.ready(2) && gap < 420) act(8);
@@ -2435,7 +2439,7 @@ public final class Game implements Hero.Events, Combat.Hooks, Boss.Hooks, Shade.
         } else if (hintAge < 9 && dark < 0.3f && !scripted && !boss.fighting() && !shade.present()) {
             float a = M.smooth(9, 7.5f, hintAge);
             g.text("左手拖动走动", safeLeft + 40, 696, 22, M.alpha(0xFFF2EEF6, a * 0.9f), Gfx.LEFT);
-            arts.compass(g, width * 0.60f, 430, a, time);
+            arts.compass(g, width * 0.50f, 568, a, time);
         }
     }
 
