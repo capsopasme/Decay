@@ -62,6 +62,11 @@ from 14-autumn 58 13 "" 8 2
 from 15-winter 84 19 "" 8 2
 from 16-bells 40 9 "" 8 2
 from 17-rocket 12 14 "" 7 4
+from 21-duel 30 25 "" 6 4
+from 22-general 44 -1 foe5 5 4
+from 23-skyway 10 24 region0 7 4
+from 24-gorge 60 21 region3 7 3
+from 25-springs 32 22 region2 7 2
 from 18-over 42 -1 die 8 2
 adb logcat -d -s Decay:I | grep PERF | tail -20 > shots/perf.txt || true
 

@@ -99,13 +99,15 @@ final class LifeView extends SurfaceView implements SurfaceHolder.Callback, Chor
         setFocusableInTouchMode(true);
     }
 
-    /** 测试用：age 从几岁开始，only 只排哪一种路，event 是 night / loong / die，机器人跑 */
+    /** 测试用：age 从几岁开始，only 只排哪一种路，event 是 night / loong / die / foe5（请大将）/ region3（待在哪处地界），机器人跑 */
     void begin(int age, int only, String event, boolean perf) {
         perfLog = perf;
         if (age < 0) return;
+        if (event != null && event.startsWith("region")) game.dwell(Integer.parseInt(event.substring(6)));
         game.begin(age, only, true);
         if ("night".equals(event)) game.darken();
         else if ("loong".equals(event)) game.summon();
+        else if (event != null && event.startsWith("foe")) game.challenge(Integer.parseInt(event.substring(3)));
         else if ("die".equals(event)) game.doom();
     }
 

@@ -47,7 +47,8 @@ final class Troupe {
     final Puppet[] all = new Puppet[MOST];
     boolean here, big;
     float age;
-    private float base, deck, lull, entry, limit;
+    /** 戏台跟着他往右走；脚下是哪一层；stage 是缓一缓的那一层 */
+    private float base, deck, stage, lull, entry, limit;
     private int cast, turns;
     /** 这一场挨过打没有 */
     boolean scarred;
@@ -99,7 +100,7 @@ final class Troupe {
         lull = 1.1f;
         limit = big ? 42 : 20;
         base = h.x;
-        deck = h.y;
+        deck = stage = h.y;
         scarred = false;
     }
 
@@ -136,14 +137,14 @@ final class Troupe {
     void step(float dt, Runner h, float heat, boolean night) {
         if (!here) return;
         age += dt;
-        boolean tied = h.state == Runner.BRAWL || h.state == Runner.LUNGE;
         base += h.pace * dt;
-        base = M.clamp(M.approach(base, h.x, tied ? 0.4f : 3.4f, dt), h.x - 220, h.x + 130);
+        if (!h.grappling()) base = M.approach(base, h.x, Math.abs(base - h.x) > 500 ? 8 : 3.4f, dt); // 缠斗的时候是他贴着皮影走，戏台不能反过来追他
         if (h.grounded) deck = h.y;
         else if (h.y < deck - 150) {
             float g = road.ground(h.x, h.y + 20);
             deck = Math.max(g, h.y - 420);
         }
+        stage = M.approach(stage, deck, 6, dt);
         lull -= dt;
         entry -= dt;
         if (cast > 0 && entry < 0 && age < limit && standing() < (heat > 0.9f ? 3 : 2)) {
@@ -236,7 +237,7 @@ final class Troupe {
             case Puppet.ENTER: {
                 float u = Math.min(1, p.t / 0.85f), e = 1 - (1 - u) * (1 - u);
                 p.rel = M.lerp(1250, p.kind == Puppet.GONG ? 420 : want, e);
-                p.y = M.lerp(deck + 620, p.kind == Puppet.GONG ? deck + 250 : g, e * e);
+                p.y = M.approach(p.y, M.lerp(stage + 620, p.kind == Puppet.GONG ? stage + 250 : g, e * e), 26, dt);
                 afoot = false;
                 if (u >= 1) p.set(Puppet.STALK);
                 break;
@@ -245,7 +246,7 @@ final class Troupe {
                 if (p.kind == Puppet.GONG) {
                     afoot = false;
                     p.rel = M.approach(p.rel, 400 + 50 * M.sin(age * 0.7f + p.seed * 9), 3, dt);
-                    p.y = M.approach(p.y, deck + 250 + 40 * M.sin(age * 1.1f + p.seed * 9), 4, dt);
+                    p.y = M.approach(p.y, stage + 250 + 40 * M.sin(age * 1.1f + p.seed * 9), 4, dt);
                     if (p.t > M.lerp(1.7f, 0.9f, Math.min(1, heat)) + p.seed * 0.5f && !night && (heat > 0.5f || !busy())) {
                         p.combo = 6;
                         next(p, heat, 1);
@@ -259,7 +260,7 @@ final class Troupe {
                 float left = p.wind - p.t;
                 if (p.kind == Puppet.GONG) {
                     afoot = false;
-                    p.y = M.approach(p.y, deck + 250, 2, dt);
+                    p.y = M.approach(p.y, stage + 250, 2, dt);
                 } else {
                     p.rel = track(p.rel, gap + RANGE[p.move], 9, dt);
                     if (p.move == Puppet.CHOP) { // 腾起来，再劈下去
@@ -335,8 +336,8 @@ final class Troupe {
                 break;
             case Puppet.SPIKED:
                 afoot = false;
-                p.rel = gap + 26;
-                p.y = h.y - 12;
+                p.rel = M.approach(p.rel, gap + 30, 24, dt);
+                p.y = M.approach(p.y, h.y - 12, 34, dt);
                 if (h.state != Runner.DIVE && h.state != Runner.WINDUP && h.state != Runner.LAND || h.state == Runner.LAND && h.t > 0.02f || p.t > 1.2f) {
                     p.y = Math.max(g, p.y);
                     p.set(Puppet.DOWN);
@@ -607,6 +608,16 @@ final class Troupe {
                 break;
             }
         }
+    }
+
+    /** 刀光已经闪了、够得着他的那个 */
+    Puppet closing(Runner h) {
+        for (Puppet p : all) {
+            if (!p.live || p.kind == Puppet.GONG || p.move == Puppet.SLAM || p.body.done) continue;
+            boolean now = p.state == Puppet.WIND && p.wind - p.t < WINDOW || p.state == Puppet.SWING && p.t < 0.05f;
+            if (now && Math.abs(p.x - h.x) < 300 && Math.abs(p.y - h.y) < 230) return p;
+        }
+        return null;
     }
 
     /** 正要落到他身上、能弹的那一招 */

@@ -148,7 +148,7 @@ final class Bot {
                 }
                 if (eta < 0.4f) return true;
             } else {
-                if (eta < 0.16f && !miss && g.sinceStrike > 0.34f) {
+                if (eta < 0.16f && !miss && g.sinceStrike > 0.25f && Math.abs(soon.y - h.y) < 230) {
                     act(2);
                     return true;
                 }

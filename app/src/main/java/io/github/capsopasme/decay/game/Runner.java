@@ -230,6 +230,11 @@ final class Runner {
         return true;
     }
 
+    /** 正跟人缠着，或是正朝人窜过去 */
+    boolean grappling() {
+        return state == BRAWL || state == LUNGE && goal != null && goal.kind == Thing.FOE;
+    }
+
     /** 缠斗的对手；贴着他，跟他一起往右 */
     Thing rival;
     /** 一刀的架子摆多久；多快能接下一刀 */
@@ -404,7 +409,11 @@ final class Runner {
                 vy = Math.max(-500, vy - GRAVITY * 0.4f * dt);
                 y += vy * dt;
             }
-            Road.Slab s = road.under(x, y + 60);
+            Road.Slab s = road.under(x, y + 40);
+            if (s == null || s.at(x) < y) for (int i = 0; i < road.size; i++) { // 山地是实心的，窜得再急也不能陷进去
+                Road.Slab q = road.get(i);
+                if (q.solid() && q.x0 + 70 < x && q.x1 > x && q.at(x) > y) s = q;
+            }
             if (s != null && y <= s.at(x)) {
                 y = s.at(x);
                 grounded = true;
@@ -597,6 +606,10 @@ final class Runner {
             float g = s.at(x), before = s.at(Math.max(px, s.x0));
             if (y > g) continue;
             if (px >= s.x0 && py >= before - 8 && vy <= s.slope(x) * vx + 40 || s.solid() && g - y < 46) {
+                land(s, g);
+                return;
+            }
+            if (s.solid() && px > s.x0 + 70) { // 已经在这片山地上头了却陷了下去（窜得太急），托回地面
                 land(s, g);
                 return;
             }

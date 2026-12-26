@@ -392,10 +392,12 @@ public final class Life implements Runner.Events, Things.Host, Loong.Host, Troup
             return;
         }
         encore = 0;
-        crisp = taught || sinceStrike > 0.33f;
+        crisp = taught || sinceStrike > 0.24f;
         sinceStrike = 0;
         Thing o = things.aim(hero, reach()), r = hero.rival;
         if (hero.state == Runner.BRAWL && r != null && r.live && r.aimed() && Math.abs(r.x - hero.x) < 220 && (o == null || o.kind != Thing.ARROW)) o = r;
+        Puppet p = troupe.here ? troupe.closing(hero) : null;
+        if (p != null) o = p.body; // 兵器都到眼前了，这一刀当然是冲着它去
         boolean go = hero.strike(o);
         if (go && o != null) sweet = near(o);
     }
@@ -1762,7 +1764,13 @@ public final class Life implements Runner.Events, Things.Host, Loong.Host, Troup
         vista.ground(view, road, left, right, bottom, false);
         vista.deck(view, left, right, bottom, camY, false);
         vista.ground(view, road, left, right, bottom, true);
-        loong.draw(m, view, time, night);
+        if (loong.here) {
+            m.flat = ThingPaint.RIM;
+            m.grow = 4;
+            loong.draw(m, view, time, night);
+            m.flat = 0;
+            loong.draw(m, view, time, night);
+        }
         paint.draw(m, view, things, left, right, time, night, (int) (at % 4) == 2);
         shades.draw(m, view, troupe, hero, time, night);
         reticle(m);
@@ -1962,6 +1970,11 @@ public final class Life implements Runner.Events, Things.Host, Loong.Host, Troup
     public void challenge(int cast) {
         troupe.arrive(cast, hero);
         drill = -1;
+    }
+
+    /** 天地一共往回挪了多远（测试用） */
+    double vista0() {
+        return vista.origin;
     }
 
     /** 不来舞龙和大将（测试用） */
