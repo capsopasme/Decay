@@ -24,6 +24,7 @@ public final class LifeActivity extends Activity {
         Intent in = getIntent();
         view.begin(in.getIntExtra("age", -1), in.getIntExtra("only", -1), in.getStringExtra("event"), in.getBooleanExtra("perf", false));
         setContentView(view);
+        view.post(this::immersive);
         highRefresh();
         getOnBackInvokedDispatcher().registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, () -> view.back(this::finish));
     }

@@ -205,7 +205,7 @@ final class Fate {
             case STAKES: { // 桃木桩：一丛接一丛，桩子上头常常飘着东西
                 int n = 2 + (int) (hot * 3 + rng.next());
                 for (int i = 0; i < n; i++) {
-                    level(M.lerp(0.95f, 0.66f, hot));
+                    level(M.lerp(1.12f, 0.70f, hot));
                     stakes(x - 60, 1 + rng.below(2 + (int) (hot * 2)));
                     if (rng.next() < 0.6f) put(floating(), x + 40, r(200, 260));
                 }
@@ -217,7 +217,7 @@ final class Fate {
                 for (int i = 0; i < n; i++) {
                     level(0.75f);
                     beam(x - 30);
-                    level(M.lerp(0.80f, 0.60f, hot));
+                    level(M.lerp(0.90f, 0.62f, hot));
                     if (rng.next() < 0.5f + hot * 0.4f) stakes(x - 40, 1 + rng.below(2));
                     else put(Thing.LANTERN, x - 40, 170);
                 }

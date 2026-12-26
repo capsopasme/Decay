@@ -207,7 +207,7 @@ final class Runner {
         }
         if (dashCd > 0 || !grounded && airDashed || state == VAULT) return false;
         if (!grounded) airDashed = true;
-        dashCd = 0.42f;
+        dashCd = 0.8f; // 空斩不能当饭吃
         set(DASH);
         guard = Math.max(guard, 0.20f);
         events.dashed();
@@ -430,8 +430,8 @@ final class Runner {
         }
         vx = M.approach(vx, go, ease, dt);
         // 跳得早松手，就跳得矮
-        if (!cut && !holding && state == JUMP && vy > 420 && t > 0.05f) {
-            vy *= 0.62f;
+        if (!cut && !holding && state == JUMP && vy > 420 && t > 0.06f) {
+            vy *= 0.78f;
             cut = true;
         }
         float px = x, py = y;

@@ -300,7 +300,7 @@ final class Vista {
     void eave(float x, float y, float half, float tall, int above, int below) {
         m.strip();
         for (int i = 0; i <= 12; i++) {
-            float u = i / 6f - 1, q = Math.abs(u), top = y - tall * (1 - q * 0.95f) + tall * 0.10f * M.sin(q * M.PI) - 0 * q, low = y + tall * 0.20f - tall * 0.95f * q * q * q * q;
+            float u = i / 6f - 1, q = Math.abs(u), top = y - tall * (1 - q * 0.95f) + tall * 0.10f * M.sin(q * M.PI), low = y + tall * 0.20f - tall * 0.95f * q * q * q * q;
             m.pair(x + u * half, Math.min(top, low - 1), above, x + u * half * 1.02f, low, below);
         }
     }
@@ -431,8 +431,6 @@ final class Vista {
         return 8 + 20 * M.noise(depth * 0.018f + seed * 40) + depth * 0.10f - 14 * M.smooth(24, 0, depth);
     }
 
-    private static final float[] DEPTH = {0, 9, 34, 0, 0, 0};
-
     private void hill(View v, Road.Slab s, float left, float right, float bottom) {
         float from = Math.max(s.x0, v.camX + left - 40), to = Math.min(s.x1, v.camX + right + 40), step = 24;
         int n = Math.max(1, (int) Math.ceil((to - from) / step));
@@ -488,7 +486,6 @@ final class Vista {
             return;
         }
         // 金线
-        float d1 = k == 0 ? 0 : 0;
         m.strip();
         for (int i = 0; i <= n; i++) {
             float x = M.lerp(from, to, i / (float) n), g = s.at(x), d = depth(k + 1, x), in = cutL && i == 0 ? edge(d, s.seed) : cutR && i == n ? -edge(d, s.seed + 1) : 0;

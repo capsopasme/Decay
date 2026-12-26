@@ -117,7 +117,16 @@ final class Panel {
             float k = M.clamp(life.chainLeft / Life.CHAIN_TIME, 0, 1);
             m.rect(cx + 86, 82, cx + 86 + 92 * k, 87, M.alpha(0xFFE8385A, a));
         }
+        int slot = 0;
+        for (int i = 0; i < Gift.COUNT; i++) { // 这一世带着的寿礼
+            if (life.gift.has[i] == 0) continue;
+            float gx = left + 50 + slot++ * 42;
+            m.disc(gx, 104, 17, M.alpha(0xE0D8283A, a));
+            for (int j = 1; j < life.gift.has[i]; j++) m.disc(gx - 6 + j * 8, 126, 3, M.alpha(0xFFFFCF4A, a));
+        }
         m.end();
+        slot = 0;
+        for (int i = 0; i < Gift.COUNT; i++) if (life.gift.has[i] > 0) g.text(Gift.SIGN[i], left + 50 + slot++ * 42, 111, 20, M.alpha(0xFFFFE9A8, a), Gfx.CENTER);
         int years = life.age();
         number(g, years, cx, years < 100 ? 75 : 71, years < 100 ? 48 : 38, M.alpha(ink, a), Gfx.CENTER);
         if (life.chain >= 2) {
@@ -222,9 +231,8 @@ final class Panel {
         g.text("岁", cx + 92, 292, 176, M.alpha(0xFF22123C, a), Gfx.CENTER);
         g.text("死", cx + 208, 304, 34, M.alpha(0xFFFFF4E4, a), Gfx.CENTER);
         g.text("死神投胎到人间，也想长命百岁", cx, 362, 30, M.alpha(0xFF3A2458, a), Gfx.CENTER);
-        int glow = M.mix(0xFFFFFFFF, 0xFFFFE48A, 0.5f + 0.5f * M.sin(time * 3.4f));
-        for (int i = -1; i <= 1; i += 2) g.text("轻触投胎", cx + i * 2, 640 + i, 42, M.alpha(0xFF1A4A78, a * 0.6f), Gfx.CENTER);
-        g.text("轻触投胎", cx, 640, 42, M.alpha(glow, a), Gfx.CENTER);
+        for (int i = 0; i < 4; i++) g.text("轻触投胎", cx + (i % 2 == 0 ? -2.5f : 2.5f), 640 + (i < 2 ? -2 : 3), 42, M.alpha(0xFF123A66, a), Gfx.CENTER);
+        g.text("轻触投胎", cx, 640, 42, M.alpha(M.mix(0xFFFFFFFF, 0xFFFFE9A0, 0.5f + 0.5f * M.sin(time * 3.4f)), a), Gfx.CENTER);
         if (life.best > 0) {
             float x = cx - 86;
             g.text("最高寿", x, 420, 26, M.alpha(0xFFB02A48, a), Gfx.CENTER);

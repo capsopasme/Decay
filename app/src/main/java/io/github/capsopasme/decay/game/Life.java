@@ -64,6 +64,8 @@ public final class Life implements Runner.Events, Things.Host, Loong.Host {
     private float yearAge = 9;
     String cause = "";
     boolean record;
+    /** 这一世已经越过从前最长的那一世了 */
+    private boolean past;
     int opened = -1;
     /** 只算逻辑，不管披风和烟（测试用，快上百倍） */
     boolean bare;
@@ -81,7 +83,6 @@ public final class Life implements Runner.Events, Things.Host, Loong.Host {
     Thing target;
     private float mark;
     private int nextLoong;
-    private boolean askLoong;
     private int askTomb = -1;
     private int stoneA, stoneB;
     /** 头一世的教学：第几样，时间慢到几成 */
@@ -154,7 +155,7 @@ public final class Life implements Runner.Events, Things.Host, Loong.Host {
         decade = -1;
         yearAge = 9;
         cause = "";
-        record = false;
+        record = past = false;
         opened = -1;
         shell = false;
         maskClock = 4;
@@ -162,7 +163,6 @@ public final class Life implements Runner.Events, Things.Host, Loong.Host {
         maskAge = lotusAge = 9;
         prey = target = null;
         nextLoong = 16;
-        askLoong = false;
         askTomb = -1;
         stoneA = real && last >= 5 ? last : -1;
         stoneB = real && best >= 5 && best != last ? best : -1;
@@ -322,8 +322,7 @@ public final class Life implements Runner.Events, Things.Host, Loong.Host {
         if (phase == PLAY) {
             if (paused) {
                 paused = false;
-                deal(false);
-                go(TITLE);
+                home();
             } else {
                 paused = true;
                 cancel();
@@ -331,11 +330,16 @@ public final class Life implements Runner.Events, Things.Host, Loong.Host {
             return true;
         }
         if (phase == OVER || phase == DYING) {
-            deal(false);
-            go(TITLE);
+            home();
             return true;
         }
         return false;
+    }
+
+    private void home() {
+        deal(false);
+        go(TITLE);
+        tune.mood(0);
     }
 
     private void fire(Finger f) {
@@ -382,6 +386,7 @@ public final class Life implements Runner.Events, Things.Host, Loong.Host {
     public void update(float dt) {
         dt = Math.min(dt, 1 / 30f);
         panel.step(dt);
+        tune.duck(paused);
         if (paused) return;
         phaseAge += dt;
         boolean hold = false;
@@ -397,6 +402,7 @@ public final class Life implements Runner.Events, Things.Host, Loong.Host {
             slowLeft -= dt;
             scale = slow;
         }
+        if (phase == PLAY && choosing()) scale = Math.min(scale, 0.55f); // 寿礼摆在眼前，容他挑一挑
         flow = M.approach(flow, Math.min(scale, tutor()), scale < flow ? 40 : 9, dt);
         scale = flow;
         if (hitStop > 0) {
@@ -420,6 +426,11 @@ public final class Life implements Runner.Events, Things.Host, Loong.Host {
         vista.night = night;
         vista.bite = nightLeft > 0 ? 1 : bite;
         tune.pump(dt, chain, heat, nightLeft > 0);
+    }
+
+    private boolean choosing() {
+        for (Thing o : things.all) if (o.live && o.kind == Thing.GIFT && o.x > hero.x && o.x < hero.x + 640) return true;
+        return false;
     }
 
     private void slow(float rate, float seconds) {
@@ -537,6 +548,11 @@ float old = months / 1200;
         int now = age();
         if (now == was) return;
         yearAge = 0;
+        if (phase == PLAY && best > 0 && now > best && !past) {
+            past = true;
+            panel.shout("比哪一世都长", "");
+            tune.play(Tune.FULL, 0);
+        }
         int d = now >= 10 ? now / 10 : now >= 1 ? 0 : -1;
         if (d > decade) {
             decade = d;
@@ -553,6 +569,23 @@ float old = months / 1200;
         if (now >= 10 && now / 10 % 2 == 0 && now <= 100 && souls < soulsMost) souls++; // 逢二十添一朵魂火；过了百岁，老天也不再添寿
         platform.haptic(2);
         tune.mood((now / 25) % 4);
+        if (now / 10 == 10) jubilee();
+    }
+
+    /** 真活到了一百岁：满天的花 */
+    private void jubilee() {
+        souls = soulsMost;
+        hero.guard = Math.max(hero.guard, 2.5f);
+        slow(0.4f, 1.1f);
+        tune.play(Tune.SLAY, 0);
+        platform.haptic(3);
+        for (int i = 0; i < 13; i++) {
+            float x = hero.x - 260 + i * 150, y = hero.y + 330 + 170 * M.sin(i * 2.4f);
+            int c = i % 4 == 0 ? 0xFFFF5A7A : i % 4 == 1 ? 0xFFFFD84A : i % 4 == 2 ? 0xFF5AC8FF : 0xFFB87CFF;
+            bits.burst(Confetti.SPARK, x, y, 20, 760, 260, 8, c, 0xFFFFF8E0);
+            bits.burst(Confetti.PETAL, x, y, 8, 420, 260, 10, c, 0xFFFFFFFF);
+            bits.ring(x, y, 170, 0.8f, c);
+        }
     }
 
     private void schedule() {
@@ -778,6 +811,7 @@ float old = months / 1200;
                 reap(o, close, true);
                 tune.play(Tune.BELL, chain);
                 bits.ring(o.x, o.y, 90, 0.5f, 0xFFFFE7A0);
+                if (o.note == 2) peal(o);
                 return;
             default:
                 reap(o, close, true);
@@ -794,6 +828,15 @@ float old = months / 1200;
                 smashed(p);
             }
         }
+    }
+
+    /** 敲到最后一口钟：前头一口没漏，就多给一岁 */
+    private void peal(Thing end) {
+        for (Thing p : things.all) if (p.live && p.kind == Thing.BELL && !p.done && p.x < end.x && p.x > hero.x - 900) return;
+        grow(12);
+        panel.shout("一口不落", "+1岁");
+        tune.play(Tune.BIRTHDAY, 2);
+        for (Thing p : things.all) if (p.live && p.kind == Thing.BELL && p.x <= end.x) bits.burst(Confetti.SPARK, p.x, p.y, 10, 480, 200, 6, 0xFFFFE27A, 0xFFFFF8E0);
     }
 
     private void take(Thing o) {
@@ -1290,7 +1333,7 @@ float old = months / 1200;
 
     private void camera(float dt) {
         // 瞬影一窜，人先过去，镜头随后跟上
-        camHX += Math.min(hero.vx, hero.pace * 1.02f) * dt * (hero.state == Runner.LUNGE ? 1 : 1);
+        camHX += Math.min(hero.vx, hero.pace * 1.02f) * dt;
         camHX = M.approach(camHX, hero.x, hero.state == Runner.LUNGE ? 3 : 6.5f, dt);
         camHX = M.clamp(camHX, hero.x - 330, hero.x + 120);
         if (hero.grounded) footing = hero.y;

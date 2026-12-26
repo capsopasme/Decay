@@ -17,7 +17,7 @@ public final class Tune {
     private final int[] what = new int[QUEUE], arg = new int[QUEUE];
     private volatile int tail;
     private int headAt;
-    private volatile boolean mute;
+    private volatile boolean mute, low;
     private volatile int wantMood = 0;
     private volatile float wantHeat;
     private volatile int wantChain;
@@ -37,6 +37,11 @@ public final class Tune {
 
     public boolean muted() {
         return mute;
+    }
+
+    /** 停下来的时候压低 */
+    void duck(boolean on) {
+        low = on;
     }
 
     /** 四时换一副配器；-1 是人没了，乐声也歇了 */
@@ -550,7 +555,7 @@ public final class Tune {
     private final float[][] pass = {new float[389], new float[307]};
     private final int[] combAt = new int[4], passAt = new int[2];
     private final float[] damp = new float[4];
-    private float ceiling = 1;
+    private float ceiling = 1, loud = 1;
 
     /** 往 out 里写 frames 帧立体声（左右交错），-1..1 */
     public void render(float[] out, int frames) {
@@ -627,7 +632,8 @@ public final class Tune {
             // 太响就整体压一压，不削顶
             float peak = Math.max(Math.abs(l), Math.abs(r));
             ceiling = peak * ceiling > 0.92f ? 0.92f / peak : Math.min(1, ceiling + 0.00002f);
-            float vol = mute ? 0 : ceiling;
+            loud += ((mute ? 0 : low ? 0.22f : 1) - loud) * 0.0006f;
+            float vol = loud * ceiling;
             out[i * 2] = l * vol;
             out[i * 2 + 1] = r * vol;
         }

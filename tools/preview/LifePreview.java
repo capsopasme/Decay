@@ -38,6 +38,10 @@ public final class LifePreview {
                 life.autopilot(bot);
             } else life.begin(Integer.getInteger("age", 0), Integer.getInteger("only", -1), bot);
         }
+        String wav = System.getProperty("wav"); // 顺带把声音也录下来
+        if (wav != null) life.tune.build();
+        float[] pcm = new float[(int) Math.ceil(48000 / fps) * 2];
+        java.io.ByteArrayOutputStream sound = new java.io.ByteArrayOutputStream();
         try (DataOutputStream out = new DataOutputStream(new BufferedOutputStream(new FileOutputStream(a[1]), 1 << 20))) {
             RecordGfx g = new RecordGfx(out);
             int frames = Math.round(seconds * fps), next = 0;
@@ -46,11 +50,26 @@ public final class LifePreview {
                 while (next < script.length && t >= Float.parseFloat(script[next].split(":")[0])) act(life, script[next++].split(":")[1]);
                 int sub = Math.max(1, Math.round(120 / fps));
                 for (int k = 0; k < sub; k++) life.update(1 / fps / sub);
+                if (wav != null) {
+                    int n = Math.round((f + 1) * 48000 / fps) - Math.round(f * 48000 / fps);
+                    life.tune.render(pcm, n);
+                    if (t >= from) for (int k = 0; k < n * 2; k++) {
+                        int v = Math.round(Math.max(-1, Math.min(1, pcm[k])) * 32767);
+                        sound.write(v);
+                        sound.write(v >> 8);
+                    }
+                }
                 if (t >= from) {
                     life.render(g);
                     g.frame();
                 }
             }
+        }
+        if (wav != null) {
+            javax.sound.sampled.AudioFormat form = new javax.sound.sampled.AudioFormat(48000, 16, 2, true, false);
+            byte[] all = sound.toByteArray();
+            javax.sound.sampled.AudioSystem.write(new javax.sound.sampled.AudioInputStream(new java.io.ByteArrayInputStream(all), form, all.length / 4),
+                    javax.sound.sampled.AudioFileFormat.Type.WAVE, new File(wav));
         }
     }
 
