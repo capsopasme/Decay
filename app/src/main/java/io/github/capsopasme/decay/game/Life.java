@@ -794,13 +794,9 @@ float old = months / 1200;
                 return;
             case Thing.PEARL:
                 reap(o, close, true);
-                loong.hit(o);
+                peel(o);
                 shatter(o, along);
                 tune.play(Tune.SLASH, chain);
-                if (loong.bare) {
-                    panel.shout("最后一刀", "");
-                    slow(0.5f, 0.4f);
-                }
                 return;
             case Thing.HEAD:
                 slay(o);
@@ -936,7 +932,7 @@ float old = months / 1200;
         }
         if (o.kind == Thing.PEARL) {
             reap(o, false, false);
-            loong.hit(o);
+            peel(o);
             shatter(o, 200);
             return;
         }
@@ -955,6 +951,14 @@ float old = months / 1200;
         shatter(o, 420);
         tune.play(Tune.SMASH, chain);
         o.live = false;
+    }
+
+    /** 龙身上的绣球少了一只；斩光了，龙头就低下来 */
+    private void peel(Thing o) {
+        loong.hit(o);
+        if (!loong.bare) return;
+        panel.shout("最后一刀", "");
+        slow(0.5f, 0.4f);
     }
 
     /** 最后一刀落在龙头上 */
