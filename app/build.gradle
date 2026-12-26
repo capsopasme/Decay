@@ -11,7 +11,7 @@ android {
     buildToolsVersion '36.0.0'
 
     defaultConfig {
-        applicationId 'io.github.capsopasme.decay'
+        applicationId 'io.github.capsopasme.decay.baisui' // 和原来的 Decay 各装各的，互不覆盖
         minSdk 33 // AGSL（RuntimeShader）需要安卓 13
         targetSdk 36
         versionCode appVersionCode
@@ -43,6 +43,11 @@ android {
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
+    }
+
+    // 跑酷只用得着主角自己的图，敌人和技能键的不打进包里
+    androidResources {
+        ignoreAssetsPattern '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~:!boss.webp:!shade.webp:!drake.webp:!frost.webp:!shroom.webp:!keys.webp:!brush.webp'
     }
 
     lint {

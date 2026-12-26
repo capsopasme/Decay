@@ -71,8 +71,12 @@ final class Fx {
 
     /** 瞬影起手留在原地的那道影子 */
     void shed(HeroBody body, Rig rig, int tint) {
+        shed(body, rig, tint, 0.46f);
+    }
+
+    void shed(HeroBody body, Rig rig, int tint, float life) {
         HeroBody.Ghost gh = ghosts[nextGhost];
-        ghost(body, rig, tint, 0.46f, 1);
+        ghost(body, rig, tint, life, 1);
         gh.whole = true;
     }
 
@@ -330,6 +334,20 @@ final class Fx {
         for (float[] a : trail) for (int i = 0; i < TRAIL; i++) a[i * 2] = -a[i * 2];
         negate(dx, dvx, qx, qvx, qrot, qspin, rx, wx, kx0, kx1, px, bx0, bx1);
         rushX = -rushX;
+    }
+
+    /** 整个天地往回挪一截 */
+    void shift(float d) {
+        for (HeroBody.Ghost gh : ghosts) {
+            for (int i = 0; i < Rig.COUNT; i++) gh.rig.p[i * 3] += d;
+            for (int i = 0; i < gh.cape.length; i += 3) gh.cape[i] += d;
+        }
+        for (float[] a : trail) for (int i = 0; i < TRAIL; i++) a[i * 2] += d;
+        slide(d, dx, qx, rx, wx, kx0, kx1, px, bx0, bx1);
+    }
+
+    private static void slide(float d, float[]... all) {
+        for (float[] a : all) for (int i = 0; i < a.length; i++) a[i] += d;
     }
 
     static void negate(float[]... all) {

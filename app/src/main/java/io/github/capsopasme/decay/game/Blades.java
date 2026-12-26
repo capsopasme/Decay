@@ -49,7 +49,11 @@ final class Blades {
 
     /** 出第 combo 段 */
     void cut(int combo, float x, float y, Hero h) {
-        float v = 0.30f * h.vx;
+        cut(combo, x, y, 0.30f * h.vx);
+    }
+
+    /** v 是刀光自己往前带的速度 */
+    void cut(int combo, float x, float y, float v) {
         if (combo == 0) { // 掠喉：从内向外平平一抹
             moon(x + 34, y + 96, 158, 60, -9, -196, 62, 0.075f, 0.24f, 0.50f, 0.4f).vx = v;
         } else if (combo == 1) { // 回风：自下而上反手一撩
@@ -74,6 +78,10 @@ final class Blades {
 
     void clear() {
         for (Moon m : moons) m.age = 9;
+    }
+
+    void shift(float dx) {
+        for (Moon m : moons) m.x += dx;
     }
 
     /** 主角转身：跟着镜像 */

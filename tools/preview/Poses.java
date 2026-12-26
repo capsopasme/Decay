@@ -89,7 +89,7 @@ public final class Poses {
         g.translate(w / 2 * (1 - zoom), h / 2 * (1 - zoom));
         g.affine(zoom, 0, 0, zoom, 0, 0);
         scene.look(v, w, h, zoom, w / 2, h / 2);
-        scene.ground(g, v, world, 1e7f, 0, 0);
+        scene.ground(g, v, world, 1e7f, 0, 0, false);
         scene.front(g, v, world, 1e7f, 0, 0);
         for (World.Nest n : world.nests) g.circle(v.sx(n.x, 0), v.sy(n.y + 30, 0), 16, n.kind == 0 ? 0xFFB04090 : n.kind == 1 ? 0xFF40A0D0 : 0xFF40B060);
         g.restore();

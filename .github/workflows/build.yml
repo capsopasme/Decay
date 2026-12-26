@@ -2,8 +2,8 @@ name: Build APK
 
 on:
   push:
-    branches: [main]
-    tags: ['v*']
+    branches: [baisui-runner]
+    tags: ['baisui-v*']
   pull_request:
   workflow_dispatch:
     inputs:
@@ -29,12 +29,12 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      # 游戏逻辑是纯 Java：先乱按着跑一遍，动作或布料模拟改坏了会在这里挂掉
+      # 游戏逻辑是纯 Java：让机器人跑上几十世，数值跑飞、哪段路过不去会在这里挂掉
       - name: Game logic tests
         run: |
           mkdir -p "$RUNNER_TEMP/sim"
           javac -encoding UTF-8 -d "$RUNNER_TEMP/sim" app/src/main/java/io/github/capsopasme/decay/game/*.java tools/sim/*.java
-          java -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8 -cp "$RUNNER_TEMP/sim" io.github.capsopasme.decay.game.Sim 12
+          java -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8 -cp "$RUNNER_TEMP/sim" io.github.capsopasme.decay.game.LifeSim 20
 
       - uses: gradle/actions/setup-gradle@v4
 
@@ -46,14 +46,14 @@ jobs:
           DO_RELEASE: ${{ inputs.release }}
         run: |
           TAG=""
-          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+          if [[ "$GITHUB_REF" == refs/tags/baisui-v* ]]; then
             TAG="$GITHUB_REF_NAME"
-          elif [[ "$DO_RELEASE" == true && "$GITHUB_REF" == refs/heads/main ]]; then
-            TAG="v$(tr -d '[:space:]' < version.txt)"
+          elif [[ "$DO_RELEASE" == true && "$GITHUB_REF" == refs/heads/baisui-runner ]]; then
+            TAG="baisui-v$(tr -d '[:space:]' < version.txt)"
           fi
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           if [[ -n "$TAG" ]]; then
-            echo "name=${TAG#v}" >> "$GITHUB_OUTPUT"
+            echo "name=${TAG#baisui-v}" >> "$GITHUB_OUTPUT"
           else
             echo "name=$(tr -d '[:space:]' < version.txt)-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
           fi
@@ -81,15 +81,15 @@ jobs:
 
       - name: Verify APK
         run: |
-          APK="Decay-${{ steps.ver.outputs.name }}.apk"
+          APK="Baisui-${{ steps.ver.outputs.name }}.apk"
           cp app/build/outputs/apk/release/app-release.apk "$APK"
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs "$APK"
           ls -l "$APK"
 
       - uses: actions/upload-artifact@v4
         with:
-          name: Decay-apk
-          path: Decay-*.apk
+          name: Baisui-apk
+          path: Baisui-*.apk
 
   # 在模拟器上实际启动：AGSL 着色器编译、贴图加载、手势出招走一遍
   smoke:
@@ -101,7 +101,7 @@ jobs:
 
       - uses: actions/download-artifact@v4
         with:
-          name: Decay-apk
+          name: Baisui-apk
 
       - name: Enable KVM
         run: |
@@ -115,7 +115,7 @@ jobs:
           arch: x86_64
           profile: pixel_7
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          script: bash tools/ci/smoke.sh Decay-${{ needs.apk.outputs.name }}.apk
+          script: bash tools/ci/smoke-life.sh Baisui-${{ needs.apk.outputs.name }}.apk
 
       - uses: actions/upload-artifact@v4
         if: always()
@@ -126,24 +126,24 @@ jobs:
 
   release:
     needs: [apk, smoke]
-    if: startsWith(needs.apk.outputs.tag, 'v')
+    if: startsWith(needs.apk.outputs.tag, 'baisui-v')
     runs-on: ubuntu-latest
     permissions:
       contents: write # 发布 Release 需要
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: Decay-apk
+          name: Baisui-apk
 
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.apk.outputs.tag }}
-          APK: Decay-${{ needs.apk.outputs.name }}.apk
+          APK: Baisui-${{ needs.apk.outputs.name }}.apk
         run: |
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
             gh release upload "$TAG" "$APK" --repo "$GITHUB_REPOSITORY" --clobber
           else
             gh release create "$TAG" "$APK" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-              --title "Decay $TAG" --notes "下载 APK 直接安装（需要安卓 13 及以上）。横屏、离线，只用到震动权限。"
+              --title "百岁 ${TAG#baisui-}" --notes "下载 APK 直接安装（需要安卓 13 及以上）。横屏、离线，只用到震动权限。"
           fi

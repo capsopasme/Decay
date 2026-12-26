@@ -933,10 +933,10 @@ final class Hero {
             0.72f, Pose.turn(Pose.of(8, 6, 6, -2, 0, 60, 14, 36, -40, 9, 60, 58, 5, 66, 30, 16, 5, 56, 48), 0, 316, 6),
             1f, Pose.turn(Pose.of(38, 8, 6, -34, -14, -80, 10, 8, -94, 12, 10, 34, 5, 32, 0, -36, 5, 50, 48), 0, 360, 0));
 
-    private static final Clip DIVE_CLIP = new Clip(0f, Pose.WINDUP, 0.06f, Pose.DIVE);
-    private static final Clip SLAM_CLIP = new Clip(0f, Pose.SLAM, 0.10f, Pose.SLAM, 0.42f, Pose.SLAM_HOLD);
-    private static final Clip DASH_CLIP = new Clip(0f, Pose.DASH_IN, 0.02f, Pose.DASH, DASH_OUT, Pose.DASH, 0.125f, Pose.ARRIVE, DASH_TIME, Pose.ARRIVE);
-    private static final Clip SLIDE_CLIP = new Clip(0f, Pose.DUCK, 0.045f, Pose.DUCK, 0.10f, Pose.SLIDE, SLIDE_TIME, Pose.SLIDE);
+    static final Clip DIVE_CLIP = new Clip(0f, Pose.WINDUP, 0.06f, Pose.DIVE);
+    static final Clip SLAM_CLIP = new Clip(0f, Pose.SLAM, 0.10f, Pose.SLAM, 0.42f, Pose.SLAM_HOLD);
+    static final Clip DASH_CLIP = new Clip(0f, Pose.DASH_IN, 0.02f, Pose.DASH, DASH_OUT, Pose.DASH, 0.125f, Pose.ARRIVE, DASH_TIME, Pose.ARRIVE);
+    static final Clip SLIDE_CLIP = new Clip(0f, Pose.DUCK, 0.045f, Pose.DUCK, 0.10f, Pose.SLIDE, SLIDE_TIME, Pose.SLIDE);
     /** 葬月那一圈：绕竖轴转足 360 度 */
     static final Clip[] MELEE_CLIP = {
             new Clip(0f, Pose.CLAW_WIND, 0.030f, Pose.CLAW_WIND, 0.075f, Pose.CLAW, 0.15f, Pose.CLAW_END, 0.32f, Pose.CLAW_END),
@@ -945,7 +945,7 @@ final class Hero {
             new Clip(0f, Pose.MOON_WIND, 0.130f, Pose.turn(Pose.MOON_WIND, 0, 0, -26), 0.180f, Pose.turn(Pose.MOON, 0, 0, 60), 0.30f, Pose.turn(Pose.MOON, 0, 0, 300),
                     0.37f, Pose.turn(Pose.MOON_END, 0, 0, 360), 0.56f, Pose.turn(Pose.MOON_END, 0, 0, 360), 0.74f, Pose.turn(Pose.IDLE, 0, 0, 360))};
     /** 起身：躺着、一膝点地、站定 */
-    private static final Clip DOWN_CLIP = new Clip(0f, Pose.LYING, 0.28f, Pose.LYING, 0.46f, Pose.KNEEL, DOWN_TIME, Pose.IDLE);
+    static final Clip DOWN_CLIP = new Clip(0f, Pose.LYING, 0.28f, Pose.LYING, 0.46f, Pose.KNEEL, DOWN_TIME, Pose.IDLE);
     static final Clip[] CUT_CLIP = {
             new Clip(0f, Pose.FLICK_WIND, 0.03f, Pose.FLICK_WIND, 0.07f, Pose.FLICK, 0.18f, Pose.FLICK, 0.32f, Pose.FLICK_END),
             new Clip(0f, Pose.SWEEP_WIND, 0.03f, Pose.SWEEP_WIND, 0.08f, Pose.SWEEP, 0.20f, Pose.SWEEP, 0.34f, Pose.SWEEP_END),

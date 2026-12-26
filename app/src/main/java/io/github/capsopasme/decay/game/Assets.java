@@ -22,6 +22,11 @@ public final class Assets {
     public final Tex soft, dry, puff;
 
     public Assets(Loader l) {
+        this(l, false);
+    }
+
+    /** heroOnly：只要主角身上的，敌人和技能键的图一概不读（跑酷用） */
+    public Assets(Loader l, boolean heroOnly) {
         hat = solid(l, "hat");
         head = solid(l, "head");
         torso = solid(l, "torso");
@@ -32,15 +37,15 @@ public final class Assets {
         shawl = solid(l, "shawl");
         shaft = solid(l, "shaft");
         foot = solid(l, "foot");
-        shroom = l.load("shroom");
-        frost = l.load("frost");
-        drake = l.load("drake");
-        boss = l.load("boss");
-        shade = l.load("shade");
+        shroom = heroOnly ? null : l.load("shroom");
+        frost = heroOnly ? null : l.load("frost");
+        drake = heroOnly ? null : l.load("drake");
+        boss = heroOnly ? null : l.load("boss");
+        shade = heroOnly ? null : l.load("shade");
         face = l.load("face");
         ink = l.load("ink");
-        brush = l.load("brush");
-        keys = l.load("keys");
+        brush = heroOnly ? null : l.load("brush");
+        keys = heroOnly ? null : l.load("keys");
         noise = makeNoise(256);
         soft = makeSoft();
         dry = makeDry(noise);

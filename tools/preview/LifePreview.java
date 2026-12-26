@@ -1,0 +1,70 @@
+import io.github.capsopasme.decay.game.Assets;
+import io.github.capsopasme.decay.game.Life;
+
+import java.io.BufferedOutputStream;
+import java.io.DataOutputStream;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+
+/**
+ * 《百岁》出画面：机器人（或脚本）跑着，录成指令流交给 render.py。
+ * 用法: java -cp out LifePreview 资源目录 输出.bin 时长秒 帧率 [脚本]
+ * 属性: age 从几岁开始, only 只排哪一种路, from 从第几秒开始录, seed, bot(默认 true), title 停在标题
+ * 脚本: "1.0:jump,1.4:strike,2:down,3:night,3:loong,4:gift5"
+ */
+public final class LifePreview {
+    public static void main(String[] a) throws IOException {
+        File dir = new File(a[0]);
+        float seconds = Float.parseFloat(a[2]), fps = Float.parseFloat(a[3]), from = Float.parseFloat(System.getProperty("from", "0"));
+        String[] script = a.length > 4 && !a[4].isEmpty() ? a[4].split(",") : new String[0];
+        int best = Integer.getInteger("best", 0);
+        Life life = new Life(new Life.Platform() {
+            public void haptic(int strength) {
+            }
+
+            public int load(String key) {
+                return key.equals("best") ? best : key.equals("last") ? best * 2 / 3 : 0;
+            }
+
+            public void save(String key, int value) {
+            }
+        }, Long.getLong("seed", 4), new Assets(n -> Preview.load(dir, n), true));
+        life.resize(1600, 0, 0);
+        boolean bot = !"false".equals(System.getProperty("bot"));
+        if (System.getProperty("title") == null) {
+            if (System.getProperty("fresh") != null) {
+                life.start();
+                life.autopilot(bot);
+            } else life.begin(Integer.getInteger("age", 0), Integer.getInteger("only", -1), bot);
+        }
+        try (DataOutputStream out = new DataOutputStream(new BufferedOutputStream(new FileOutputStream(a[1]), 1 << 20))) {
+            RecordGfx g = new RecordGfx(out);
+            int frames = Math.round(seconds * fps), next = 0;
+            for (int f = 0; f < frames; f++) {
+                float t = f / fps;
+                while (next < script.length && t >= Float.parseFloat(script[next].split(":")[0])) act(life, script[next++].split(":")[1]);
+                int sub = Math.max(1, Math.round(120 / fps));
+                for (int k = 0; k < sub; k++) life.update(1 / fps / sub);
+                if (t >= from) {
+                    life.render(g);
+                    g.frame();
+                }
+            }
+        }
+    }
+
+    private static void act(Life l, String s) {
+        if (s.equals("night")) l.darken();
+        else if (s.equals("loong")) l.summon();
+        else if (s.startsWith("gift")) l.grant(Integer.parseInt(s.substring(4)));
+        else if (s.equals("die")) l.doom();
+        else {
+            boolean left = s.equals("jump");
+            l.down(7, left ? 200 : 1300, 400);
+            if (s.equals("down")) l.move(7, 1300, 460);
+            if (s.equals("hold")) return;
+            l.up(7);
+        }
+    }
+}

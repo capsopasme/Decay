@@ -1,0 +1,445 @@
+package io.github.capsopasme.decay.app;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.opengl.EGL14;
+import android.opengl.EGLConfig;
+import android.opengl.EGLContext;
+import android.opengl.EGLDisplay;
+import android.opengl.EGLSurface;
+import android.opengl.GLES30;
+import android.os.Build;
+import android.os.Handler;
+import android.os.HandlerThread;
+import android.os.Process;
+import android.os.VibrationEffect;
+import android.os.Vibrator;
+import android.os.VibratorManager;
+import android.util.Log;
+import android.view.Choreographer;
+import android.view.DisplayCutout;
+import android.view.MotionEvent;
+import android.view.Surface;
+import android.view.SurfaceHolder;
+import android.view.SurfaceView;
+import android.view.WindowInsets;
+
+import io.github.capsopasme.decay.game.Assets;
+import io.github.capsopasme.decay.game.Life;
+
+/**
+ * 专用 OpenGL ES 3.0 渲染线程 SurfaceView：
+ * 彻底绕过 HWUI / Skia OpenGL / RenderThread / hwuiTask 管道开销。
+ * 逻辑画面高固定 720，宽随屏幕比例。
+ */
+final class LifeView extends SurfaceView implements SurfaceHolder.Callback, Choreographer.FrameCallback {
+    private static final String TAG = "Decay";
+
+    private final GlGfx gfx;
+    private final Life game;
+    private final Sound sound;
+    private final Vibrator vibrator;
+    private boolean perfLog;
+
+    // 独立 GL + 逻辑线程（DISPLAY 优先级，确保 120Hz 调度稳定）
+    private HandlerThread glThread;
+    private Handler glHandler;
+    private Choreographer glChoreographer;
+
+    private EGLDisplay eglDisplay = EGL14.EGL_NO_DISPLAY;
+    private EGLContext eglContext = EGL14.EGL_NO_CONTEXT;
+    private EGLSurface eglSurface = EGL14.EGL_NO_SURFACE;
+    private Surface curSurface;
+
+    private volatile boolean resumed, drawn;
+    private boolean surfaceReady, frameScheduled;
+    private int viewW, viewH;
+    private volatile float scale = 1;
+    private float safeLeft, safeRight;
+    private long lastNanos;
+
+    // 性能统计 (--ez perf true)
+    private long statStartNanos, statUpdateNs, statRenderNs, statSwapNs;
+    private int statFrames, statDrawsSum, statHitsSum, statMissSum;
+
+    // 无分配触摸事件环形队列
+    private static final int Q_SIZE = 128;
+    private static final int EV_DOWN = 1, EV_MOVE = 2, EV_UP = 3, EV_CANCEL = 4;
+    private final Object qLock = new Object();
+    private final int[] qType = new int[Q_SIZE];
+    private final int[] qId = new int[Q_SIZE];
+    private final float[] qX = new float[Q_SIZE];
+    private final float[] qY = new float[Q_SIZE];
+    private int qHead, qTail;
+
+    LifeView(Context c) {
+        super(c);
+        gfx = new GlGfx(c.getAssets());
+        vibrator = c.getSystemService(VibratorManager.class).getDefaultVibrator();
+        SharedPreferences saved = c.getSharedPreferences("life", Context.MODE_PRIVATE);
+        game = new Life(new Life.Platform() {
+            @Override
+            public void haptic(int strength) {
+                LifeView.this.haptic(strength);
+            }
+
+            @Override
+            public int load(String key) {
+                return saved.getInt(key, 0);
+            }
+
+            @Override
+            public void save(String key, int value) {
+                saved.edit().putInt(key, value).apply();
+            }
+        }, System.nanoTime(), new Assets(n -> GlGfx.loadCpu(c.getAssets(), n), true));
+        sound = new Sound(game.tune);
+        getHolder().addCallback(this);
+        setFocusable(true);
+        setFocusableInTouchMode(true);
+    }
+
+    /** 测试用：age 从几岁开始，only 只排哪一种路，event 是 night / loong / die，机器人跑 */
+    void begin(int age, int only, String event, boolean perf) {
+        perfLog = perf;
+        if (age < 0) return;
+        game.begin(age, only, true);
+        if ("night".equals(event)) game.darken();
+        else if ("loong".equals(event)) game.summon();
+        else if ("die".equals(event)) game.doom();
+    }
+
+    /** 返回键：玩着就先停下；在标题上才真的退出 */
+    void back(Runnable quit) {
+        if (glHandler == null) {
+            quit.run();
+            return;
+        }
+        glHandler.post(() -> {
+            if (!game.back()) post(quit);
+        });
+    }
+
+    private void haptic(int strength) {
+        if (!vibrator.hasVibrator()) return;
+        int effect = strength >= 3 ? VibrationEffect.EFFECT_HEAVY_CLICK
+                : strength == 2 ? VibrationEffect.EFFECT_CLICK : VibrationEffect.EFFECT_TICK;
+        vibrator.vibrate(VibrationEffect.createPredefined(effect));
+    }
+
+    private void ensureThread() {
+        if (glThread != null) return;
+        glThread = new HandlerThread("LifeGL", Process.THREAD_PRIORITY_DISPLAY);
+        glThread.start();
+        glHandler = new Handler(glThread.getLooper());
+        glHandler.post(() -> glChoreographer = Choreographer.getInstance());
+    }
+
+    void start() {
+        ensureThread();
+        resumed = true;
+        sound.start();
+        glHandler.post(() -> {
+            if (surfaceReady && resumed) scheduleFrame();
+        });
+    }
+
+    void stop() {
+        resumed = false;
+        sound.stop();
+        if (glHandler != null) {
+            glHandler.post(() -> {
+                if (frameScheduled && glChoreographer != null) {
+                    glChoreographer.removeFrameCallback(this);
+                    frameScheduled = false;
+                }
+                lastNanos = 0;
+                synchronized (qLock) {
+                    qHead = qTail = 0;
+                }
+                game.sleep();
+            });
+        }
+    }
+
+    void release() {
+        stop();
+        if (glThread != null) {
+            glHandler.post(this::destroyEgl);
+            glThread.quitSafely();
+            try {
+                glThread.join(1000);
+            } catch (InterruptedException ignored) {
+                Thread.currentThread().interrupt();
+            }
+            glThread = null;
+            glHandler = null;
+        }
+    }
+
+    private void scheduleFrame() {
+        if (frameScheduled || glChoreographer == null || !surfaceReady || !resumed) return;
+        frameScheduled = true;
+        glChoreographer.postFrameCallback(this);
+    }
+
+    @Override
+    public void surfaceCreated(SurfaceHolder holder) {
+        ensureThread();
+        Surface s = holder.getSurface();
+        glHandler.post(() -> initEgl(s));
+    }
+
+    @Override
+    public void surfaceChanged(SurfaceHolder holder, int format, int width, int height) {
+        ensureThread();
+        updateCutoutAndResize(width, height);
+        glHandler.post(() -> {
+            viewW = width;
+            viewH = height;
+            scale = height / 720f;
+            game.resize(width / scale, safeLeft / scale, safeRight / scale);
+            surfaceReady = eglSurface != EGL14.EGL_NO_SURFACE;
+            if (surfaceReady && resumed) scheduleFrame();
+        });
+    }
+
+    @Override
+    public void surfaceDestroyed(SurfaceHolder holder) {
+        if (glHandler == null) return;
+        final Object done = new Object();
+        final boolean[] finished = {false};
+        glHandler.post(() -> {
+            if (frameScheduled && glChoreographer != null) {
+                glChoreographer.removeFrameCallback(this);
+                frameScheduled = false;
+            }
+            surfaceReady = false;
+            lastNanos = 0;
+            destroyEgl();
+            synchronized (done) {
+                finished[0] = true;
+                done.notifyAll();
+            }
+        });
+        synchronized (done) {
+            while (!finished[0]) {
+                try {
+                    done.wait(1000);
+                    break;
+                } catch (InterruptedException ignored) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+        }
+    }
+
+    @Override
+    public WindowInsets onApplyWindowInsets(WindowInsets insets) {
+        if (getWidth() > 0 && getHeight() > 0) updateCutoutAndResize(getWidth(), getHeight());
+        return super.onApplyWindowInsets(insets);
+    }
+
+    private void updateCutoutAndResize(int w, int h) {
+        if (w <= 0 || h <= 0) return;
+        WindowInsets insets = getRootWindowInsets();
+        DisplayCutout cut = insets == null ? null : insets.getDisplayCutout();
+        float sl = cut == null ? 0 : cut.getSafeInsetLeft();
+        float sr = cut == null ? 0 : cut.getSafeInsetRight();
+        safeLeft = sl;
+        safeRight = sr;
+        if (glHandler != null) {
+            glHandler.post(() -> {
+                float s = h / 720f;
+                game.resize(w / s, sl / s, sr / s);
+            });
+        }
+    }
+
+    private void initEgl(Surface surface) {
+        destroyEgl();
+        curSurface = surface;
+        if (Build.VERSION.SDK_INT >= 31) {
+            surface.setFrameRate(120f, Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE, Surface.CHANGE_FRAME_RATE_ONLY_IF_SEAMLESS);
+        }
+        eglDisplay = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY);
+        int[] ver = new int[2];
+        EGL14.eglInitialize(eglDisplay, ver, 0, ver, 1);
+
+        // 山和灯都是一片片纯色拼的，边缘全靠 4 倍多重采样抹平；不支持就退回没有的
+        EGLConfig[] cfgs = new EGLConfig[1];
+        int[] nCfg = new int[1];
+        for (int samples = 4; ; samples -= 2) {
+            int[] cfgAttr = {
+                    EGL14.EGL_RENDERABLE_TYPE, 0x0040, // EGL_OPENGL_ES3_BIT
+                    EGL14.EGL_SURFACE_TYPE, EGL14.EGL_WINDOW_BIT,
+                    EGL14.EGL_RED_SIZE, 8,
+                    EGL14.EGL_GREEN_SIZE, 8,
+                    EGL14.EGL_BLUE_SIZE, 8,
+                    EGL14.EGL_ALPHA_SIZE, 0,
+                    EGL14.EGL_DEPTH_SIZE, 0,
+                    EGL14.EGL_STENCIL_SIZE, 0,
+                    EGL14.EGL_SAMPLE_BUFFERS, samples > 0 ? 1 : 0,
+                    EGL14.EGL_SAMPLES, samples,
+                    EGL14.EGL_NONE
+            };
+            if (EGL14.eglChooseConfig(eglDisplay, cfgAttr, 0, cfgs, 0, 1, nCfg, 0) && nCfg[0] > 0) {
+                Log.i(TAG, "多重采样 " + samples);
+                break;
+            }
+            if (samples == 0) throw new RuntimeException("No suitable EGL ES3 config");
+        }
+        int[] ctxAttr = {EGL14.EGL_CONTEXT_CLIENT_VERSION, 3, EGL14.EGL_NONE};
+        eglContext = EGL14.eglCreateContext(eglDisplay, cfgs[0], EGL14.EGL_NO_CONTEXT, ctxAttr, 0);
+        int[] surfAttr = {EGL14.EGL_NONE};
+        eglSurface = EGL14.eglCreateWindowSurface(eglDisplay, cfgs[0], surface, surfAttr, 0);
+        if (!EGL14.eglMakeCurrent(eglDisplay, eglSurface, eglSurface, eglContext)) {
+            throw new RuntimeException("eglMakeCurrent failed: 0x" + Integer.toHexString(EGL14.eglGetError()));
+        }
+        EGL14.eglSwapInterval(eglDisplay, 1);
+        gfx.initGl();
+        surfaceReady = true;
+        if (resumed) scheduleFrame();
+    }
+
+    private void destroyEgl() {
+        if (eglDisplay != EGL14.EGL_NO_DISPLAY) {
+            if (eglContext != EGL14.EGL_NO_CONTEXT) {
+                gfx.onContextLost();
+            }
+            EGL14.eglMakeCurrent(eglDisplay, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT);
+            if (eglSurface != EGL14.EGL_NO_SURFACE) EGL14.eglDestroySurface(eglDisplay, eglSurface);
+            if (eglContext != EGL14.EGL_NO_CONTEXT) EGL14.eglDestroyContext(eglDisplay, eglContext);
+            EGL14.eglTerminate(eglDisplay);
+        }
+        eglDisplay = EGL14.EGL_NO_DISPLAY;
+        eglContext = EGL14.EGL_NO_CONTEXT;
+        eglSurface = EGL14.EGL_NO_SURFACE;
+        curSurface = null;
+        surfaceReady = false;
+    }
+
+    @Override
+    public void doFrame(long nanos) {
+        frameScheduled = false;
+        if (!resumed || !surfaceReady || eglSurface == EGL14.EGL_NO_SURFACE || viewW <= 0 || viewH <= 0) return;
+
+        drainTouch();
+
+        long t0 = System.nanoTime();
+        if (lastNanos != 0) game.update((nanos - lastNanos) * 1e-9f);
+        lastNanos = nanos;
+        long t1 = System.nanoTime();
+
+        gfx.beginFrame(viewW, viewH, scale);
+        game.render(gfx);
+        gfx.endFrame();
+        long t2 = System.nanoTime();
+
+        EGL14.eglSwapBuffers(eglDisplay, eglSurface);
+        long t3 = System.nanoTime();
+
+        if (!drawn) {
+            drawn = true;
+            int err = GLES30.glGetError();
+            Log.i(TAG, "首帧已绘制 " + viewW + "x" + viewH + " hw=true" + (err != 0 ? " glErr=0x" + Integer.toHexString(err) : ""));
+        }
+
+        if (perfLog) {
+            if (statStartNanos == 0) statStartNanos = t3;
+            statFrames++;
+            statUpdateNs += (t1 - t0);
+            statRenderNs += (t2 - t1);
+            statSwapNs += (t3 - t2);
+            statDrawsSum += gfx.statDraws;
+            statHitsSum += gfx.statRockHits;
+            statMissSum += gfx.statRockMisses;
+            long elapsed = t3 - statStartNanos;
+            if (elapsed >= 2_000_000_000L) {
+                float fps = statFrames * 1e9f / elapsed;
+                float uMs = statUpdateNs / (statFrames * 1e6f);
+                float rMs = statRenderNs / (statFrames * 1e6f);
+                float sMs = statSwapNs / (statFrames * 1e6f);
+                int avgDraws = statDrawsSum / statFrames;
+                Log.i(TAG, String.format("PERF fps=%.1f upd=%.2fms rnd=%.2fms swap=%.2fms draws=%d rockHit=%d rockMiss=%d",
+                        fps, uMs, rMs, sMs, avgDraws, statHitsSum, statMissSum));
+                statStartNanos = t3;
+                statFrames = statDrawsSum = statHitsSum = statMissSum = 0;
+                statUpdateNs = statRenderNs = statSwapNs = 0;
+            }
+        }
+
+        scheduleFrame();
+    }
+
+    private void enqueue(int type, int id, float x, float y) {
+        synchronized (qLock) {
+            int next = (qTail + 1) & (Q_SIZE - 1);
+            if (next == qHead) return;
+            qType[qTail] = type;
+            qId[qTail] = id;
+            qX[qTail] = x;
+            qY[qTail] = y;
+            qTail = next;
+        }
+    }
+
+    private void drainTouch() {
+        synchronized (qLock) {
+            while (qHead != qTail) {
+                int type = qType[qHead];
+                int id = qId[qHead];
+                float x = qX[qHead];
+                float y = qY[qHead];
+                qHead = (qHead + 1) & (Q_SIZE - 1);
+                switch (type) {
+                    case EV_DOWN:
+                        game.down(id, x, y);
+                        break;
+                    case EV_MOVE:
+                        game.move(id, x, y);
+                        break;
+                    case EV_UP:
+                        game.up(id);
+                        break;
+                    case EV_CANCEL:
+                        game.cancel();
+                        break;
+                    default:
+                        break;
+                }
+            }
+        }
+    }
+
+    /** 每根手指独立上报：按住御风的同时可以点技能键 */
+    @Override
+    public boolean onTouchEvent(MotionEvent e) {
+        float s = scale > 0 ? scale : 1;
+        int i = e.getActionIndex();
+        switch (e.getActionMasked()) {
+            case MotionEvent.ACTION_DOWN:
+                requestUnbufferedDispatch(e);
+                enqueue(EV_DOWN, e.getPointerId(i), e.getX(i) / s, e.getY(i) / s);
+                break;
+            case MotionEvent.ACTION_POINTER_DOWN:
+                enqueue(EV_DOWN, e.getPointerId(i), e.getX(i) / s, e.getY(i) / s);
+                break;
+            case MotionEvent.ACTION_MOVE:
+                for (int p = 0; p < e.getPointerCount(); p++) {
+                    enqueue(EV_MOVE, e.getPointerId(p), e.getX(p) / s, e.getY(p) / s);
+                }
+                break;
+            case MotionEvent.ACTION_UP:
+            case MotionEvent.ACTION_POINTER_UP:
+                enqueue(EV_UP, e.getPointerId(i), 0, 0);
+                break;
+            case MotionEvent.ACTION_CANCEL:
+                enqueue(EV_CANCEL, 0, 0, 0);
+                break;
+            default:
+                return false;
+        }
+        return true;
+    }
+}
