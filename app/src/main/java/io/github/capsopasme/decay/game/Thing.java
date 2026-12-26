@@ -18,7 +18,7 @@ final class Thing {
     /** 斩得着 */
     static final boolean[] AIMED = {true, true, true, true, true, true, true, true, true, true, true, true, true, true, false, false, false, false, true, true};
     /** 斩一下夺几个月阳寿 */
-    static final int[] MONTHS = {1, 1, 1, 1, 2, 2, 3, 1, 3, 2, 3, 12, 0, 0, 1, 1, 0, 1, 4, 24};
+    static final int[] MONTHS = {1, 1, 1, 1, 2, 2, 3, 1, 3, 2, 3, 12, 0, 0, 1, 1, 0, 1, 4, 12};
     /** 死因 */
     static final String[] CAUSE = {"", "", "", "", "一张黄符", "公鸡打鸣", "一只布老虎", "接了绣球", "一挂鞭炮", "撞了门神", "", "", "", "", "桃木桩", "没低头", "公鸡打鸣", "一筒喷花", "", "舞龙"};
 

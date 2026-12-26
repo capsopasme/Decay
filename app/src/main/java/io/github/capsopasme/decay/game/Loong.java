@@ -60,6 +60,13 @@ final class Loong {
         return n;
     }
 
+    /** 剩下的绣球里最靠尾巴的那只，缀在第几节 */
+    private int near() {
+        int b = 0;
+        for (Thing p : pearls) if (p.live && !p.done) b = Math.max(b, bone(p.note));
+        return b;
+    }
+
     /** 斩中（或被踢回去的绣球砸中）一只 */
     void hit(Thing p) {
         p.done = true;
@@ -82,14 +89,15 @@ final class Loong {
         if (!here) return;
         age += dt;
         baseX = heroX;
-        float want = leaving ? 3600 : bare ? 760 + 60 * M.sin(age * 1.3f) : 1080 + 120 * M.sin(age * 0.55f);
-        headX = M.approach(headX, want, leaving ? 1.1f : 1.5f, dt);
+        // 斩到哪一节，哪一节就凑到跟前来：他是顺着龙身从尾巴一路追到头的
+        float want = leaving ? 3600 : bare ? 380 + 50 * M.sin(age * 1.3f) : 290 + 60 * M.sin(age * 0.8f) + near() * GAP * 0.86f;
+        headX = M.approach(headX, want, leaving ? 1.1f : 1.9f, dt);
         bow = M.approach(bow, bare ? 1 : 0, 2, dt);
-        float amp = 150 * (1 - 0.45f * bow), mid = ground + 330 - 60 * bow;
+        float amp = 118 * (1 - 0.45f * bow), mid = ground + 285 - 70 * bow;
         for (int i = 0; i < BONES; i++) {
             float p = age * 2.5f - i * 0.36f;
             x[i] = baseX + headX - i * GAP * (0.86f + 0.10f * M.cos(p));
-            y[i] = mid + amp * M.sin(p) + 46 * M.sin(age * 0.9f - i * 0.12f) + (i == 0 ? 26 : 0);
+            y[i] = mid + amp * M.sin(p) + 34 * M.sin(age * 0.9f - i * 0.12f) + (i == 0 ? 26 : 0);
             hurt[i] = Math.max(0, hurt[i] - dt * 0.35f);
         }
         for (int i = 0; i < PEARLS; i++) {

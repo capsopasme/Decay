@@ -55,7 +55,7 @@ public final class Life implements Runner.Events, Things.Host, Loong.Host {
     static final float CHAIN_TIME = 2.6f;
     /** 日头被吃掉多少；满了就能入夜。夜还剩多久 */
     float bite, nightLeft, nightSpan = 1;
-    int nights;
+    int nights, slain;
     private float night;
     /** 这一世过了多久、跑了多远 */
     float lived, run;
@@ -770,7 +770,7 @@ float old = months / 1200;
                 return;
             case Thing.ROCKET:
                 o.live = false;
-                rideAge = 0;
+                rideAge = rideLean = 0;
                 rideX = hero.x;
                 rideY = o.y + 30;
                 hero.mount();
@@ -959,6 +959,7 @@ float old = months / 1200;
 
     /** 最后一刀落在龙头上 */
     private void slay(Thing o) {
+        slain++;
         chain += 4;
         reap(o, true, true);
         grow(12);
