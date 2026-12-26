@@ -83,6 +83,7 @@ public final class Life implements Runner.Events, Things.Host, Loong.Host {
     Thing target;
     private float mark;
     private int nextLoong;
+    private float restLoong;
     private int askTomb = -1;
     private int stoneA, stoneB;
     /** 头一世的教学：第几样，时间慢到几成 */
@@ -163,6 +164,7 @@ public final class Life implements Runner.Events, Things.Host, Loong.Host {
         maskAge = lotusAge = 9;
         prey = target = null;
         nextLoong = 16;
+        restLoong = 0;
         askTomb = -1;
         stoneA = real && last >= 5 ? last : -1;
         stoneB = real && best >= 5 && best != last ? best : -1;
@@ -553,7 +555,7 @@ float old = months / 1200;
             panel.shout("比哪一世都长", "");
             tune.play(Tune.FULL, 0);
         }
-        int d = now >= 10 ? now / 10 : now >= 1 ? 0 : -1;
+        int d = now >= 100 ? 10 + (now - 100) / 50 : now >= 10 ? now / 10 : now >= 1 ? 0 : -1; // 过了百岁，五十年才做一回寿
         if (d > decade) {
             decade = d;
             birthday(now);
@@ -569,7 +571,7 @@ float old = months / 1200;
         if (now >= 10 && now / 10 % 2 == 0 && now <= 100 && souls < soulsMost) souls++; // 逢二十添一朵魂火；过了百岁，老天也不再添寿
         platform.haptic(2);
         tune.mood((now / 25) % 4);
-        if (now / 10 == 10) jubilee();
+        if (decade == 10) jubilee();
     }
 
     /** 真活到了一百岁：满天的花 */
@@ -601,9 +603,10 @@ float old = months / 1200;
             fate.tomb = askTomb;
             askTomb = -1;
         }
-        if (a >= nextLoong && !loong.here && nightLeft <= 0 && fate.gifts[0] < 0) {
+        if (a >= nextLoong && !loong.here && nightLeft <= 0 && fate.gifts[0] < 0 && lived > restLoong) {
             nextLoong += 25;
             if (a >= nextLoong) nextLoong = a + 20;
+            restLoong = lived + 45; // 两回之间总得隔一阵
             loong.arrive(things, camHX);
             panel.shout("舞龙来了", "从尾巴斩到头");
             tune.play(Tune.GONG, 0);
@@ -1571,7 +1574,7 @@ float old = months / 1200;
         learned = true;
         start();
         months = years * 12;
-        decade = years >= 10 ? years / 10 : years >= 1 ? 0 : -1;
+        decade = years >= 100 ? 10 + (years - 100) / 50 : years >= 10 ? years / 10 : years >= 1 ? 0 : -1;
         nextLoong = Math.max(16, years + 12);
         lived = years * 2.4f;
         fate.only = only;
