@@ -90,7 +90,7 @@ final class Loong {
         age += dt;
         baseX = heroX;
         // 斩到哪一节，哪一节就凑到跟前来：他是顺着龙身从尾巴一路追到头的
-        float want = leaving ? 3600 : bare ? 380 + 50 * M.sin(age * 1.3f) : 290 + 60 * M.sin(age * 0.8f) + near() * GAP * 0.86f;
+        float want = leaving ? 3600 : bare ? 235 + 60 * M.sin(age * 1.3f) : 290 + 60 * M.sin(age * 0.8f) + near() * GAP * 0.86f;
         headX = M.approach(headX, want, leaving ? 1.1f : 1.9f, dt);
         bow = M.approach(bow, bare ? 1 : 0, 2, dt);
         float amp = 118 * (1 - 0.45f * bow), mid = ground + 285 - 70 * bow;
