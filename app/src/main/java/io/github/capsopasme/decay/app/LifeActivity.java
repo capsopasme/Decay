@@ -2,6 +2,7 @@ package io.github.capsopasme.decay.app;
 
 import android.app.Activity;
 import android.content.Intent;
+import android.media.AudioManager;
 import android.os.Build;
 import android.os.Bundle;
 import android.view.Display;
@@ -20,6 +21,7 @@ public final class LifeActivity extends Activity {
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         // 画面铺到挖孔和系统栏底下；安卓 15 起是默认行为，13、14 要自己说
         getWindow().setDecorFitsSystemWindows(false);
+        setVolumeControlStream(AudioManager.STREAM_MUSIC);
         view = new LifeView(this);
         Intent in = getIntent();
         view.begin(in.getIntExtra("age", -1), in.getIntExtra("only", -1), in.getStringExtra("event"), in.getBooleanExtra("perf", false));

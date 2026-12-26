@@ -357,7 +357,7 @@ final class Fate {
                 int n = 3 + (int) (hot * 3);
                 for (int i = 0; i < n; i++) { // 靶子就排在抛物线上
                     float s = 0.26f + i * 0.25f;
-                    things.add(i % 3 == 2 ? Thing.KITE : Thing.LANTERN, lx + sec(s) * 1.2f, ly + 60 + up * s - 0.5f * 2300 * s * s + i * 46);
+                    things.add(i % 3 == 2 ? Thing.KITE : Thing.LANTERN, lx + sec(s) * 1.2f, Math.max(ly + 130, ly + 60 + up * s - 0.5f * 2300 * s * s + i * 46));
                 }
                 if (rng.next() < 0.4f) things.add(Thing.PEACH, lx + sec(0.5f) * 1.2f, ly + up * 0.5f + 90);
                 float wide = 0.62f + 0.10f * n;
