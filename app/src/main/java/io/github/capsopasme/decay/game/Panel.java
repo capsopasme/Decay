@@ -31,6 +31,24 @@ final class Panel {
         shoutAge = 0;
     }
 
+    private String place = "";
+    private float placeAge = 9;
+
+    /** 到了一处新地界：右边题两个字 */
+    void enter(String name) {
+        place = name;
+        placeAge = 0;
+    }
+
+    private final String[] glyphs = new String[2];
+    private String cut = "";
+
+    private String glyph(String s, int i) {
+        if (cut != s) for (int k = 0; k < 2; k++) glyphs[k] = s.substring(k, k + 1);
+        cut = s;
+        return glyphs[i];
+    }
+
     void ready() {
         readyAge = 0;
     }
@@ -41,6 +59,7 @@ final class Panel {
 
     void step(float dt) {
         shoutAge += dt;
+        placeAge += dt;
         heraldAge += dt;
         readyAge += dt;
         hurtAge += dt;
@@ -134,6 +153,10 @@ final class Panel {
             float wide = number(g, life.chain, cx + 86, 72, size, M.alpha(night > 0.5f ? 0xFFFFE9B0 : 0xFFE8385A, a), Gfx.LEFT);
             g.text("连", cx + 92 + wide, 72, 26, M.alpha(ink, a), Gfx.LEFT);
         }
+        if (placeAge < 3) {
+            float k = a * M.smooth(0, 0.4f, placeAge) * M.smooth(3, 2.3f, placeAge), x = life.pauseX();
+            for (int i = 0; i < place.length(); i++) g.text(glyph(place, i), x, 146 + i * 50, 42, M.alpha(ink, k), Gfx.CENTER);
+        }
         if (life.ready()) {
             float k = 0.6f + 0.4f * M.sin(time * 6);
             g.text("上滑 · 入夜", cx, 146, readyAge < 0.3f ? 40 : 32, M.alpha(0xFF5A22C0, a * k), Gfx.CENTER);
@@ -190,12 +213,12 @@ final class Panel {
 
     /** 头一世手把手：该点哪半边，哪半边亮起来 */
     private void lesson(Gfx g, float w, float h, float time) {
-        int k = life.coach;
-        boolean leftSide = k != 1;
+        int k = life.drilling() ? 5 + life.drill : life.coach;
+        boolean leftSide = k != 1 && k != 5;
         float cx = leftSide ? w * 0.25f : w * 0.75f, cy = 430, pulse = (life.phaseAge * 1.3f) % 1;
         m.begin(g);
         m.rect(leftSide ? 0 : w * 0.5f, 0, leftSide ? w * 0.5f : w, h, 0x38FFFFFF, 0x60FFFFFF);
-        if (k == 2) {
+        if (k == 2 || k == 6) {
             float y = cy - 60 + 120 * pulse;
             m.rod(cx, cy - 70, cx, y, 6, 26, M.alpha(0xD06A32D8, 1 - pulse * 0.4f));
             m.tri(cx - 34, y, cx + 34, y, cx, y + 44, 0xF06A32D8);
@@ -205,8 +228,8 @@ final class Panel {
             m.disc(cx, cy, 20, 0xFFF4ECFF);
         }
         m.end();
-        String a = k == 0 ? "点这边  跳" : k == 1 ? "点这边  斩" : k == 2 ? "往下划  滑铲" : k == 3 ? "跳过去" : "空中再点一下  翻云";
-        String b = k == 0 || k == 3 ? "" : k == 1 ? "越近越值  斩完接着斩" : k == 2 ? "在空中往下划是坠星" : "按住不放  御风";
+        String a = k == 0 ? "点这边  跳" : k == 1 ? "点这边  斩" : k == 2 ? "往下划  滑铲" : k == 3 ? "跳过去" : k == 4 ? "空中再点一下  翻云" : k == 5 ? "刀光一闪  斩" : "往下划  砸回地上";
+        String b = k == 0 || k == 3 ? "" : k == 1 ? "越近越值  斩完接着斩" : k == 2 ? "在空中往下划是坠星" : k == 4 ? "按住不放  御风" : k == 5 ? "正好弹开他的兵器" : "挑上天的都能这么收尾";
         g.text(a, cx, 592, 40, 0xFF2A1248, Gfx.CENTER);
         if (!b.isEmpty()) g.text(b, cx, 636, 26, 0xFF5A3A80, Gfx.CENTER);
     }

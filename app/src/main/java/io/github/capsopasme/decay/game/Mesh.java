@@ -21,6 +21,9 @@ final class Mesh {
     /** 整体的透明度、往某个颜色偏多少（受击闪白、隔着雾） */
     float fade = 1, tint;
     int tintTo = -1;
+    /** 不为 0 时只画剪影：一律用这个颜色，每一笔都胖出 grow，光晕、细线、小零碎都跳过。先这样画一遍再画本体，就是描边 */
+    int flat;
+    float grow;
 
     Mesh begin(Gfx g) {
         this.g = g;
@@ -28,6 +31,7 @@ final class Mesh {
         top = 0;
         fade = 1;
         tint = 0;
+        flat = 0;
         add = false;
         home();
         return this;
@@ -99,7 +103,8 @@ final class Mesh {
     int v(float x, float y, int color) {
         xy[nv * 2] = a * x + c * y + e;
         xy[nv * 2 + 1] = b * x + d * y + f;
-        if (tint > 0) color = M.mix(color, tintTo & 0xFFFFFF | color & 0xFF000000, tint);
+        if (flat != 0) color = color >>> 24 > 150 ? flat : 0;
+        else if (tint > 0) color = M.mix(color, tintTo & 0xFFFFFF | color & 0xFF000000, tint);
         col[nv] = fade < 1 ? M.alpha(color, fade) : color;
         return nv++;
     }
@@ -111,12 +116,37 @@ final class Mesh {
     }
 
     void tri(float x0, float y0, float x1, float y1, float x2, float y2, int color) {
+        if (flat != 0) {
+            float mx = (x0 + x1 + x2) / 3, my = (y0 + y1 + y2) / 3, k = 1 + 2 * grow / (M.hypot(x0 - mx, y0 - my) + 1);
+            x0 = mx + (x0 - mx) * k;
+            y0 = my + (y0 - my) * k;
+            x1 = mx + (x1 - mx) * k;
+            y1 = my + (y1 - my) * k;
+            x2 = mx + (x2 - mx) * k;
+            y2 = my + (y2 - my) * k;
+        }
         room(3, 3);
         t(v(x0, y0, color), v(x1, y1, color), v(x2, y2, color));
     }
 
     /** 四个角依次绕一圈 */
     void quad(float x0, float y0, float x1, float y1, float x2, float y2, float x3, float y3, int c0, int c1, int c2, int c3) {
+        if (flat != 0 && grow > 0) { // 顺着两组对边各往外推一截
+            float ux = x1 - x0 + x2 - x3, uy = y1 - y0 + y2 - y3, wx = x3 - x0 + x2 - x1, wy = y3 - y0 + y2 - y1;
+            float ul = grow / (M.hypot(ux, uy) + 0.01f), wl = grow / (M.hypot(wx, wy) + 0.01f);
+            ux *= ul;
+            uy *= ul;
+            wx *= wl;
+            wy *= wl;
+            x0 -= ux + wx;
+            y0 -= uy + wy;
+            x1 += ux - wx;
+            y1 += uy - wy;
+            x2 += ux + wx;
+            y2 += uy + wy;
+            x3 += wx - ux;
+            y3 += wy - uy;
+        }
         room(4, 6);
         int i = v(x0, y0, c0), j = v(x1, y1, c1), k = v(x2, y2, c2), l = v(x3, y3, c3);
         t(i, j, k);
@@ -141,6 +171,11 @@ final class Mesh {
 
     /** 椭圆，上下两色 */
     void oval(float x, float y, float rx, float ry, int above, int below) {
+        if (flat != 0) {
+            if (Math.max(rx, ry) < 7) return;
+            rx += grow;
+            ry += grow;
+        }
         int n = rx > 60 ? 40 : rx > 22 ? 26 : rx > 7 ? 16 : 10;
         room(n + 1, n * 3);
         int m = v(x, y, M.mix(above, below, 0.5f)), first = nv;
@@ -153,6 +188,7 @@ final class Mesh {
 
     /** 中间实、边上化开的一团 */
     void haze(float x, float y, float rx, float ry, int color) {
+        if (flat != 0) return;
         int n = 28;
         room(n + 1, n * 3);
         int m = v(x, y, color), first = nv, out = color & 0xFFFFFF;
@@ -162,6 +198,10 @@ final class Mesh {
 
     /** 圆环上的一段；两端可以收尖 */
     void arc(float x, float y, float r, float wide, float from, float to, boolean sharp, int color) {
+        if (flat != 0) {
+            if (wide < 3.5f || r < 9) return;
+            wide += grow * 2;
+        }
         int n = Math.max(4, (int) (Math.abs(to - from) * (r > 60 ? 7 : 5)));
         room((n + 1) * 2, n * 6);
         int first = nv;
@@ -179,6 +219,7 @@ final class Mesh {
 
     /** 粗细两端不同的一笔 */
     void line(float x0, float y0, float x1, float y1, float w0, float w1, int c0, int c1) {
+        if (flat != 0 && w0 < 3.5f && w1 < 3.5f) return;
         float dx = x1 - x0, dy = y1 - y0, l = M.hypot(dx, dy) + 1e-4f, nx = -dy / l / 2, ny = dx / l / 2;
         quad(x0 + nx * w0, y0 + ny * w0, x1 + nx * w1, y1 + ny * w1, x1 - nx * w1, y1 - ny * w1, x0 - nx * w0, y0 - ny * w0, c0, c1, c1, c0);
     }
@@ -196,6 +237,11 @@ final class Mesh {
 
     /** 一弯（二次曲线），粗细从 w0 到 w1 */
     void bend(float x0, float y0, float cx, float cy, float x1, float y1, float w0, float w1, int color) {
+        if (flat != 0) {
+            if (w0 < 3.5f && w1 < 3.5f) return;
+            w0 += grow * 2;
+            w1 += grow * 2;
+        }
         int n = 10;
         room((n + 1) * 2, n * 6);
         int first = nv;
@@ -241,6 +287,11 @@ final class Mesh {
                 float u = k / (float) cut, u2 = u * u, u3 = u2 * u;
                 float w0 = -0.5f * u3 + u2 - 0.5f * u, w1 = 1.5f * u3 - 2.5f * u2 + 1, w2 = -1.5f * u3 + 2 * u2 + 0.5f * u, w3 = 0.5f * u3 - 0.5f * u2;
                 float x = p[i0] * w0 + p[i1] * w1 + p[i2] * w2 + p[i3] * w3, y = p[i0 + 1] * w0 + p[i1 + 1] * w1 + p[i2 + 1] * w2 + p[i3 + 1] * w3;
+                if (flat != 0) {
+                    float out = grow / (M.hypot(x - mx, y - my) + 0.01f);
+                    x += (x - mx) * out;
+                    y += (y - my) * out;
+                }
                 v(x, y, M.mix(above, below, (y - lo) / (hi - lo + 1e-3f)));
             }
         }

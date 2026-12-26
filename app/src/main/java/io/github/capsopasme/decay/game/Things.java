@@ -2,7 +2,7 @@ package io.github.capsopasme.decay.game;
 
 /** 路上所有东西的生灭和举动 */
 final class Things {
-    static final int MOST = 110;
+    static final int MOST = 170;
 
     interface Host {
         /** 主角被它碰着了 */
@@ -37,8 +37,8 @@ final class Things {
         for (Thing o : all) o.live = false;
     }
 
-    private static final float[] W = {34, 48, 30, 26, 17, 32, 44, 38, 17, 20, 18, 26, 34, 34, 20, 22, 18, 24, 34, 54};
-    private static final float[] H = {40, 26, 32, 34, 30, 36, 34, 38, 78, 165, 60, 26, 34, 44, 39, 134, 40, 105, 34, 50};
+    private static final float[] W = {34, 48, 30, 26, 17, 32, 44, 38, 17, 20, 18, 26, 34, 34, 20, 22, 18, 24, 34, 54, 40, 10, 40};
+    private static final float[] H = {40, 26, 32, 34, 30, 36, 34, 38, 78, 165, 60, 26, 34, 44, 39, 134, 40, 105, 34, 50, 70, 10, 13};
 
     /** (x,y) 是中心 */
     Thing add(int kind, float x, float y) {

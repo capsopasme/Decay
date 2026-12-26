@@ -10,8 +10,8 @@ import java.io.IOException;
 /**
  * 《百岁》出画面：机器人（或脚本）跑着，录成指令流交给 render.py。
  * 用法: java -cp out LifePreview 资源目录 输出.bin 时长秒 帧率 [脚本]
- * 属性: age 从几岁开始, only 只排哪一种路, from 从第几秒开始录, seed, bot(默认 true), title 停在标题
- * 脚本: "1.0:jump,1.4:strike,2:down,3:night,3:loong,4:gift5"
+ * 属性: age 从几岁开始, only 只排哪一种路, region 待在哪处地界, from 从第几秒开始录, seed, bot(默认 true), title 停在标题
+ * 脚本: "1.0:jump,1.4:strike,2:down,3:night,3:loong,4:gift5,5:foe213"
  */
 public final class LifePreview {
     public static void main(String[] a) throws IOException {
@@ -31,6 +31,7 @@ public final class LifePreview {
             }
         }, Long.getLong("seed", 4), new Assets(n -> Preview.load(dir, n), true));
         life.resize(1600, 0, 0);
+        life.dwell(Integer.getInteger("region", -1));
         boolean bot = !"false".equals(System.getProperty("bot"));
         if (System.getProperty("title") == null) {
             if (System.getProperty("fresh") != null) {
@@ -77,6 +78,7 @@ public final class LifePreview {
         if (s.equals("night")) l.darken();
         else if (s.equals("loong")) l.summon();
         else if (s.startsWith("gift")) l.grant(Integer.parseInt(s.substring(4)));
+        else if (s.startsWith("foe")) l.challenge(Integer.parseInt(s.substring(3)));
         else if (s.equals("die")) l.doom();
         else {
             boolean left = s.equals("jump");

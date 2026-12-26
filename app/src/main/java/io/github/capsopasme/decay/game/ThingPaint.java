@@ -1,6 +1,9 @@
 package io.github.capsopasme.decay.game;
 
-/** 路上那些东西的画法。一律正红、明黄、孔雀蓝，描金——喜气洋洋，个个都是来赶他走的 */
+/**
+ * 路上那些东西的画法。满幅画里只有它们用正红、明黄、孔雀蓝，还都描了一圈边，边的颜色就是意思：
+ * 奶白的能斩，深红的只能躲，金的拿了有好处。
+ */
 final class ThingPaint {
     private static final int GOLD = 0xFFFFCF4A, RED = 0xFFF04A38, DEEP = 0xFFB4202C, CREAM = 0xFFFFF4DC, INK = 0xFF2B1A34;
 
@@ -8,20 +11,31 @@ final class ThingPaint {
     /** 秋天满山都是橙的，灯换成正红的 */
     private boolean fall;
 
-    void draw(Mesh m, View v, Things things, float time, float night, boolean fall) {
+    void draw(Mesh m, View v, Things things, float left, float right, float time, float night, boolean fall) {
         this.fall = fall && night < 0.5f;
         this.night = night;
         this.time = time;
         for (Thing o : things.all) {
             if (!o.live || o.kind == Thing.PEARL || o.kind == Thing.HEAD) continue;
             float x = v.sx(o.x, 0), y = v.sy(o.y, 0);
-            if (o.aimed()) m.haze(x, y, o.w * 0.6f + 58, Math.min(o.h, 60) * 0.6f + 58, M.alpha(0x8CFFFFFF, 1 - night * 0.6f)); // 靶子背后垫一团白，隔着花木也看得清
+            if (o.kind == Thing.FOE || o.kind == Thing.CUE || x < left - 260 || x > right + 260) continue;
+            if (!o.done && o.kind != Thing.CROW) {
+                m.flat = o.stern() ? RIM_BAD : o.boon() ? RIM_GOOD : RIM;
+                m.grow = o.stern() ? 5 : 4;
+                m.push();
+                m.at(x, y);
+                one(m, v, o);
+                m.pop();
+                m.flat = 0;
+            }
             m.push();
             m.at(x, y);
             one(m, v, o);
             m.pop();
         }
     }
+
+    static final int RIM = 0xFFFFFAEC, RIM_BAD = 0xFFA80F2E, RIM_GOOD = 0xFFFFD23C;
 
     private int dim(int c, int dark) {
         return M.mix(c, dark, night * 0.45f);
@@ -84,6 +98,9 @@ final class ThingPaint {
                 break;
             case Thing.SPOUT:
                 spout(m, o);
+                break;
+            case Thing.ARROW:
+                arrow(m, o);
                 break;
             default:
                 break;
@@ -484,15 +501,14 @@ final class ThingPaint {
         int n = Math.max(1, o.note);
         float w = o.w - 5, h = o.h;
         m.haze(0, h, o.w + 18, 8, 0x48200A30);
-        int wood = dim(0xFFC4713C, 0xFF5A3478), dark = M.mix(wood, 0xFF5A2418, 0.5f), lit = M.mix(wood, 0xFFFFE0B0, 0.55f);
+        int wood = dim(0xFFD8553A, 0xFF7A3088), dark = M.mix(wood, 0xFF6A1024, 0.55f), lit = dim(0xFFFFE9C4, 0xFFFFB0C0);
         int total = n * 2 + 1;
         for (int i = 0; i < total; i++) {
             float x = M.lerp(-w, w, i / (total - 1f)), tall = h * 2 * (i % 2 == 0 ? 0.86f : 1.0f) - 7 * M.hash(i + (int) (o.seed * 99)), lean = 5 * (M.hash(i * 3 + (int) (o.seed * 77)) - 0.5f);
             m.quad(x - 8 + lean, h - tall + 19, x + 8 + lean, h - tall + 19, x + 10, h + 4, x - 10, h + 4, wood, dark, dark, wood);
             m.tri(x - 8 + lean, h - tall + 19, x + 8 + lean, h - tall + 19, x + lean, h - tall - 3, lit);
         }
-        m.line(-w - 8, h - 38, w + 8, h - 44, 6, RED); // 红绳
-        m.line(-w - 8, h - 24, w + 8, h - 20, 6, RED);
+        m.line(-w - 8, h - 38, w + 8, h - 44, 6, GOLD); // 金绳
         for (int i = 0; i < n; i++) { // 桃花
             float x = M.lerp(-w, w, (i + 0.5f) / n), y = h - 48 - 12 * M.hash(i + 5);
             for (int p = 0; p < 5; p++) m.disc(x + M.cos(p * 1.257f) * 6, y + M.sin(p * 1.257f) * 6, 5, 0xFFFFA6C4);
@@ -528,6 +544,19 @@ final class ThingPaint {
             m.line(x, h - 14, x + s, h, 3, 0xFFD8262E);
             m.disc(x + s, h - 3, 5, GOLD);
         }
+    }
+
+    /** 令箭：杆子朱红，尾上两片翎；被斩回去之后裹着一团紫火 */
+    private void arrow(Mesh m, Thing o) {
+        m.push();
+        m.at(0, 0, (float) Math.atan2(-o.vy, o.vx), 1, 1);
+        if (o.step != 0) m.oval(-20, 0, 74, 12, 0xC0B07CFF, 0xC06A32D8);
+        else for (int i = 1; i < 4; i++) m.line(-40 - i * 26, (i - 2) * 5, -84 - i * 30, (i - 2) * 5, 2.4f, 0.5f, 0xB0FFFFFF, 0x00FFFFFF);
+        m.line(-44, 0, 34, 0, 6, RED);
+        m.tri(30, -11, 30, 11, 58, 0, GOLD);
+        m.quad(-50, -13, -30, -1, -22, -1, -38, -13, 0xFF2F8FE8);
+        m.quad(-50, 13, -30, 1, -22, 1, -38, 13, 0xFF2F8FE8);
+        m.pop();
     }
 
     private void crow(Mesh m, Thing o) {

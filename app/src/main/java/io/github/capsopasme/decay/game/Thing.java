@@ -11,16 +11,18 @@ final class Thing {
     /** 斩不动、只能躲的：桃木桩、牌坊的横梁、鸡鸣、喷花 */
     static final int STAKES = 14, BEAM = 15, CROW = 16, SPOUT = 17;
     /** 舞龙身上的绣球、龙头 */
-    static final int PEARL = 18, HEAD = 19, KINDS = 20;
+    static final int PEARL = 18, HEAD = 19;
+    /** 戏班子：一个角儿身上的靶子、登场的记号（看不见）、射过来的箭 */
+    static final int FOE = 20, CUE = 21, ARROW = 22, KINDS = 23;
 
     /** 碰着会疼 */
-    static final boolean[] HURTS = {false, false, false, false, true, true, true, true, true, true, false, false, false, false, true, true, true, true, false, false};
+    static final boolean[] HURTS = {false, false, false, false, true, true, true, true, true, true, false, false, false, false, true, true, true, true, false, false, false, false, true};
     /** 斩得着 */
-    static final boolean[] AIMED = {true, true, true, true, true, true, true, true, true, true, true, true, true, true, false, false, false, false, true, true};
+    static final boolean[] AIMED = {true, true, true, true, true, true, true, true, true, true, true, true, true, true, false, false, false, false, true, true, true, false, true};
     /** 斩一下夺几个月阳寿 */
-    static final int[] MONTHS = {1, 1, 1, 1, 2, 2, 3, 1, 3, 2, 3, 12, 0, 0, 1, 1, 0, 1, 4, 12};
+    static final int[] MONTHS = {1, 1, 1, 1, 2, 2, 3, 1, 3, 2, 3, 12, 0, 0, 1, 1, 0, 1, 4, 12, 0, 0, 2};
     /** 死因 */
-    static final String[] CAUSE = {"", "", "", "", "一张黄符", "公鸡打鸣", "一只布老虎", "接了绣球", "一挂鞭炮", "撞了门神", "", "", "", "", "桃木桩", "没低头", "公鸡打鸣", "一筒喷花", "", "舞龙"};
+    static final String[] CAUSE = {"", "", "", "", "一张黄符", "公鸡打鸣", "一只布老虎", "接了绣球", "一挂鞭炮", "撞了门神", "", "", "", "", "桃木桩", "没低头", "公鸡打鸣", "一筒喷花", "", "舞龙", "", "", "一支冷箭"};
 
     int kind, step, note;
     float x, y, vx, vy;
@@ -38,10 +40,20 @@ final class Thing {
     boolean passed;
 
     boolean aimed() {
-        return live && !done && AIMED[kind];
+        return live && !done && AIMED[kind] && !(kind == ARROW && step != 0);
+    }
+
+    /** 斩不动、只能躲 */
+    boolean stern() {
+        return kind == STAKES || kind == BEAM || kind == CROW || kind == SPOUT;
+    }
+
+    /** 拿了有好处 */
+    boolean boon() {
+        return kind == PEACH || kind == GIFT || kind == ROCKET || kind == TOMB;
     }
 
     boolean hurts() {
-        return live && !done && HURTS[kind] && !(kind == BALL && vx > 0) && !(kind == SPOUT && age < 0.12f);
+        return live && !done && HURTS[kind] && !(kind == BALL && vx > 0) && !(kind == SPOUT && age < 0.12f) && !(kind == ARROW && step != 0);
     }
 }

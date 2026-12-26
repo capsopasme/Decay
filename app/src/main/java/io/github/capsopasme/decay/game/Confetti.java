@@ -11,7 +11,7 @@ final class Confetti {
     private int next;
     private final Rng rng = new Rng(77);
 
-    private final float[] wx = new float[WORDS], wy = new float[WORDS], wage = new float[WORDS], wsize = new float[WORDS];
+    private final float[] wv = new float[WORDS], wx = new float[WORDS], wy = new float[WORDS], wage = new float[WORDS], wsize = new float[WORDS];
     private final String[] word = new String[WORDS];
     private final int[] wcol = new int[WORDS];
     private int nextWord;
@@ -55,7 +55,17 @@ final class Confetti {
         emit(RING, px, py, 0, 0, r, t, color);
     }
 
+    /** 跟着人一起往右走的一圈 */
+    void ring(float px, float py, float r, float t, int color, float along) {
+        emit(RING, px, py, along, 0, r, t, color);
+    }
+
     void say(String s, float px, float py, float big, int color) {
+        say(s, px, py, big, color, 0);
+    }
+
+    void say(String s, float px, float py, float big, int color, float along) {
+        wv[nextWord] = along;
         wx[nextWord] = px;
         wy[nextWord] = py;
         wage[nextWord] = 0;
@@ -70,7 +80,10 @@ final class Confetti {
             if (age[k] >= life[k]) continue;
             age[k] += dt;
             int s = shape[k];
-            if (s == RING) continue;
+            if (s == RING) {
+                x[k] += vx[k] * dt;
+                continue;
+            }
             float drag = s == PAPER || s == PETAL || s == FEATHER ? 2.6f : s == SPARK ? 2.2f : 0.5f;
             vx[k] -= vx[k] * drag * dt;
             vy[k] -= vy[k] * drag * dt;
@@ -79,7 +92,10 @@ final class Confetti {
             y[k] += vy[k] * dt;
             rot[k] += spin[k] * dt;
         }
-        for (int i = 0; i < WORDS; i++) wage[i] += dt;
+        for (int i = 0; i < WORDS; i++) {
+            wage[i] += dt;
+            wx[i] += wv[i] * dt;
+        }
     }
 
     void shift(float dx) {

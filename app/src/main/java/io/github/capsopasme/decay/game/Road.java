@@ -1,9 +1,12 @@
 package io.github.capsopasme.decay.game;
 
-/** 脚下的路：一块接一块往右铺，走过的收掉。山地一直实到云海底下；屋脊、祥云、桩头、鼓面只有顶上一层，可以从底下穿上来 */
+/**
+ * 脚下的路：一块接一块往右铺，走过的收掉。山地一直实到云海底下；其余的只有顶上一层，可以从底下穿上来，
+ * 所以同一处能叠好几层路：地面、半空的浮岛、云上。
+ */
 final class Road {
-    static final int HILL = 0, ROOF = 1, CLOUD = 2, POLE = 3, DRUM = 4;
-    private static final int MOST = 72, NODES = 20;
+    static final int HILL = 0, ROOF = 1, CLOUD = 2, POLE = 3, DRUM = 4, ISLE = 5, BRIDGE = 6, BAMBOO = 7;
+    private static final int MOST = 150, NODES = 20, GUSTS = 14;
 
     static final class Slab {
         int kind, n;
@@ -41,12 +44,23 @@ final class Road {
         }
     }
 
+    /** 风口：从 low 吹到 top 的一股上升的风，进去就被托起来 */
+    static final class Gust {
+        float x0, x1, low, top, seed;
+        boolean live;
+    }
+
     private final Slab[] ring = new Slab[MOST];
     private int first;
     int size;
+    /** 正在往右铺的那块山地 */
+    private Slab trail;
+    final Gust[] gusts = new Gust[GUSTS];
+    private int nextGust;
 
     Road() {
         for (int i = 0; i < MOST; i++) ring[i] = new Slab();
+        for (int i = 0; i < GUSTS; i++) gusts[i] = new Gust();
     }
 
     Slab get(int i) {
@@ -55,20 +69,34 @@ final class Road {
 
     void clear() {
         size = 0;
+        trail = null;
+        for (Gust g : gusts) g.live = false;
     }
 
-    private Slab last() {
-        return get(size - 1);
+    void gust(float x0, float x1, float low, float top) {
+        Gust g = gusts[nextGust];
+        nextGust = (nextGust + 1) % GUSTS;
+        g.x0 = x0;
+        g.x1 = x1;
+        g.low = low;
+        g.top = top;
+        g.seed = M.hash(nextGust * 7 + 3);
+        g.live = true;
     }
 
-    /** 起一块新地，从 (x,y) 开始 */
-    Slab open(int kind, float x, float y, float slope, float seed) {
+    /** 此处的风口；没有则 null */
+    Gust windy(float x, float y) {
+        for (Gust g : gusts) if (g.live && x > g.x0 && x < g.x1 && y > g.low - 40 && y < g.top) return g;
+        return null;
+    }
+
+    private Slab fresh(int kind, float x, float y, float slope, float seed) {
         if (size == MOST) {
             first = (first + 1) % MOST;
             size--;
         }
         size++;
-        Slab s = last();
+        Slab s = get(size - 1);
         s.kind = kind;
         s.n = 0;
         s.seed = seed;
@@ -77,6 +105,32 @@ final class Road {
         put(s, x, y, slope);
         s.x0 = x;
         return s;
+    }
+
+    /** 起一块新的山地，从 (x,y) 开始；接着用 {@link #node} 往右铺 */
+    Slab open(float x, float y, float slope, float seed) {
+        trail = fresh(HILL, x, y, slope, seed);
+        settle();
+        return trail;
+    }
+
+    /** 半空里搭一块，顶上从 (x0,y0) 到 (x1,y1)；中间拱起 arch */
+    Slab ledge(int kind, float x0, float x1, float y0, float y1, float arch, float seed) {
+        Slab s = fresh(kind, x0, y0, arch * 4 / (x1 - x0), seed);
+        if (arch != 0) put(s, (x0 + x1) / 2, (y0 + y1) / 2 + arch, (y1 - y0) / (x1 - x0));
+        put(s, x1, y1, -arch * 4 / (x1 - x0));
+        settle();
+        return s;
+    }
+
+    /** 刚添的这块按左缘插到该在的位置上 */
+    private void settle() {
+        for (int k = size - 1; k > 0 && get(k - 1).x0 > get(k).x0; k--) {
+            int p = (first + k) % MOST, q = (first + k - 1) % MOST;
+            Slab t = ring[p];
+            ring[p] = ring[q];
+            ring[q] = t;
+        }
     }
 
     private static void put(Slab s, float x, float y, float slope) {
@@ -89,39 +143,23 @@ final class Road {
 
     /** 接着往右铺到 (x,y)，到那里时坡度是 slope */
     void node(float x, float y, float slope) {
-        Slab s = last();
+        Slab s = trail;
         if (s.n == NODES) {
             float lx = s.x[s.n - 1], ly = s.y[s.n - 1], lm = s.m[s.n - 1];
             s.joins = true;
-            s = open(s.kind, lx, ly, lm, s.seed);
+            s = open(lx, ly, lm, s.seed);
             s.joined = true;
         }
         put(s, x, y, slope);
     }
 
-    /** 按左缘重新排好（云搭在地的上头，是后来插进来的） */
-    void sort() {
-        for (int i = 1; i < size; i++) {
-            for (int k = i; k > 0 && get(k - 1).x0 > get(k).x0; k--) {
-                int p = (first + k) % MOST, q = (first + k - 1) % MOST;
-                Slab t = ring[p];
-                ring[p] = ring[q];
-                ring[q] = t;
-            }
-        }
-    }
-
-    /** 在 x 处收尾的那块山地，和刚起的这块是连着的 */
-    void join(float x) {
-        for (int i = 0; i < size - 1; i++) if (get(i).kind == HILL && Math.abs(get(i).x1 - x) < 1) get(i).joins = true;
-    }
-
     /** 左边已经过去的收掉 */
     void trim(float left) {
-        while (size > 1 && get(0).x1 < left && get(0).x1 < get(1).x1 + 4000) {
+        while (size > 1 && get(0).x1 < left) {
             first = (first + 1) % MOST;
             size--;
         }
+        for (Gust g : gusts) if (g.x1 < left) g.live = false;
     }
 
     void shift(float dx) {
@@ -130,6 +168,10 @@ final class Road {
             s.x0 += dx;
             s.x1 += dx;
             for (int k = 0; k < s.n; k++) s.x[k] += dx;
+        }
+        for (Gust g : gusts) {
+            g.x0 += dx;
+            g.x1 += dx;
         }
     }
 
@@ -176,7 +218,7 @@ final class Road {
     Slab next(float x, float room) {
         for (int i = 0; i < size; i++) {
             Slab s = get(i);
-            if (s.kind != POLE && s.kind != DRUM && s.x1 - room > x) return s;
+            if ((s.kind == HILL || s.kind == ROOF) && s.x1 - room > x) return s;
         }
         return null;
     }

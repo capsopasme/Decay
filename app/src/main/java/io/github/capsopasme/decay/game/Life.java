@@ -4,7 +4,7 @@ package io.github.capsopasme.decay.game;
  * 《百岁》：死神投胎到人间，也想长命百岁。人一直往右跑，日子一天天过；斩东西能夺来阳寿，连着斩夺得越多。
  * 满街都是人拿来辟邪的玩意儿，撞上三回就得回去。
  */
-public final class Life implements Runner.Events, Things.Host, Loong.Host {
+public final class Life implements Runner.Events, Things.Host, Loong.Host, Troupe.Host {
     public interface Platform {
         /** 1 轻 2 中 3 重 */
         void haptic(int strength);
@@ -25,6 +25,7 @@ public final class Life implements Runner.Events, Things.Host, Loong.Host {
     final Runner hero;
     final Fate fate;
     final Loong loong;
+    final Troupe troupe;
     final Gift gift = new Gift();
     private final Assets as;
     private final HeroBody body;
@@ -34,6 +35,7 @@ public final class Life implements Runner.Events, Things.Host, Loong.Host {
     private final Mesh mesh = new Mesh();
     private final Vista vista;
     private final ThingPaint paint = new ThingPaint();
+    private final PuppetPaint shades = new PuppetPaint();
     private final Panel panel;
     private final Lens lens = new Lens();
     private final View view = new View();
@@ -116,6 +118,7 @@ public final class Life implements Runner.Events, Things.Host, Loong.Host {
         hero = new Runner(road, this);
         fate = new Fate(seed + 2, road, things);
         loong = new Loong(this);
+        troupe = new Troupe(seed + 3, road, things, this);
         body = new HeroBody(assets);
         fx = new Fx(assets);
         blades = new Blades(assets);
@@ -125,6 +128,7 @@ public final class Life implements Runner.Events, Things.Host, Loong.Host {
         best = platform.load("best");
         last = platform.load("last");
         learned = platform.load("learned") > 0;
+        fought = platform.load("fought") > 0;
         tune.mute(platform.load("mute") > 0);
         deal(false);
     }
@@ -142,6 +146,12 @@ public final class Life implements Runner.Events, Things.Host, Loong.Host {
         road.clear();
         things.clear();
         loong.clear();
+        troupe.clear();
+        drill = fought || !real ? -1 : 0;
+        sinceStrike = 9;
+        encore = 0;
+        turn = scenes = 0;
+        place = -1;
         gift.clear();
         bits.clear();
         fx.clear();
@@ -183,7 +193,7 @@ public final class Life implements Runner.Events, Things.Host, Loong.Host {
         body.gone = 0;
         body.soul.melt = 0;
         camHX = hero.x;
-        camY = footing = hero.y;
+        camY = footing = sole = hero.y;
         zoom = 0.86f;
         flow = 1;
         slowLeft = hitStop = shake = punch = 0;
@@ -357,12 +367,35 @@ public final class Life implements Runner.Events, Things.Host, Loong.Host {
 
     void pressDown() {
         if (coach == 2) pass();
+        if (drill == 1 && drilling()) {
+            drill = -1;
+            fought = true;
+            platform.save("fought", 1);
+        }
+        boolean air = !hero.grounded && hero.state != Runner.LUNGE;
         hero.down();
+        if (air && (hero.state == Runner.DIVE || hero.state == Runner.WINDUP) && troupe.here) troupe.seize(hero);
     }
+
+    /** 离上一回出刀多久；连着点的那一刀弹不开人家的兵器 */
+    float sinceStrike = 9;
+    /** 贴身缠斗时点得太快，这一刀先记着 */
+    private float encore;
+    private boolean crisp;
 
     void pressStrike() {
         if (coach == 1) pass();
-        Thing o = things.aim(hero, reach());
+        boolean taught = drill == 0 && drilling();
+        if (taught) drill = 1;
+        if (hero.state == Runner.BRAWL && hero.t < Runner.AGAIN) {
+            encore = 0.2f;
+            return;
+        }
+        encore = 0;
+        crisp = taught || sinceStrike > 0.33f;
+        sinceStrike = 0;
+        Thing o = things.aim(hero, reach()), r = hero.rival;
+        if (hero.state == Runner.BRAWL && r != null && r.live && r.aimed() && Math.abs(r.x - hero.x) < 220 && (o == null || o.kind != Thing.ARROW)) o = r;
         boolean go = hero.strike(o);
         if (go && o != null) sweet = near(o);
     }
@@ -427,7 +460,7 @@ public final class Life implements Runner.Events, Things.Host, Loong.Host {
         night = M.approach(night, nightLeft > 0 ? 1 : 0, nightLeft > 0 ? 9 : 5, dt);
         vista.night = night;
         vista.bite = nightLeft > 0 ? 1 : bite;
-        tune.pump(dt, chain, heat, nightLeft > 0);
+        tune.pump(dt, chain, heat, nightLeft > 0, troupe.here || loong.here);
     }
 
     private boolean choosing() {
@@ -440,8 +473,23 @@ public final class Life implements Runner.Events, Things.Host, Loong.Host {
         slowLeft = Math.max(slowLeft, seconds);
     }
 
+    /** 头一回跟人交手：0 等他弹开一刀，1 等他把挑上天的砸下来，-1 学会了 */
+    int drill = -1;
+    boolean fought;
+
+    boolean drilling() {
+        if (drill < 0 || phase != PLAY || !troupe.here) return false;
+        if (drill == 0) {
+            Puppet p = troupe.threat(hero);
+            return p != null && p.move != Puppet.SLAM && Math.abs(p.y - hero.y) < 130 && hero.state != Runner.LUNGE && hero.state != Runner.REEL;
+        }
+        Puppet p = troupe.aloft(hero);
+        return p != null && !hero.grounded && p.hp <= 3 && hero.state != Runner.LUNGE;
+    }
+
     /** 教学：走到跟前了，时间几乎停住，等他把动作做出来 */
     private float tutor() {
+        if (drilling()) return 0.02f;
         if (coach < 0 || phase != PLAY) return 1;
         float at = fate.lessonAt[Math.min(coach, 3)] - hero.x;
         if (fate.lesson >= 0 && fate.lesson <= Math.min(coach, 3)) return 1;
@@ -455,11 +503,11 @@ public final class Life implements Runner.Events, Things.Host, Loong.Host {
     }
 
     boolean teaching() {
-        return coach >= 0 && phase == PLAY && tutor() < 0.5f;
+        return phase == PLAY && (coach >= 0 || drill >= 0) && tutor() < 0.5f;
     }
 
     private void pass() {
-        if (tutor() > 0.5f) return;
+        if (coach < 0 || tutor() > 0.5f) return;
         coach++;
         if (coach > 4) finishLesson();
     }
@@ -488,19 +536,30 @@ public final class Life implements Runner.Events, Things.Host, Loong.Host {
             grow(dt * 1.25f); // 日子自己也在过：八秒一岁
             powers(dt);
             if (coach == 4 && hero.grounded && hero.x > fate.lessonAt[3] + 200) finishLesson();
+            sinceStrike += dt;
+            if (encore > 0 && (encore -= dt) > 0 && hero.state == Runner.BRAWL && hero.t >= Runner.AGAIN) pressStrike();
+            troupe.step(dt, hero, heat, nightLeft > 0);
         } else {
             hero.step(dt, time);
         }
         things.night = nightLeft > 0;
         things.step(dt, hero, hero.y - 1600);
+        cue();
         road.step(dt);
         road.trim(hero.x - 1500);
         if (phase == PLAY || phase == TITLE) {
             fate.arena = loong.here;
+            fate.stage = troupe.here;
             fate.extend(hero.x + 3000);
             schedule();
         }
         float ref = road.ground(hero.x + 300, hero.y + 500);
+        vista.ahead = fate.regionAt(hero.x + 1500);
+        int where = fate.regionAt(hero.x);
+        if (where != place) {
+            if (place >= 0 && phase == PLAY) panel.enter(Vista.PLACES[where]);
+            place = where;
+        }
         loong.step(dt, camHX, ref > Road.NONE ? M.clamp(ref, footing - 120, footing + 200) : footing, 1 + 0.5f * heat);
         if (!bare) dress(dt);
         fx.step(dt);
@@ -508,19 +567,20 @@ public final class Life implements Runner.Events, Things.Host, Loong.Host {
         bits.step(dt);
         vista.step(dt, hero.x);
         if (hero.grounded && hero.feet != null && hero.feet.kind == Road.HILL && phase != OVER) vista.tread(hero.x, 0.8f);
+        level();
         camera(dt);
         target = phase == PLAY || phase == TITLE ? things.aim(hero, reach()) : null;
         mark = M.approach(mark, target != null ? 1 : 0, 18, dt);
         yearAge += dt;
         lotusAge += dt;
-        if (hero.y < footing - 900 && hero.state != Runner.RISEN) plunge();
+        if (hero.y < Math.min(footing, sole) - 820 && hero.state != Runner.RISEN) plunge();
         if (hero.x > 24576) rebase(-16384);
     }
 
     private void heat() {
         float t = Math.max(0, lived - (learned ? 0 : 14));
-float old = months / 1200;
-        heat = 0.5f * M.clamp(t / 240, 0, 1) + 0.5f * M.clamp(old, 0, 1) + Math.max(0, t - 240) / 320 + 1.3f * Math.max(0, old - 1);
+        float old = months / 1200;
+        heat = 0.5f * M.clamp(t / 240, 0, 1) + 0.5f * M.clamp(old, 0, 1) + Math.max(0, t - 240) / 260 + 1.3f * Math.max(0, old - 1);
         if (heat > 4) heat = 4;
     }
 
@@ -531,6 +591,7 @@ float old = months / 1200;
         things.shift(dx);
         fate.shift(dx);
         loong.shift(dx);
+        troupe.shift(dx);
         hero.shift(dx);
         body.shift(dx, 0);
         body.smoke.left += dx;
@@ -603,19 +664,46 @@ float old = months / 1200;
             fate.tomb = askTomb;
             askTomb = -1;
         }
-        if (a >= nextLoong && !loong.here && nightLeft <= 0 && fate.gifts[0] < 0 && lived > restLoong) {
-            nextLoong += 25;
-            if (a >= nextLoong) nextLoong = a + 20;
+        if (a >= nextLoong && !loong.here && !troupe.here && !fate.general && nightLeft <= 0 && fate.gifts[0] < 0 && lived > restLoong) {
+            nextLoong += 18;
+            if (a >= nextLoong) nextLoong = a + 15;
             restLoong = lived + 45; // 两回之间总得隔一阵
+            if (turn++ % 2 == 1) { // 舞龙和大将轮着来
+                fate.general = true;
+                return;
+            }
             loong.arrive(things, camHX);
             panel.shout("舞龙来了", "从尾巴斩到头");
             tune.play(Tune.GONG, 0);
         }
     }
 
+    private int turn;
+
+    /** 跑到戏台跟前，戏班登场 */
+    private void cue() {
+        for (Thing o : things.all) {
+            if (!o.live || o.kind != Thing.CUE || o.x > hero.x) continue;
+            o.live = false;
+            if (phase != PLAY && phase != TITLE || loong.here || troupe.here) return;
+            troupe.arrive(o.note, hero);
+            tune.play(Tune.TROUPE, troupe.big ? 1 : 0);
+            if (troupe.big) {
+                panel.shout("大将叫阵", "拔光他背上四面旗");
+                shake = Math.max(shake, 0.6f);
+                platform.haptic(3);
+            } else if (++scenes == 1) panel.shout("戏班拿人", "刀光一闪就斩，正好弹开");
+            return;
+        }
+    }
+
+    private int scenes;
+    /** 眼下在哪处地界 */
+    private int place = -1;
+
     /** 每一世带着的本事 */
     private void powers(float dt) {
-        if (chainLeft > 0 && (chainLeft -= dt * (loong.here ? 0.5f : 1)) <= 0) chain = 0;
+        if (chainLeft > 0 && (chainLeft -= dt * (loong.here || troupe.here ? 0.45f : hero.grounded ? 1 : 0.5f)) <= 0) chain = 0; // 不落地，连斩就断得慢
         if (nightLeft > 0) {
             nightLeft -= dt;
             if (nightLeft <= 0) daybreak();
@@ -661,7 +749,7 @@ float old = months / 1200;
     private Thing quarry() {
         Thing b = null;
         for (Thing o : things.all) {
-            if (!o.hurts() || o.kind == Thing.CROW) continue;
+            if (!o.hurts() || o.kind == Thing.CROW || o.kind == Thing.ARROW) continue;
             float dx = o.x - hero.x;
             if (dx < 260 || dx > 900) continue;
             if (b == null || o.x < b.x) b = o;
@@ -700,10 +788,10 @@ float old = months / 1200;
 
     // ---------------------------------------------------------------- 斩
 
-    private static final String[] MONTH = new String[100];
+    private static final String[] MONTH = new String[600];
 
     static {
-        for (int i = 0; i < MONTH.length; i++) MONTH[i] = i >= 12 && i % 12 == 0 ? "+" + i / 12 + "岁" : "+" + i + "月";
+        for (int i = 0; i < MONTH.length; i++) MONTH[i] = i >= 24 || i == 12 ? "+" + Math.round(i / 12f) + "岁" : "+" + i + "月";
     }
 
     /** 连得越长，一刀夺得越多：十二连起双倍，二十四连起三倍 */
@@ -724,7 +812,7 @@ float old = months / 1200;
         int n = Math.round(gain);
         if (n > 0) {
             grow(n);
-            bits.say(MONTH[Math.min(99, n)], o.x, o.y + 44, close ? 38 : 28 + 3 * tier, night > 0.5f ? 0xFFFFE9B0 : close ? 0xFFE03A5A : 0xFF3A2058);
+            bits.say(MONTH[Math.min(MONTH.length - 1, n)], o.x, o.y + 44, close ? 38 : 28 + 3 * tier, night > 0.5f ? 0xFFFFE9B0 : close ? 0xFFE03A5A : 0xFF3A2058);
         }
         if (nightLeft <= 0 && own) {
             float was = bite;
@@ -751,12 +839,15 @@ float old = months / 1200;
         blades.cut(hero.combo, hero.x, hero.y, hero.vx * 0.3f);
         surge(0.9f, -260, 120);
         shine(0.45f, 0.7f, -0.2f);
+        if (o.kind == Thing.FOE) {
+            clash(o);
+            return;
+        }
         if (!o.live || o.done) return; // 半路上被别的东西先撞碎了
         fx.pop(o.x, o.y, close ? 150 : 100);
         hitStop = close ? 0.060f : 0.034f;
         punch = close ? 1 : 0.55f;
         shake = Math.max(shake, close ? 0.34f : 0.2f);
-        if (close) bits.ring(o.x, o.y, 120, 0.34f, 0xFFFFFFFF);
         platform.haptic(close ? 2 : 1);
         boolean low = o.y - road.ground(o.x, o.y) < 90;
         hero.vy = low ? 600 : hero.recoil;
@@ -779,6 +870,12 @@ float old = months / 1200;
                 hero.mount();
                 tune.play(Tune.ROCKET, 0);
                 platform.haptic(3);
+                return;
+            case Thing.ARROW: // 斩回去，谁放的还给谁
+                reap(o, close, true);
+                troupe.bounce(o, hero);
+                tune.play(Tune.PARRY, 0);
+                bits.burst(Confetti.SPARK, o.x, o.y, 9, 520, 200, 5, 0xFFFFFFFF, 0xFFFFE27A);
                 return;
             case Thing.BALL:
                 o.step = 1;
@@ -836,6 +933,214 @@ float old = months / 1200;
         panel.shout("一口不落", "+1岁");
         tune.play(Tune.BIRTHDAY, 2);
         for (Thing p : things.all) if (p.live && p.kind == Thing.BELL && p.x <= end.x) bits.burst(Confetti.SPARK, p.x, p.y, 10, 480, 200, 6, 0xFFFFE27A, 0xFFFFF8E0);
+    }
+
+    // ---------------------------------------------------------------- 交手
+
+    @Override
+    public void clashed(Thing o) {
+        blades.cut(hero.combo, hero.x, hero.y, hero.vx * 0.3f);
+        surge(0.8f, -200, 80);
+        shine(0.45f, 0.7f, -0.2f);
+        tune.play(Tune.DASH, 0);
+        clash(o);
+    }
+
+    private void clash(Thing o) {
+        Puppet p = troupe.of(o);
+        if (p != null) troupe.struck(p, hero, crisp, nightLeft > 0);
+    }
+
+    /** 两样兵器碰上的那一点 */
+    private float edgeX(Puppet p) {
+        return p.x - 40;
+    }
+
+    private float edgeY(Puppet p) {
+        return M.lerp(p.y, hero.y, 0.5f) + 86;
+    }
+
+    /** 交手夺来的阳寿 */
+    private void spoil(float n, float x, float y, float big) {
+        int gain = Math.round(n * tier() * (1 + 0.35f * gift.has[Gift.GREED]));
+        grow(gain);
+        bits.say(MONTH[Math.min(MONTH.length - 1, gain)], x, y, big, night > 0.5f ? 0xFFFFE9B0 : 0xFF3A2058, hero.pace * 0.9f);
+    }
+
+    private void link(float bitten) {
+        chain++;
+        longest = Math.max(longest, chain);
+        chainLeft = CHAIN_TIME;
+        if (nightLeft > 0) return;
+        float was = bite;
+        bite = Math.min(1, bite + bitten * (1 + 0.25f * gift.has[Gift.NIGHT]) / (1 + 0.7f * Math.max(0, heat - 0.5f)));
+        if (bite >= 1 && was < 1) {
+            panel.ready();
+            tune.play(Tune.FULL, 0);
+        }
+    }
+
+    @Override
+    public void glinted(Puppet p) {
+        if (p.kind != Puppet.GONG) tune.play(Tune.GLINT, p.move == Puppet.SLAM ? 1 : 0);
+    }
+
+    @Override
+    public void blocked(Puppet p) {
+        bits.burst(Confetti.SPARK, edgeX(p), edgeY(p), 7, 460, hero.vx, 4, 0xFFFFFFFF, 0xFFFFD070);
+        hitStop = Math.max(hitStop, 0.022f);
+        shake = Math.max(shake, 0.12f);
+        chainLeft = chain > 0 ? Math.max(chainLeft, 1.6f) : 0;
+        platform.haptic(1);
+        tune.play(Tune.CLANG, hero.combo);
+    }
+
+    @Override
+    public void parried(Puppet p) {
+        float x = edgeX(p), y = edgeY(p);
+        hero.guard = Math.max(hero.guard, 0.45f);
+        bits.burst(Confetti.SPARK, x, y, 26, 900, hero.vx, 6, 0xFFFFFFFF, 0xFFFFE27A);
+        bits.ring(x, y, 190, 0.34f, 0xFFFFFFFF, hero.pace);
+        bits.say("弹", x, y + 90, 60, 0xFFE8385A, hero.pace * 0.94f);
+        fx.pop(x, y, 170);
+        hitStop = 0.11f;
+        slow(0.35f, 0.24f);
+        punch = 1;
+        shake = Math.max(shake, 0.4f);
+        lens.split(5);
+        link(0.06f);
+        platform.haptic(2);
+        tune.play(Tune.PARRY, 1);
+    }
+
+    @Override
+    public void cracked(Puppet p) {
+        float x = p.x, y = p.y + 90 * p.size();
+        bits.burst(Confetti.SPARK, x, y, 18, 700, hero.vx, 6, 0xFFFFD24A, 0xFFFFFFFF);
+        bits.ring(x, y, 150, 0.4f, 0xFFFFD24A, hero.pace);
+        bits.say("破", x + 30, y + 130 * p.size(), 54, 0xFFD88A10, hero.pace);
+        hitStop = Math.max(hitStop, 0.08f);
+        shake = Math.max(shake, 0.35f);
+        platform.haptic(2);
+        tune.play(Tune.BREAK, 0);
+    }
+
+    @Override
+    public void wounded(Puppet p, float hurt) {
+        float x = p.x - 14, y = p.y + 84 * p.size();
+        fx.pop(x, y, 96);
+        fx.splash(x, y, 5, 420, 0.8f, 0.45f);
+        bits.burst(Confetti.PAPER, x, y, 5, 460, hero.vx * 0.9f + 120, 8, PuppetPaint.tone(p.kind), 0xFFFFF0D0);
+        hitStop = Math.max(hitStop, 0.045f);
+        punch = Math.max(punch, 0.5f);
+        shake = Math.max(shake, 0.22f);
+        link(0.018f);
+        grow(tier() * 0.5f);
+        platform.haptic(1);
+        tune.play(Tune.HIT, chain);
+    }
+
+    @Override
+    public void plucked(Puppet p) {
+        float x = p.x, y = p.y + 210;
+        hero.guard = Math.max(hero.guard, 0.7f);
+        bits.burst(Confetti.PAPER, x, y, 22, 700, hero.vx, 13, 0xFFE5302E, 0xFFFFCB45);
+        bits.ring(x, y, 220, 0.45f, 0xFFFFE27A, hero.pace);
+        bits.say(p.flags == 1 ? "最后一面" : "拔旗", x, y + 60, 50, 0xFFD8284A, hero.pace);
+        spoil(6, x, y - 60, 34);
+        hitStop = 0.13f;
+        slow(0.35f, 0.3f);
+        shake = 0.8f;
+        platform.haptic(3);
+        tune.play(Tune.BREAK, 1);
+        tune.play(Tune.GONG, 0);
+    }
+
+    private static final float[] WORTH = {0, 6, 6, 4, 12, 36};
+
+    @Override
+    public void felled(Puppet p) {
+        float x = p.x, y = p.y + 80 * p.size();
+        int tone = PuppetPaint.tone(p.kind);
+        reaped++;
+        boolean air = p.y > road.ground(p.x, p.y + 40) + 60;
+        bits.burst(Confetti.PAPER, x, y, p.big() ? 46 : 20, p.big() ? 900 : 620, hero.vx, 12, tone, 0xFFFFF0D0);
+        bits.burst(Confetti.SPARK, x, y, p.big() ? 40 : 14, 760, hero.vx, 6, 0xFFFFE27A, 0xFFFFFFFF);
+        bits.ring(x, y, p.big() ? 420 : 190, 0.45f, 0xFFFFF0C0, hero.pace);
+        spoil(WORTH[p.kind] * (air ? 1.5f : 1), x, y + 70, p.big() ? 48 : 34);
+        hitStop = p.big() ? 0.18f : 0.09f;
+        slow(p.big() ? 0.22f : 0.4f, p.big() ? 0.9f : 0.16f);
+        shake = Math.max(shake, p.big() ? 1 : 0.45f);
+        platform.haptic(p.big() ? 3 : 2);
+        if (p.big()) {
+            slain++;
+            fx.flash = 0.8f;
+            lens.split(9);
+            if (souls < soulsMost) souls++;
+            panel.shout("斩将", souls > 0 ? "续上一朵魂火" : "");
+            tune.play(Tune.SLAY, 0);
+        } else tune.play(Tune.FELL, 0);
+    }
+
+    @Override
+    public void quaked(float x, float y) {
+        fx.ring(x, y + 2, 420);
+        fx.dust(x, y, 1, 0);
+        shake = Math.max(shake, 0.7f);
+        platform.haptic(2);
+        tune.play(Tune.SLAM, 0);
+    }
+
+    @Override
+    public void loosed(Puppet p) {
+        tune.play(Tune.SHOT, 0);
+    }
+
+    @Override
+    public void slipped(Puppet p) {
+        if (phase != PLAY || Math.abs(p.x - hero.x) > 300) return;
+        grow(1);
+        bite = Math.min(1, bite + 0.02f);
+        chainLeft = chain > 0 ? CHAIN_TIME : 0;
+        bits.say("闪", hero.x + 20, hero.y + 150, 34, 0xFF7A4AD0, hero.pace * 0.9f);
+        tune.play(Tune.GRAZE, 0);
+    }
+
+    @Override
+    public void hitBy(Puppet p) {
+        if (phase != PLAY && phase != TITLE) return;
+        if (auto && phase == TITLE) {
+            hero.guard = 0.8f;
+            return;
+        }
+        if (drill == 0) { // 还没教过，不作数
+            hero.guard = 0.5f;
+            return;
+        }
+        if (shell) {
+            shell = false;
+            shellClock = 0;
+            hero.guard = 0.9f;
+            fx.burst(hero.x, hero.y + 60, 14, 460, 20, 0.8f);
+            bits.ring(hero.x, hero.y + 60, 150, 0.4f, 0xFFB890FF);
+            tune.play(Tune.SHELL, 1);
+            platform.haptic(2);
+            return;
+        }
+        troupe.scarred = true;
+        wounded(Puppet.CAUSE[p.kind]);
+    }
+
+    @Override
+    public void ended(boolean won, boolean big) {
+        fate.stage = false;
+        if (!won || phase != PLAY) return;
+        if (!troupe.scarred && !big) { // 一下没挨着：满堂彩
+            grow(12);
+            panel.shout("满堂彩", "+1岁");
+            tune.play(Tune.BIRTHDAY, 2);
+            for (int i = 0; i < 5; i++) bits.burst(Confetti.PETAL, hero.x + 120 + i * 130, hero.y + 330, 7, 380, hero.vx, 10, 0xFFFF8AA0, 0xFFFFE6A0);
+        }
     }
 
     private void take(Thing o) {
@@ -920,10 +1225,20 @@ float old = months / 1200;
         }
         bits.ring(o.x, o.y, 260, 0.4f, 0xFFFFE9A0);
         things.blast(o.x, o.y, 270, true);
+        troupe.blast(o.x, o.y, 330, 3);
     }
 
     @Override
     public void smashed(Thing o) {
+        if (o.kind == Thing.FOE) {
+            troupe.smash(troupe.of(o), 3);
+            return;
+        }
+        if (o.kind == Thing.CUE) return;
+        if (o.kind == Thing.ARROW) {
+            o.live = false;
+            return;
+        }
         if (o.done || !o.live || o.kind == Thing.CROW) {
             if (o.kind == Thing.CROW) o.live = false;
             return;
@@ -1028,7 +1343,7 @@ float old = months / 1200;
             platform.haptic(1);
             return;
         }
-        if (hero.state == Runner.DIVE && o.kind <= Thing.CRACKER && o.kind != Thing.CROW) { // 从天上砸下来，砸着谁算谁
+        if (hero.state == Runner.DIVE && (o.kind <= Thing.CRACKER || o.kind == Thing.ARROW)) { // 从天上砸下来，砸着谁算谁
             smashed(o);
             hero.toss(820);
             return;
@@ -1155,6 +1470,7 @@ float old = months / 1200;
         rideLean = M.PI / 2 - a;
         for (int i = 0; i < 2; i++) bits.emit(Confetti.SPARK, rideX - M.cos(a) * 80 + rng.range(-8, 8), rideY - 60 - M.sin(a) * 60, -M.cos(a) * 500 + rng.range(-160, 160), -M.sin(a) * 500 + rng.range(-160, 160), rng.range(4, 8), rng.range(0.4f, 0.9f), rng.next() < 0.5f ? 0xFFFFF0B0 : 0xFFFF8A3A);
         things.blast(rideX, rideY, 190, true);
+        troupe.blast(rideX, rideY, 210, 3);
         shake = Math.max(shake, 0.16f);
         if (u >= 1) {
             for (int i = 0; i < 5; i++) {
@@ -1216,6 +1532,7 @@ float old = months / 1200;
         fx.dust(hero.x, hero.y, 1, 0);
         shake = Math.max(shake, 0.5f);
         things.blast(hero.x + 60, hero.y + 30, r, lv > 0);
+        troupe.slammed(hero.x + 30, hero.y, r, lv > 0);
         platform.haptic(2);
         for (int i = -3; i <= 3; i++) vista.tread(hero.x + i * 26, 1);
     }
@@ -1269,6 +1586,23 @@ float old = months / 1200;
     }
 
     @Override
+    public void sprung(Road.Slab bamboo) {
+        float x = (bamboo.x0 + bamboo.x1) / 2, y = bamboo.y[0];
+        bits.burst(Confetti.PETAL, x, y, 9, 420, 160, 8, vista.season.c[Season.PINE], vista.season.c[Season.EDGE]);
+        chainLeft = chain > 0 ? CHAIN_TIME : 0;
+        shake = Math.max(shake, 0.25f);
+        platform.haptic(2);
+        tune.play(Tune.SPRING, 0);
+    }
+
+    @Override
+    public void lifted() {
+        surge(1, -40, 500);
+        chainLeft = chain > 0 ? Math.max(chainLeft, 1.6f) : 0;
+        tune.play(Tune.GUST, 0);
+    }
+
+    @Override
     public void returned() {
         fx.burst(hero.x, hero.y + 50, 10, 300, 16, 0.6f);
     }
@@ -1286,7 +1620,7 @@ float old = months / 1200;
         body.soul.lampZ = 0.6f;
     }
 
-    private static final float[] CALM = {0.05f, 0.12f, 0.42f, 0.14f, 0.22f, 0.2f, 0.7f, 0.3f, 0.12f, 0.95f, 1, 0.7f, 0.4f, 0.55f, 0.6f, 0.9f, 0.7f};
+    private static final float[] CALM = {0.05f, 0.12f, 0.42f, 0.14f, 0.22f, 0.2f, 0.7f, 0.3f, 0.12f, 0.95f, 1, 0.7f, 0.4f, 0.55f, 0.6f, 0.9f, 0.7f, 0.55f};
     private float ghostClock;
 
     /** 大氅、死气、残影跟着动作走 */
@@ -1310,7 +1644,7 @@ float old = months / 1200;
         body.step(hero.rig, Math.min(hero.vx, 1300), hero.grounded ? 0 : M.clamp(hero.vy, -1600, 1400), spread, time, true);
         fx.track(hero.rig, s == Runner.FLIP && hero.t > 0.06f && hero.t < 0.40f ? 0.7f : 0, dt);
         phaseInk = lunge ? 1 : s == Runner.DASH ? hero.t < Runner.DASH_OUT ? 1 : M.smooth(Runner.DASH_OUT + 0.08f, Runner.DASH_OUT, hero.t) : M.approach(phaseInk, 0, 22, dt);
-        float faint = hero.guard > 0 && hero.state != Runner.LUNGE && hero.guard < 1.4f && s != Runner.SLASH && s != Runner.DASH ? 0.16f + 0.16f * M.sin(time * 38) : 0;
+        float faint = hero.guard > 0 && hero.state != Runner.LUNGE && hero.guard < 1.4f && s != Runner.SLASH && s != Runner.DASH && s != Runner.BRAWL ? 0.16f + 0.16f * M.sin(time * 38) : 0;
         float melting = s == Runner.DEAD ? M.smooth(0.5f, 1.9f, hero.t + phaseAge * 0.5f) : 0;
         body.soul.melt = Math.max(Math.max(faint, phaseInk), melting);
         body.gone = Math.max(M.smooth(0.62f, 1, phaseInk), melting);
@@ -1321,7 +1655,7 @@ float old = months / 1200;
             if ((ghostClock -= dt) < 0) {
                 ghostClock = 0.024f;
                 fx.puff(hero.x + 40, hero.y + 6, -260, 90, 10, 1.9f, 0.38f, 0.5f, Fx.DUST);
-                bits.emit(Confetti.PETAL, hero.x + 30, hero.y + 6, rng.range(-300, 60), rng.range(120, 380), rng.range(4, 7), 0.6f, rng.next() < 0.5f ? vista.season.c[Season.GRASS0] : vista.season.c[Season.LEAF0]);
+                bits.emit(Confetti.PETAL, hero.x + 30, hero.y + 6, rng.range(-300, 60), rng.range(120, 380), rng.range(4, 7), 0.6f, rng.next() < 0.5f ? vista.season.c[Season.GRASS] : vista.season.c[Season.EDGE]);
                 vista.tread(hero.x, 1);
             }
         } else if (nightLeft > 0) {
@@ -1339,6 +1673,28 @@ float old = months / 1200;
         return Math.max(360, width * 0.27f);
     }
 
+    /** 他底下那片山地有多高；过断口时记着上一片的 */
+    private float sole;
+    /** 脚下是断口时前景的草丛沉下去，免得悬空长着 */
+    private float chasm;
+
+    private void level() {
+        boolean solid = false;
+        for (int i = 0; i < road.size && !solid; i++) {
+            Road.Slab s = road.get(i);
+            solid = s.kind == Road.HILL && s.x0 < hero.x + 100 && s.x1 > hero.x + 700;
+        }
+        chasm = M.approach(chasm, solid ? 0 : 260, 4, 1 / 120f);
+        for (int i = 0; i < road.size; i++) {
+            Road.Slab s = road.get(i);
+            if (s.x0 > hero.x) break;
+            if (s.kind == Road.HILL && s.x1 >= hero.x) {
+                sole = s.at(hero.x);
+                return;
+            }
+        }
+    }
+
     private void camera(float dt) {
         // 瞬影一窜，人先过去，镜头随后跟上
         camHX += Math.min(hero.vx, hero.pace * 1.02f) * dt;
@@ -1349,12 +1705,15 @@ float old = months / 1200;
             float g = road.ground(hero.x + 120, hero.y + 20);
             if (g > Road.NONE) footing = M.approach(footing, Math.max(g, footing - 700), 3, dt);
         }
+        float low = Math.min(footing, sole), high = footing - low;
         float ahead = road.ground(hero.x + 420, hero.y + 260), ref = ahead > Road.NONE ? M.lerp(footing, M.clamp(ahead, footing - 260, footing + 200), 0.35f) : footing;
-        float want = Math.max(ref, hero.y - 300);
-        if (hero.state == Runner.RISEN) want = M.lerp(footing, Math.max(ref, hero.y - 300), 0.6f);
-        if (hero.y < footing - 60) want = Math.max(footing - 240, hero.y + 40);
+        ref -= Math.min(250, high * 0.62f); // 站在高处，底下那层路也得看得见
+        float want = Math.max(ref, hero.y - 235 / zoom);
+        if (hero.state == Runner.RISEN) want = M.lerp(footing, want, 0.6f);
+        if (hero.y < low - 60) want = Math.max(low - 240, hero.y + 40);
         camY = M.approach(camY, want, want < camY ? 5.5f : 4.6f, dt);
-        float z = 0.80f - 0.05f * Math.min(1, heat) - 0.13f * M.smooth(150, 700, hero.y - ref) - (loong.here ? 0.05f : 0) - (nightLeft > 0 ? 0.03f : 0);
+        float up = hero.y - low;
+        float z = 0.80f - 0.05f * Math.min(1, heat) - 0.10f * M.smooth(120, 520, up) - 0.09f * M.smooth(520, 1100, up) - (loong.here ? 0.05f : troupe.here ? troupe.big ? 0 : -0.09f : 0) - (nightLeft > 0 ? 0.03f : 0);
         if (phase == DYING || phase == OVER) z = 0.98f;
         zoom = M.approach(zoom, z, phase == DYING ? 2.4f : 2.8f, dt);
         roll = M.approach(roll, hero.state == Runner.LUNGE ? -0.010f : hero.state == Runner.DIVE ? 0.012f : 0, 8, dt);
@@ -1397,12 +1756,15 @@ float old = months / 1200;
         g.translate(ox * (1 - z), oy * (1 - z));
         g.affine(z, 0, 0, z, 0, 0);
         m.begin(g);
-        float floor = Math.min(camY, 40);
+        float floor = Math.min(sole, 40);
         vista.abyss(view, left, right, bottom, floor - 40);
         vista.groves(view, road, left, right);
-        vista.ground(view, road, left, right, bottom);
+        vista.ground(view, road, left, right, bottom, false);
+        vista.deck(view, left, right, bottom, camY, false);
+        vista.ground(view, road, left, right, bottom, true);
         loong.draw(m, view, time, night);
-        paint.draw(m, view, things, time, night, (int) (at % 4) == 2);
+        paint.draw(m, view, things, left, right, time, night, (int) (at % 4) == 2);
+        shades.draw(m, view, troupe, hero, time, night);
         reticle(m);
         m.end();
         labels(g);
@@ -1427,13 +1789,14 @@ float old = months / 1200;
         fx.front(g, view);
         m.begin(g);
         bits.draw(m, view);
+        vista.deck(view, left, right, bottom, camY, true);
         vista.sea(view, left, right, bottom, floor - 250);
         m.end();
         bits.words(g, view);
         g.restore();
         m.begin(g);
-        vista.motes(w, h, scroll, at);
-        vista.fore(w, h, scroll);
+        vista.motes(w, h, scroll, at, camY);
+        vista.fore(w, h, scroll, (camY - sole) * 0.9f + chasm);
         m.end();
         fx.screen(g, view, w, h);
         g.restore();
@@ -1446,7 +1809,7 @@ float old = months / 1200;
 
     /** 准星：四个角往里收，够近了合成一圈——这时候斩最划算 */
     private void reticle(Mesh m) {
-        if (target == null || mark < 0.05f || phase != PLAY || hero.state == Runner.LUNGE) return;
+        if (target == null || target.kind == Thing.FOE || mark < 0.05f || phase != PLAY || hero.state == Runner.LUNGE) return;
         float x = view.sx(target.x, 0), y = view.sy(target.y, 0), d = target.x - hero.x;
         boolean hot = near(target);
         float r = hot ? 56 : 60 + 60 * M.smooth(205, reach(), d);
@@ -1581,6 +1944,11 @@ float old = months / 1200;
         auto = bot;
     }
 
+    /** 一直待在哪一处地界（看画面用） */
+    public void dwell(int region) {
+        fate.onlyRegion = region;
+    }
+
     public void autopilot(boolean on) {
         auto = on;
         hero.holding = hero.crouching = false;
@@ -1588,6 +1956,17 @@ float old = months / 1200;
 
     public void summon() {
         loong.arrive(things, camHX);
+    }
+
+    /** 立刻请戏班上场（看画面、测试用）；cast 见 {@link Troupe#cast} */
+    public void challenge(int cast) {
+        troupe.arrive(cast, hero);
+        drill = -1;
+    }
+
+    /** 不来舞龙和大将（测试用） */
+    void nextLoongOff() {
+        nextLoong = 1 << 20;
     }
 
     public void doom() {

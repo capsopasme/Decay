@@ -8,7 +8,7 @@ package io.github.capsopasme.decay.game;
  */
 final class Runner {
     static final int RUN = 0, JUMP = 1, FLIP = 2, GLIDE = 3, SLIDE = 4, WINDUP = 5, DIVE = 6, LAND = 7, SOFT = 8, DASH = 9,
-            LUNGE = 10, SLASH = 11, VAULT = 12, RIDE = 13, REEL = 14, RISEN = 15, DEAD = 16;
+            LUNGE = 10, SLASH = 11, VAULT = 12, RIDE = 13, REEL = 14, RISEN = 15, DEAD = 16, BRAWL = 17;
 
     static final float GRAVITY = 2700, JUMP_V = 985, FLIP_V = 1010, DIVE_V = -2300;
     private static final float CADENCE = 2.05f, COYOTE = 0.10f, BUFFER = 0.14f;
@@ -34,6 +34,9 @@ final class Runner {
         /** 窜到了靶子跟前 */
         void struck(Thing goal);
 
+        /** 贴着身又是一刀 */
+        void clashed(Thing goal);
+
         void dived();
 
         void slid();
@@ -44,6 +47,12 @@ final class Runner {
 
         /** 蹦在鼓上 */
         void drummed(Road.Slab drum);
+
+        /** 被竹梢弹起来 */
+        void sprung(Road.Slab bamboo);
+
+        /** 乘上了风 */
+        void lifted();
 
         /** 从地底下被扔回来，站稳了 */
         void returned();
@@ -192,6 +201,13 @@ final class Runner {
     /** 斩：有靶子就窜过去，没有就往前一段瞬影 */
     boolean strike(Thing target) {
         if (state == LUNGE || state == RISEN || state == RIDE || state == DEAD) return false;
+        if (target != null && target.kind == Thing.FOE && target.x - x < 165 && Math.abs(target.root - y) < 120) { // 已经贴身了，不用再窜
+            goal = target;
+            combo = (combo + 1) % 4;
+            tangle(target);
+            events.clashed(target);
+            return true;
+        }
         if (target != null) {
             goal = target;
             fromX = x;
@@ -201,7 +217,7 @@ final class Runner {
             grounded = false;
             feet = null;
             set(LUNGE);
-            guard = Math.max(guard, lungeTime + 0.12f);
+            guard = Math.max(guard, target.kind == Thing.FOE ? lungeTime : lungeTime + 0.12f);
             events.dashed();
             return true;
         }
@@ -212,6 +228,26 @@ final class Runner {
         guard = Math.max(guard, 0.20f);
         events.dashed();
         return true;
+    }
+
+    /** 缠斗的对手；贴着他，跟他一起往右 */
+    Thing rival;
+    /** 一刀的架子摆多久；多快能接下一刀 */
+    static final float BRAWL_TIME = 0.36f, AGAIN = 0.12f, ARM_LENGTH = 88;
+
+    private void tangle(Thing foe) {
+        rival = foe;
+        Road.Slab s = foe.step == 1 ? null : road.under(x, y + 60);
+        grounded = s != null && y - s.at(x) < 80;
+        feet = grounded ? s : null;
+        if (grounded) y = s.at(x);
+        else fresh();
+        vy = 0;
+        high = true;
+        mirror = false;
+        cut = true;
+        aloft = false;
+        set(BRAWL);
     }
 
     // ---------------------------------------------------------------- 遭遇
@@ -289,9 +325,10 @@ final class Runner {
         if (state == LUNGE) lunge(dt);
         else if (state == RISEN) risen(dt);
         else if (state == VAULT) climb(dt);
+        else if (state == BRAWL) brawl(dt);
         else if (state != RIDE) move(dt);
         slope = M.approach(slope, grounded && feet != null ? feet.slope(x) : 0, 20, dt);
-        if (stride()) {
+        if (stride() || state == BRAWL && grounded) {
             int beat = (int) (phase / M.PI);
             phase += dt * M.TAU * cadence();
             if ((int) (phase / M.PI) != beat) events.stepped();
@@ -302,7 +339,8 @@ final class Runner {
 
     private void lunge(float dt) {
         float u = M.clamp(t / lungeTime, 0, 1), e = u * (2 - u), px = x, py = y;
-        float gx = goal.x - 26, gy = goal.y - 62;
+        boolean foe = goal.kind == Thing.FOE;
+        float gx = foe ? goal.x - ARM_LENGTH : goal.x - 26, gy = foe ? goal.root : goal.y - 62;
         x = M.lerp(fromX, gx, e);
         y = M.lerp(fromY, gy, e);
         float g = road.ground(x, y + 90);
@@ -310,6 +348,14 @@ final class Runner {
         vx = (x - px) / dt;
         vy = (y - py) / dt;
         if (u < 1) return;
+        if (foe) {
+            Thing o = goal;
+            combo = (combo + 1) % 4;
+            vx = pace;
+            tangle(o);
+            events.struck(o);
+            return;
+        }
         vx = pace * 1.06f + boost;
         vy = recoil;
         fresh();
@@ -325,6 +371,55 @@ final class Runner {
             buffer = 0;
             jump();
         }
+    }
+
+    /** 缠斗：地上是边跑边斩，天上是跟他一起悬着 */
+    private void brawl(float dt) {
+        float px = x;
+        Thing r = rival;
+        boolean near = r != null && r.live && !r.done && Math.abs(r.x - ARM_LENGTH - x) < 260, up = near && r.step == 1;
+        x += pace * dt;
+        if (near) x = M.approach(x, r.x - ARM_LENGTH, 22, dt);
+        x = Math.max(x, px);
+        vx = (x - px) / dt;
+        if (up && grounded) {
+            grounded = false;
+            feet = null;
+            fresh();
+        }
+        if (grounded) {
+            float v = vx;
+            roll(px);
+            vx = Math.max(v, 1);
+            if (state != BRAWL) {
+                vx = pace;
+                return;
+            }
+        } else {
+            if (up) {
+                float to = M.approach(y, r.root, 20, dt);
+                vy = (to - y) / dt;
+                y = to;
+            } else {
+                vy = Math.max(-500, vy - GRAVITY * 0.4f * dt);
+                y += vy * dt;
+            }
+            Road.Slab s = road.under(x, y + 60);
+            if (s != null && y <= s.at(x)) {
+                y = s.at(x);
+                grounded = true;
+                feet = s;
+                vy = 0;
+            }
+        }
+        if (t < BRAWL_TIME) return;
+        vx = pace;
+        if (!grounded) {
+            vy = up ? 420 : 160;
+            high = cut = true;
+            fresh();
+        }
+        set(rest());
     }
 
     private void risen(float dt) {
@@ -410,8 +505,10 @@ final class Runner {
                 if (holding && t > 0.12f && vy < 30 && wind > 0.05f) set(GLIDE);
                 break;
             case GLIDE:
+                if (aloft && road.windy(x, y) != null) break;
                 wind -= dt;
-                if (!holding || wind <= 0) set(JUMP);
+                if (vy < 200) aloft = false;
+                if (!aloft && !holding || wind <= 0) set(JUMP);
                 break;
             case SLASH:
                 if (t > 0.30f) set(rest());
@@ -457,6 +554,11 @@ final class Runner {
             feet = n;
         }
         float g = feet.at(x), now = feet.slope(x) * vx;
+        if (!crouching && state != REEL && state != DEAD && state != SLIDE && road.windy(x, g + 20) != null) { // 跑进风口，脚就离了地
+            y = g + 4;
+            takeoff(420);
+            return;
+        }
         if (was > 170 && was - now > 5200 * (x - px) / vx) { // 冲上坡顶
             y = g + 2;
             takeoff(was);
@@ -486,6 +588,7 @@ final class Runner {
             vy = Math.max(vy, -2300);
         }
         y += vy * dt;
+        if (gusty(dt)) return;
         // 落地
         for (int i = 0; i < road.size; i++) {
             Road.Slab s = road.get(i);
@@ -509,6 +612,26 @@ final class Runner {
         }
     }
 
+    /** 在风口里：被一路托上去，按住就张开大氅乘得更猛 */
+    private boolean gusty(float dt) {
+        if (state == DIVE || state == WINDUP || state == DASH || state == DEAD || crouching) return false;
+        Road.Gust g = road.windy(x, y);
+        if (g == null) {
+            if (vy < 200) aloft = false;
+            return false;
+        }
+        if (!aloft) events.lifted();
+        aloft = true;
+        fresh();
+        high = cut = true;
+        vy = M.approach(vy, holding ? 1260 : 1020, 9, dt);
+        if (state != GLIDE && (state != SLASH || t > 0.2f) && (state != FLIP || t > Hero.FLIP_TIME * 0.8f) && state != REEL) set(GLIDE);
+        return vy > 0;
+    }
+
+    /** 正乘着风 */
+    boolean aloft;
+
     private void vault(Road.Slab s) {
         lipX = s.x0;
         lipY = s.at(s.x0);
@@ -529,12 +652,19 @@ final class Runner {
             events.drummed(s);
             return;
         }
-        if (s.kind != Road.HILL) s.pressV = -M.clamp(hit * 0.12f, 20, 160);
+        if (s.kind == Road.BAMBOO && state != DEAD) { // 韧竹：压弯了，再弹出去
+            s.pressV = -900;
+            toss(state == DIVE ? 1560 : 1290);
+            events.sprung(s);
+            return;
+        }
+        if (s.kind != Road.HILL && s.kind != Road.BRIDGE) s.pressV = -M.clamp(hit * 0.12f, 20, 160);
         grounded = true;
         feet = s;
         float fall = s.slope(x);
         if (hit > 300 && fall < -0.10f) boost = Math.min(320, boost + hit * 0.16f); // 落在下坡上，把下落的劲换成往前的劲
         vy = 0;
+        aloft = false;
         fresh();
         phase = mirror ? M.PI : 0;
         if (state == DIVE) {
@@ -652,6 +782,19 @@ final class Runner {
                 omega = 60;
                 spin = 80;
                 break;
+            case BRAWL: {
+                Hero.MELEE_CLIP[combo].sample(t + Hero.MELEE_HIT[combo] - 0.03f, aim);
+                if (combo == 3) aim[Pose.YAW] = 360 * M.smooth(-0.02f, 0.22f, t);
+                if (grounded) { // 上身出刀，脚下照跑
+                    walk(slowly);
+                    float k = 0.85f;
+                    for (int i = Pose.N_HIP; i <= Pose.F_FOOT; i++) aim[i] = M.lerp(aim[i], slowly[i], k);
+                    aim[Pose.PY] = M.lerp(aim[Pose.PY], slowly[Pose.PY], k);
+                } else blend(aim, Pose.DESCEND, M.smooth(0.20f, 0.36f, t), aim);
+                omega = 58;
+                spin = 80;
+                break;
+            }
             case SLIDE:
                 Hero.SLIDE_CLIP.sample(t, aim);
                 aim[Pose.F_SH] += 5 * M.sin(t * 60);

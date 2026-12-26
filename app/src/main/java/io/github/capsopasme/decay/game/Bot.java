@@ -6,6 +6,8 @@ final class Bot {
     private final Rng rng = new Rng(5);
     /** 看见之后隔多久才动手；漏看的可能 */
     float lag = 0.05f, slip = 0;
+    /** 交手时只会乱点 */
+    boolean mash;
     private float wait, press;
 
     Bot(Life g) {
@@ -28,6 +30,11 @@ final class Bot {
         h.holding = press > 0;
         h.crouching = false;
         if (g.teaching()) {
+            if (g.drilling()) {
+                if (g.drill == 0) g.pressStrike();
+                else g.pressDown();
+                return;
+            }
             int c = g.coach;
             if (c == 0 || c >= 3) jump(0.3f);
             else if (c == 1) g.pressStrike();
@@ -94,6 +101,7 @@ final class Bot {
                     }
             }
         }
+        if (g.troupe.here && !lost && spar(h)) return;
         if (h.grounded) {
             // 断口：到边上再跳
             float edge = h.feet == null ? 9e9f : h.feet.x1 - h.x;
@@ -118,6 +126,45 @@ final class Bot {
             else if (h.wind > 0.05f) press = Math.max(press, 0.08f);
             else if (rng.next() < 0.3f) act(2);
         }
+    }
+
+    /** 跟戏班交手：看准了弹，红光就跳，其余时候只管斩；挑上天了就砸下来 */
+    private boolean spar(Runner h) {
+        if (mash) { // 只会乱点的
+            act(2);
+            wait = 0.13f;
+            return true;
+        }
+        Puppet soon = null;
+        for (Puppet p : g.troupe.all) if (p.live && p.state == Puppet.WIND && p.kind != Puppet.GONG && (soon == null || p.due() < soon.due())) soon = p;
+        for (Puppet p : g.troupe.all) if (p.live && p.state == Puppet.SWING && p.luck < slip * 1.6f) return true; // 看走了眼，愣在那儿
+        if (soon != null) {
+            float eta = soon.due();
+            boolean miss = soon.luck < slip * 1.6f;
+            if (soon.move == Puppet.SLAM) {
+                if (eta < 0.15f && h.grounded && !miss) {
+                    jump(0.35f);
+                    return true;
+                }
+                if (eta < 0.4f) return true;
+            } else {
+                if (eta < 0.16f && !miss && g.sinceStrike > 0.34f) {
+                    act(2);
+                    return true;
+                }
+                if (eta < 0.5f) return true;
+            }
+        }
+        Puppet up = g.troupe.aloft(h);
+        if (up != null && !h.grounded && up.hp <= 3 && h.state == Runner.BRAWL && h.t > 0.1f) {
+            act(1);
+            return true;
+        }
+        Thing goal = g.target;
+        if (goal == null || goal.kind != Thing.FOE || h.state == Runner.LUNGE) return false;
+        act(2);
+        wait = Math.max(wait, 0.15f);
+        return true;
     }
 
     /** 照现在这样落下去，脚底下有没有地 */

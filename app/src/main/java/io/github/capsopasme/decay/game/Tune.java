@@ -9,7 +9,8 @@ public final class Tune {
     public static final int RATE = 48000;
     static final int JUMP = 0, FLIP = 1, LAND = 2, SLAM = 3, DASH = 4, SLASH = 5, CLOSE = 6, SMASH = 7, BELL = 8, HURT = 9, DEATH = 10, BIRTHDAY = 11,
             GONG = 12, MASK = 13, SHELL = 14, NIGHT = 15, DAWN = 16, FULL = 17, KICK = 18, ROCKET = 19, GIFT = 20, CRACK = 21, SLAY = 22, PEACH = 23,
-            GRAZE = 24, CROW = 25, POUNCE = 26, DART = 27, FIZZ = 28, BURST = 29, LOTUS = 30, DIVE = 31, SLIDE = 32, DRUM = 33, BORN = 34;
+            GRAZE = 24, CROW = 25, POUNCE = 26, DART = 27, FIZZ = 28, BURST = 29, LOTUS = 30, DIVE = 31, SLIDE = 32, DRUM = 33, BORN = 34,
+            SPRING = 35, GUST = 36, CLANG = 37, PARRY = 38, BREAK = 39, HIT = 40, FELL = 41, TROUPE = 42, GLINT = 43, SHOT = 44;
 
     // ---------------------------------------------------------------- 外头递进来的
 
@@ -21,7 +22,7 @@ public final class Tune {
     private volatile int wantMood = 0;
     private volatile float wantHeat;
     private volatile int wantChain;
-    private volatile boolean wantNight;
+    private volatile boolean wantNight, wantFight;
 
     public void play(int id, int a) {
         synchronized (what) {
@@ -49,7 +50,8 @@ public final class Tune {
         wantMood = season;
     }
 
-    void pump(float dt, int chain, float heat, boolean night) {
+    void pump(float dt, int chain, float heat, boolean night, boolean fight) {
+        wantFight = fight;
         wantChain = chain;
         wantHeat = heat;
         wantNight = night;
@@ -499,6 +501,64 @@ public final class Tune {
                 note(57, 0.5f, 0.2f, 0.03f);
                 note(62, 0.5f, 0, 0.06f);
                 break;
+            case SPRING: // 竹子绷的一声
+                voice(block, 0.7f, 0.42f, 0, 0.2f, 0);
+                for (int i = 0; i < 3; i++) note(KEY + 7 + i * 5, 0.42f - 0.08f * i, 0, i * 0.035f);
+                voice(whoosh, 1.35f, 0.22f, 0, 0.15f, 0.04f);
+                break;
+            case GUST:
+                voice(whoosh, 0.55f, 0.42f, -0.2f, 0.3f, 0);
+                voice(whoosh, 0.8f, 0.30f, 0.3f, 0.3f, 0.16f);
+                for (int i = 0; i < 5; i++) note(KEY + 12 + step5(i), 0.16f, -0.3f + i * 0.15f, 0.05f + i * 0.05f);
+                break;
+            case CLANG:
+                chime(86 + step5(a & 3), 0.20f, 0);
+                voice(pop, 1.9f, 0.34f, 0.1f, 0.12f, 0);
+                voice(block, 2.1f, 0.24f, 0.1f, 0.1f, 0);
+                break;
+            case PARRY: // 当的一声，余音很长
+                chime(91, a > 0 ? 0.55f : 0.30f, 0);
+                chime(98, a > 0 ? 0.34f : 0.20f, 0.01f);
+                voice(slash, 1.6f, 0.26f, 0, 0.2f, 0);
+                if (a > 0) voice(smallDrum, 0.9f, 0.6f, 0, 0.2f, 0);
+                break;
+            case BREAK:
+                voice(gong, a > 0 ? 1.3f : 1.9f, a > 0 ? 0.55f : 0.36f, 0, 0.35f, 0);
+                voice(bigDrum, 1.4f, 0.6f, 0, 0.2f, 0);
+                for (int i = 0; i < 5; i++) voice(pop, rng.range(0.9f, 1.8f), 0.28f, rng.range(-0.4f, 0.4f), 0.2f, i * 0.02f);
+                break;
+            case HIT: {
+                int n = degree(JASMINE[Math.max(0, a - 1) % JASMINE.length]);
+                voice(slash, 0.95f, 0.26f, 0.1f, 0.12f, 0);
+                voice(thud, 1.9f, 0.42f, 0, 0.08f, 0);
+                note(n + 12, 0.5f, 0.1f, 0.004f);
+                break;
+            }
+            case FELL: // 散了架，哗啦一地
+                voice(gong, 1.6f, 0.36f, 0, 0.4f, 0);
+                voice(thud, 1, 0.5f, 0, 0.2f, 0);
+                for (int i = 0; i < 9; i++) voice(block, rng.range(0.8f, 1.9f), rng.range(0.12f, 0.26f), rng.range(-0.5f, 0.5f), 0.2f, 0.03f + i * 0.045f);
+                for (int i = 0; i < 4; i++) note(KEY + 12 + step5(4 - i), 0.34f, 0, i * 0.05f);
+                break;
+            case TROUPE: { // 开场锣鼓：越敲越急
+                float at = 0;
+                for (int i = 0; i < 12; i++) {
+                    voice(smallDrum, 1.15f, 0.26f + 0.02f * i, 0.1f, 0.15f, at);
+                    if (i % 4 == 0) voice(gong, 2.2f, 0.24f, -0.2f, 0.25f, at);
+                    at += 0.15f - 0.009f * i;
+                }
+                voice(gong, a > 0 ? 0.85f : 1.25f, a > 0 ? 0.9f : 0.5f, 0, 0.45f, at);
+                if (a > 0) for (int i = 0; i < 3; i++) voice(bigDrum, 0.9f, 0.7f, 0, 0.35f, at + i * 0.2f);
+                break;
+            }
+            case GLINT:
+                if (a > 0) voice(growl, 1.5f, 0.34f, 0.2f, 0.2f, 0);
+                else chime(103, 0.17f, 0);
+                break;
+            case SHOT:
+                voice(slash, 1.9f, 0.22f, 0.4f, 0.1f, 0);
+                voice(block, 0.8f, 0.24f, 0.4f, 0.1f, 0);
+                break;
             case BORN:
                 voice(gong, 1.35f, 0.45f, 0, 0.5f, 0);
                 for (int i = 0; i < 5; i++) note(KEY + 12 + step5(i), 0.4f, 0, i * 0.06f);
@@ -540,7 +600,13 @@ public final class Tune {
             if (s == 4 || s == 12) voice(block, 1, 0.16f * v, 0.35f, 0.15f, 0);
             if (heat > 0 && (s & 1) == 0) voice(shaker, 1, (s % 4 == 2 ? 0.13f : 0.07f) * v, -0.3f, 0.05f, 0);
             if (s == 0 || heat > 0 && s == 6 || heat > 1 && (s == 10 || s == 8)) voice(bigDrum, heat > 1 ? 1.15f : 1.3f, (s == 0 ? 0.30f : 0.22f) * v, 0, 0.15f, 0);
-            if (heat > 1 && (s == 4 || s == 12)) voice(smallDrum, 1, 0.24f * v, 0.1f, 0.15f, 0);
+            if (wantFight) { // 打起来了：戏台上的急急风
+                boolean roll = (bar & 1) == 1 && s >= 8;
+                if (roll || (s & 1) == 0) voice(smallDrum, 1.25f, (s % 4 == 0 ? 0.26f : 0.13f) * v, 0.15f, 0.12f, 0);
+                if (s == 0 || s == 6) voice(gong, 2.3f, (s == 0 ? 0.17f : 0.10f) * v, -0.2f, 0.2f, 0);
+                if (s == 0 || s == 3 || s == 8 || s == 11) voice(bigDrum, 1.35f, 0.24f * v, 0, 0.15f, 0);
+            }
+            if (heat > 1 && !wantFight && (s == 4 || s == 12)) voice(smallDrum, 1, 0.24f * v, 0.1f, 0.15f, 0);
             if (heat > 1 && (bar & 3) == 3 && s >= 12) voice(smallDrum, 1.2f + (s - 12) * 0.08f, 0.20f * v, 0.2f, 0.15f, 0);
         }
         for (int k = 0; k < 3; k++) padWant[k] = (float) Math.pow(2, (KEY - 57 - 12 + nearFive(root + THIRD[k])) / 12.0); // 簧片录的是 220Hz（A3，57）
