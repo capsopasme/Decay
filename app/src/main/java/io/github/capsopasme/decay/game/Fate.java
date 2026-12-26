@@ -722,9 +722,23 @@ final class Fate {
         ease(0.5f);
         Thing cue = things.add(Thing.CUE, x, y);
         cue.note = big ? Troupe.GENERAL_CAST : Troupe.cast(heat, rng);
-        float far = x + sec(5.5f);
+        float far = x + 3400;
         ease(1);
         while (x < far) scene(1.5f);
+    }
+
+    /** 散了场，前头还剩着一截戏台：撒几盏灯，夹着些桩子，好让连斩接得下去 */
+    void curtain(float from) {
+        float at = from + sec(1.1f);
+        for (int i = 0; at < x - 200; i++) {
+            put(i % 4 == 3 ? Thing.KITE : Thing.LANTERN, at, 175 + 70 * M.sin(i * 1.1f) + r(-15, 15));
+            float roll = rng.next();
+            if (i % 2 == 1) {
+                if (roll < 0.55f) stakes(at + sec(0.30f), 1 + rng.below(1 + (int) (2.5f * Math.min(1, heat))));
+                else if (roll < 0.55f + 0.4f * Math.min(1, heat)) stand(roll < 0.75f ? Thing.ROOSTER : Thing.TIGER, at + sec(0.32f));
+            }
+            at += sec(0.58f);
+        }
     }
 
     /** 戏台的一截 */

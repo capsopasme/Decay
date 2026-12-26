@@ -592,6 +592,7 @@ final class Runner {
         boolean still = state == DASH && t < DASH_OUT + 0.05f || state == WINDUP;
         if (!still) {
             float k = state == SLASH && t < 0.20f ? 0.55f : Math.abs(vy) < 150 && state != DIVE ? 0.62f : vy < 0 ? 1.12f : 1; // 顶点稍作滞空，落得比升得利落
+            if (state == DIVE && vy > -600) set(JUMP); // 半路上被什么弹了起来，坠星就算断了
             if (state != DIVE) vy -= GRAVITY * k * dt;
             if (state == GLIDE && vy < -120) vy = M.approach(vy, -120, 14, dt);
             vy = Math.max(vy, -2300);

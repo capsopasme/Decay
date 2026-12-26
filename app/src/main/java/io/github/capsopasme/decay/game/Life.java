@@ -705,7 +705,7 @@ public final class Life implements Runner.Events, Things.Host, Loong.Host, Troup
 
     /** 每一世带着的本事 */
     private void powers(float dt) {
-        if (chainLeft > 0 && (chainLeft -= dt * (loong.here || troupe.here ? 0.45f : hero.grounded ? 1 : 0.5f)) <= 0) chain = 0; // 不落地，连斩就断得慢
+        if (chainLeft > 0 && (chainLeft -= dt * (loong.here || troupe.here ? 0.5f : hero.grounded ? 1 : 0.7f)) <= 0) chain = 0; // 不落地，连斩就断得慢
         if (nightLeft > 0) {
             nightLeft -= dt;
             if (nightLeft <= 0) daybreak();
@@ -825,7 +825,7 @@ public final class Life implements Runner.Events, Things.Host, Loong.Host, Troup
             }
         }
         if (chain % 40 == 0) {
-            if (souls < soulsMost) {
+            if (souls < soulsMost && (age() < 100 || chain % 120 == 0)) { // 过了百岁，老天就不这么好说话了
                 souls++;
                 panel.shout(chain + " 连", "续上一朵魂火");
             } else panel.shout(chain + " 连", "");
@@ -1049,7 +1049,7 @@ public final class Life implements Runner.Events, Things.Host, Loong.Host, Troup
         bits.burst(Confetti.PAPER, x, y, 22, 700, hero.vx, 13, 0xFFE5302E, 0xFFFFCB45);
         bits.ring(x, y, 220, 0.45f, 0xFFFFE27A, hero.pace);
         bits.say(p.flags == 1 ? "最后一面" : "拔旗", x, y + 60, 50, 0xFFD8284A, hero.pace);
-        spoil(6, x, y - 60, 34);
+        spoil(4, x, y - 60, 34);
         hitStop = 0.13f;
         slow(0.35f, 0.3f);
         shake = 0.8f;
@@ -1058,7 +1058,7 @@ public final class Life implements Runner.Events, Things.Host, Loong.Host, Troup
         tune.play(Tune.GONG, 0);
     }
 
-    private static final float[] WORTH = {0, 6, 6, 4, 12, 36};
+    private static final float[] WORTH = {0, 4, 4, 3, 8, 30};
 
     @Override
     public void felled(Puppet p) {
@@ -1136,7 +1136,9 @@ public final class Life implements Runner.Events, Things.Host, Loong.Host, Troup
     @Override
     public void ended(boolean won, boolean big) {
         fate.stage = false;
-        if (!won || phase != PLAY) return;
+        if (phase != PLAY && phase != TITLE) return;
+        fate.curtain(hero.x);
+        if (!won) return;
         if (!troupe.scarred && !big) { // 一下没挨着：满堂彩
             grow(12);
             panel.shout("满堂彩", "+1岁");
@@ -1301,7 +1303,8 @@ public final class Life implements Runner.Events, Things.Host, Loong.Host, Troup
         slow(0.3f, 0.7f);
         lens.split(8);
         fx.flash = 0.8f;
-        hero.vy = 900;
+        if (hero.state == Runner.LUNGE || hero.state == Runner.SLASH) hero.vy = 900;
+        else hero.toss(900);
         platform.haptic(3);
         panel.shout("斩龙", "");
         tune.play(Tune.SLAY, 0);
