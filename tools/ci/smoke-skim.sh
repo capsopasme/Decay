@@ -32,14 +32,15 @@ adb logcat -d -s Decay:I | grep -q "首帧已绘制" || { check "启动"; echo "
 sleep 6; shot 01-title
 check "标题"
 
-# 自己动手：跳、翻、滑、挥刀
+# 自己动手：跳、翻、滑、出手
 read -r W H < <(adb exec-out screencap -p | python3 -c 'import sys,struct; d=sys.stdin.buffer.read(24); print(*struct.unpack(">II", d[16:24]))')
 echo "屏幕 ${W}x${H}"
 tap() { adb shell input tap $((W * 6 / 10)) $((H * 6 / 10)); }
-slash() { adb shell input swipe $((W * 4 / 10)) $((H * 6 / 10)) $((W * 6 / 10)) $((H * 6 / 10)) 80; }
+jump() { adb shell input swipe $((W * 4 / 10)) $((H * 7 / 10)) $((W * 4 / 10)) $((H * 4 / 10)) 90; }
+slash() { adb shell input tap $((W - H * 142 / 720)) $((H * 588 / 720)); } # 右下角的普攻键
 slide() { adb shell input swipe $((W / 4)) $((H * 4 / 10)) $((W / 4)) $((H * 7 / 10)) 90; }
 tap; sleep 3; shot 02-start
-tap; tap; sleep 1; shot 03-flip
+jump; jump; sleep 1; shot 03-flip
 slide; sleep 1; shot 04-slide
 slash; sleep 1; shot 05-slash
 check "手势"

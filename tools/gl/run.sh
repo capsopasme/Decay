@@ -2,8 +2,8 @@
 # 在电脑上跑手机那套渲染代码（GlGfx 原样编译，android.* 用 shim 里的替身，OpenGL ES 3 用 Mesa 软件渲染），看画面、录像。
 #   tools/gl/run.sh 键=值 ...
 #   画面：out=前缀 from=第几秒开始 every=隔几秒 n=几张      录像：rec=几秒 out=前缀（写 前缀.mp4，声音一起录）
-#   局面：lived=假装跑了多少秒 biome=0..3 only=只排哪种路 seed= god=1 nofoes=1 title=1 learned=0
-#   叫东西出来：call=boss0|boss1|boss2|mob0..3|ride0..3|skill0..3|elite|die callat=第几秒 rite=第几秒放大招
+#   局面：lived=假装跑了多少秒 biome=0..3 only=只排哪种路 seed= god=1 nofoes=1 title=1 learned=0 calm=1（不出手）
+#   叫东西出来：call=boss0|boss1|boss2|mob0..4|ride0..3|skill0..3|bag|elite|die callat=第几秒 rite=第几秒放大招
 # 需要 Linux、JDK 17、Mesa 的 EGL（libegl1 libgles2）；头一回会从 Maven 取 LWJGL。录像要 ffmpeg，转素材要 Pillow。
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"

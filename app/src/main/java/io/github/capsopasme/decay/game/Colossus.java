@@ -7,10 +7,7 @@ package io.github.capsopasme.decay.game;
  */
 final class Colossus extends Titan {
     private static final int PALM = 0, FIST = 1, CLAP = 2, FLICK = 3, RAIN = 4, GAZE = 5, TWIN = 6;
-    private static final float U = 47, HU = 48;
-    static final float[] CALM = Doll.skin(0x3A3244, 0xDCD0C4, 0x4E2C10, 0xFFCB66, 0x0E0C1A, 0x3C3654, 0xB4A2F0, 0xFF6E24),
-            RAGE = Doll.skin(0x2A1C2C, 0xC89A8C, 0x5A2A0C, 0xFFD070, 0x160A14, 0x5A2A30, 0xFFA080, 0xFFA838);
-    private final float[] skin = new float[24];
+    private static final float U = 47, HU = 60;
     private static final int BLADES = 12;
     private float turn, eyes, loose;
 
@@ -18,7 +15,7 @@ final class Colossus extends Titan {
     private final float[] px = new float[2], py = new float[2], pr = new float[2], glow = new float[2];
     private final int[] sign = new int[2];
     private final float[] swap = new float[2];
-    private static final int OPEN = Limb.C_PALM, BALL = Limb.C_FIST, POINT = Limb.C_FLICK, HOLD = Limb.C_GRASP;
+    private static final int OPEN = PuppetArt.C_PALM, BALL = PuppetArt.C_FIST, POINT = PuppetArt.C_FLICK, HOLD = PuppetArt.C_GRASP;
 
     Colossus(Skim game) {
         super(game, RING);
@@ -258,71 +255,60 @@ final class Colossus extends Titan {
     private void paw(Gfx g, View v, int i, float melt) {
         float sx = v.sx(game.hero.x + px[i], 0), sy = v.sy(base + py[i], 0), c = glow[i], pop = 1 + 0.10f * M.sin(M.PI * swap[i]);
         g.glow(sx, sy, 150, M.alpha(0x90FF6A22, c), false);
-        Doll d = game.doll.begin(g, sx, sy, HU, game.worldTime, skin);
+        g.glow(sx, sy, 120, M.alpha(0x50FFD890, 1 - melt), false); // 石手是黑的，垫一点金光
+        Puppet d = game.puppet.begin(g, Puppet.RING, sx, sy, HU);
         d.charge = c;
         d.flash = flash * 0.3f;
+        d.rage = fury;
         d.melt = melt;
-        d.at(0, 0, pr[i], (i == 0 ? 1 : -1) * pop, pop);
-        d.at(0, -0.95f, 0); // 绕着掌心转
-        d.put(sign[i], i == 0 ? 1 : 0.9f);
+        d.alpha = 1 - M.smooth(0.55f, 1, melt);
+        d.at(0, 0, pr[i], (i == 0 ? -1 : 1) * pop, pop);
+        d.at(0, -1.6f, 0); // 绕着掌心转
+        d.put(sign[i], i == 0 ? 1 : 0.88f);
         d.end();
-    }
-
-    private void halo(Doll d, float c, boolean back) {
-        for (int i = 0; i < 12; i++) { // 一段段拼起来的环
-            float a = turn * 0.5f + i * M.TAU / 12;
-            if (M.sin(a) < 0 == back) continue;
-            d.push();
-            d.at(0, 0, a - M.PI / 2, 0.72f, 0.72f);
-            d.at(0, 6, 0);
-            d.put(Limb.C_SEG, 0.72f);
-            d.pop();
-        }
     }
 
     @Override
     void draw(Gfx g, View v) {
-        float c = act >= 0 && at < wind ? charge : charge * 0.6f, melt = melt(), sx = v.sx(x, 0), sy = v.sy(y, 0);
-        Doll.blend(CALM, RAGE, fury, skin);
-        g.glow(sx + 20, sy, 470, M.alpha(M.mix(0x60906030, 0x80D04818, fury), 1 - melt), false);
-        Doll d = game.doll.begin(g, sx, sy, U, game.worldTime, skin);
-        d.charge = 0.20f + 0.8f * c;
+        float c = act >= 0 && at < wind ? charge : charge * 0.6f, melt = melt(), sx = v.sx(x, 0), sy = v.sy(y, 0), fade = 1 - M.smooth(0.55f, 1, melt);
+        g.glow(sx + 20, sy, 470, M.alpha(M.mix(0x70D8A860, 0x80D04818, fury), 1 - melt), false);
+        Puppet d = game.puppet.begin(g, Puppet.RING, sx, sy, U);
+        d.charge = 0.5f * c;
         d.flash = flash * 0.4f;
+        d.rage = fury;
         d.melt = melt;
+        d.alpha = fade;
+        d.at(0.1f, 0.1f, 0);
         d.push();
-        d.at(0.45f, 0.10f, 0);
-        halo(d, c, true);
-        halo(d, c, false);
-        for (int i = 0; i < BLADES; i++) { // 立在环上的刃；要下刃雨的时候一片片升走
+        d.at(0, 0, turn * 0.5f);
+        d.put(PuppetArt.C_RING, 0.92f);
+        d.pop();
+        for (int i = 0; i < BLADES; i++) { // 绕着环立着的刃；要下刃雨的时候一片片升走
             float a = -turn * 0.8f + i * M.TAU / BLADES, away = M.smooth(i / (float) BLADES * 0.6f, i / (float) BLADES * 0.6f + 0.4f, loose);
             if (away > 0.98f) continue;
             d.push();
-            d.at(M.cos(a) * 4.75f, M.sin(a) * 4.75f + 14 * away * away, (a - M.PI / 2) * (1 - away), 0.74f + 0.10f * c, 0.74f + 0.10f * c);
-            d.put(Limb.C_BLADE, 0.86f);
+            d.at(M.cos(a) * 4.9f, M.sin(a) * 4.9f + 14 * away * away, (a - M.PI / 2) * (1 - away), 0.74f + 0.10f * c, 0.74f + 0.10f * c);
+            d.put(PuppetArt.C_BLADE, 0.90f);
             d.pop();
         }
-        d.pop();
         d.end();
         paw(g, v, 1, melt);
-        d.begin(g, sx, sy, U, game.worldTime, skin);
-        d.charge = Math.max(c, 0.35f * fury);
+        d.begin(g, Puppet.RING, sx, sy, U);
+        d.charge = Math.max(0.6f * c, 0.2f * fury);
         d.flash = flash * 0.4f;
+        d.rage = 0.6f * fury;
         d.melt = melt;
+        d.alpha = fade;
         d.at(0, 0, 0.05f * M.sin(age * 0.9f) - 0.07f * c, 1.04f, 1.04f);
-        d.put(Limb.C_MASK);
-        float lx = d.sx(-1.30f, 0.12f), ly = d.sy(-1.30f, 0.12f), rx = d.sx(-0.46f, 0.12f), ry = d.sy(-0.46f, 0.12f), bx = d.sx(-1.62f, 1.60f), by = d.sy(-1.62f, 1.60f);
+        d.put(PuppetArt.C_MASK);
+        if (eyes > 0.02f) d.put(PuppetArt.C_EYES, 1, Math.min(1, eyes * 1.4f)); // 闭着的眼睁开
+        float lx = d.sx(-0.68f, -0.47f), ly = d.sy(-0.68f, -0.47f), rx = d.sx(0.68f, -0.47f), ry = d.sy(0.68f, -0.47f), bx = d.sx(0, 0.87f), by = d.sy(0, 0.87f);
         d.end();
         if (melt > 0) return;
-        g.glow(bx, by, 40 + 50 * c, 0xA0FF7A2A, false);
-        if (eyes > 0.02f) { // 睁开眼：两道横着的光
-            for (int i = 0; i < 2; i++) {
-                float ex = i == 0 ? lx : rx, ey = i == 0 ? ly : ry, w = i == 0 ? 0.6f : 1;
-                g.glow(ex, ey, (34 + 60 * c) * eyes * w, M.alpha(0xD0FF7A22, eyes), false);
-                Mesh m = game.mesh.begin(g);
-                m.oval(ex, ey, 25 * w * eyes, 8.5f * eyes, 0xFFFFF6E0, 0xFFFFC060);
-                m.disc(ex - 3 * w, ey, 5.5f * eyes * w, 0xFFB02A08);
-                m.end();
-            }
+        g.glow(bx, by, 30 + 50 * c, 0x90FFB84A, false);
+        if (eyes > 0.02f) for (int i = 0; i < 2; i++) {
+            float ex = i == 0 ? lx : rx, ey = i == 0 ? ly : ry;
+            g.glow(ex, ey, (20 + 56 * c) * eyes, M.alpha(0xC0FF9A22, eyes), false);
         }
     }
 

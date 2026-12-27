@@ -45,9 +45,9 @@ android {
         targetCompatibility JavaVersion.VERSION_17
     }
 
-    // 跑酷只用得着主角自己的图，敌人和技能键的不打进包里
+    // 跑酷只用得着主角身上的图和普攻、大招的键面，那边敌人的图不打进包里
     androidResources {
-        ignoreAssetsPattern '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~:!boss.webp:!shade.webp:!drake.webp:!frost.webp:!shroom.webp:!keys.webp:!brush.webp'
+        ignoreAssetsPattern '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~:!boss.webp:!shade.webp:!drake.webp:!frost.webp:!shroom.webp:!brush.webp:!m_moth.webp:!m_moth_v.webp:!m_wyrm.webp:!m_wyrm_v.webp:!m_ring.webp:!m_ring_v.webp'
     }
 
     lint {

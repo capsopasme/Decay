@@ -31,7 +31,10 @@ public final class Skim implements Runner.Events, Course.Host, Mob.Host {
     Titan titan;
     final Ride ride;
     final Knack knack;
+    final Arms arms;
     final Assets as;
+    final Arts arts;
+    private final Eclipse eclipse;
     final HeroBody body;
     final Fx fx;
     final Blades blades;
@@ -39,6 +42,8 @@ public final class Skim implements Runner.Events, Course.Host, Mob.Host {
     final Mesh mesh = new Mesh();
     final Form form;
     final Doll doll;
+    /** 精英和头目的拆件 */
+    final Puppet puppet;
     final Scape scape;
     final Lens lens = new Lens();
     final View view = new View();
@@ -70,7 +75,6 @@ public final class Skim implements Runner.Events, Course.Host, Mob.Host {
     boolean bare;
     /** 自己跑 */
     public boolean auto = true;
-    private float fireRest, strikeRest, waveRest;
     private boolean learned;
 
     // 镜头
@@ -83,13 +87,15 @@ public final class Skim implements Runner.Events, Course.Host, Mob.Host {
     private float dwell;
     int stayBiome = -1;
 
-    /** 一根手指。整块屏都一样，不分左右 */
+    /** 一根手指。键以外的地方都能划，不分左右 */
     private static final class Finger {
         int id = -1;
         /** 起划的地方：手指停着它会慢慢跟过来，所以慢慢挪不算划 */
-        float x0, y0, x, y, age;
-        /** 已经起跳了；划过了；正往下按着（滑铲）；正提着（滑翔） */
-        boolean fired, swiped, down, up;
+        float x0, y0, x, y;
+        /** 多久没挪了 */
+        float idle;
+        /** 是从普攻键上起的手；正往下按着（滑铲）；往上划过、还提着（滑翔）；这一下往上已经算过数了 */
+        boolean attack, down, up, spent;
     }
 
     private final Finger[] fingers = {new Finger(), new Finger(), new Finger(), new Finger()};
@@ -105,14 +111,18 @@ public final class Skim implements Runner.Events, Course.Host, Mob.Host {
         for (int i = 0; i < mobs.length; i++) mobs[i] = new Mob(road, this, rng);
         body = new HeroBody(assets);
         fx = new Fx(assets);
+        arts = new Arts(assets);
+        eclipse = new Eclipse(assets);
         blades = new Blades(assets);
         form = new Form(assets.noise);
         doll = new Doll(loader, assets.noise);
+        puppet = new Puppet(loader);
         scape = new Scape(assets, loader);
         titans = new Titan[]{new Moth(this), new Wyrm(this), new Colossus(this)};
         titan = titans[0];
         ride = new Ride(this);
         knack = new Knack(this);
+        arms = new Arms(this, seed + 5);
         gear = new Gear(this);
         ride.silk = gear;
         hud = new Hud(this);
@@ -140,6 +150,7 @@ public final class Skim implements Runner.Events, Course.Host, Mob.Host {
         for (Titan b : titans) b.clear();
         ride.clear();
         knack.clear();
+        arms.clear();
         motes.clear();
         fx.clear();
         blades.clear();
@@ -171,7 +182,7 @@ public final class Skim implements Runner.Events, Course.Host, Mob.Host {
         camY = footing = sole = hero.y;
         zoom = 0.94f;
         flow = 1;
-        slowLeft = hitStop = shake = punch = chasm = 0;
+        slowLeft = hitStop = shake = punch = chasm = liftHold = 0;
         scape.grey = scape.flash = 0;
         auto = !real;
         hero.holding = hero.crouching = false;
@@ -257,78 +268,86 @@ public final class Skim implements Runner.Events, Course.Host, Mob.Host {
             cancel();
             return;
         }
+        int key = hud.keyAt(x, y);
+        if (key == Hud.ULT) {
+            knack.eclipse();
+            return;
+        }
+        if (key > Hud.ATTACK) {
+            knack.use(Hud.slotOf(key));
+            return;
+        }
         for (Finger f : fingers) {
             if (f.id >= 0) continue;
             f.id = id;
             f.x0 = f.x = x;
             f.y0 = f.y = y;
-            f.age = 0;
-            f.fired = f.swiped = f.down = f.up = false;
+            f.idle = 0;
+            f.down = f.up = f.spent = false;
+            f.attack = key == Hud.ATTACK;
+            if (f.attack) arms.hold();
             return;
         }
     }
 
-    /** 往哪边划多远才算数：下最灵，横着的要实在一点 */
-    private static final float DOWN = 26, UP = 46, SIDE = 48;
+    /** 往哪边划多远才算数：上下都要灵；从普攻键上起的手得划得实在些 */
+    private static final float DOWN = 26, UP = 30, FIRM = 1.7f;
+    /** 划上去之后这么久之内当作一直提着：快快一弹也能跳满 */
+    private static final float HOP = 0.27f;
+    private float liftHold;
 
     public void move(int id, float x, float y) {
         for (Finger f : fingers) {
             if (f.id != id) continue;
+            if (M.hypot(x - f.x, y - f.y) > 2.5f) f.idle = 0;
             f.x = x;
             f.y = y;
-            float dx = x - f.x0, dy = y - f.y0, ax = Math.abs(dx), ay = Math.abs(dy);
-            if (dy > DOWN && ay > ax * 0.8f) { // 往下：滑铲、坠地，按着不放一直滑
+            float dx = x - f.x0, dy = y - f.y0, ax = Math.abs(dx), ay = Math.abs(dy), k = f.attack ? FIRM : 1;
+            if (dy > DOWN * k && ay > ax * 0.8f) { // 往下：滑铲、坠地，按着不放一直滑
                 if (!f.down) pressDown();
                 f.down = true;
-                f.up = false;
+                f.up = f.spent = false;
+                liftHold = 0;
                 hero.crouching = true;
-            } else if (dy < -UP && ay > ax) { // 往上：和点一下一样
-                if (f.down || !f.fired || f.swiped) pressJump();
+            } else if (dy < -UP * k && ay > ax * 0.8f) { // 往上：起跳；半空再划一次就翻
+                if (!f.spent) pressJump(); // 一口气长长地划上去只算一次
                 f.down = false;
-                f.up = true;
-            } else if (ax > SIDE && ax > ay * 1.2f) {
-                if (f.fired && !f.swiped && !f.down) hero.unhop();
-                f.up = false;
-                if (dx > 0) pressStrike(); // 往前：出刀
-                else pressSkill(); // 往后：放技能
-            } else return;
+                f.up = f.spent = true;
+            } else {
+                if (f.spent && dy < 0) { // 还在往上走：起点跟着，免得算成第二次
+                    f.x0 = x;
+                    f.y0 = y;
+                }
+                return;
+            }
             f.x0 = x; // 同一根手指不用抬，接着还能划
             f.y0 = y;
-            f.swiped = true;
             return;
         }
     }
 
     public void up(int id) {
         for (Finger f : fingers) if (f.id == id) {
-            if (!f.fired && !f.swiped) tap(f);
+            if (f.attack) arms.release();
             f.id = -1;
         }
         fingersOut();
     }
 
-    /** 等这么一小会儿，看清是点还是划 */
-    private static final float TAP = 0.045f;
-
-    private void tap(Finger f) {
-        f.fired = f.up = true;
-        pressJump();
-    }
-
     private void fingers(float dt) {
         for (Finger f : fingers) if (f.id >= 0) {
-            f.age += dt;
+            f.idle += dt;
             f.x0 = M.approach(f.x0, f.x, 5, dt);
             f.y0 = M.approach(f.y0, f.y, 5, dt);
-            if (!f.fired && !f.swiped && (f.age >= TAP && M.hypot(f.x - f.x0, f.y - f.y0) < 9 || f.age > 0.10f)) tap(f);
         }
+        liftHold -= dt;
         if (!auto) fingersOut();
     }
 
     private void fingersOut() {
         if (auto) return;
         hero.crouching = false;
-        boolean hold = false;
+        boolean hold = liftHold > 0;
         for (Finger f : fingers) {
             if (f.id < 0) continue;
             hero.crouching |= f.down;
@@ -339,7 +358,20 @@ public final class Skim implements Runner.Events, Course.Host, Mob.Host {
 
     public void cancel() {
         for (Finger f : fingers) f.id = -1;
+        arms.release();
+        liftHold = 0;
         hero.holding = hero.crouching = false;
+    }
+
+    /** 这根手指停够久了（或者往回走了），下一次往上划才算新的一次 */
+    private static final float REARM = 0.10f;
+
+    private void rearm() {
+        for (Finger f : fingers) if (f.id >= 0 && f.spent && (f.idle > REARM || f.y - f.y0 > 12)) {
+            f.spent = false; // 手指还按着，滑翔照旧
+            f.x0 = f.x;
+            f.y0 = f.y;
+        }
     }
 
     /** 切到后台：停在原处 */
@@ -373,6 +405,7 @@ public final class Skim implements Runner.Events, Course.Host, Mob.Host {
     }
 
     void pressJump() {
+        liftHold = HOP;
         hero.holding = true;
         hero.jump();
     }
@@ -381,75 +414,29 @@ public final class Skim implements Runner.Events, Course.Host, Mob.Host {
         hero.down();
     }
 
-    void pressSkill() {
-        if (knack.ready()) knack.use();
-    }
-
-    /** 往前一划：贴身一刀；头目战里这一刀会脱手飞出去一弯刃光（掷影刃不用管，自己会掷） */
-    void pressStrike() {
-        if (hero.state == Runner.RIDE || hero.state == Runner.DEAD || strikeRest > 0) return;
-        strikeRest = 0.15f;
-        if (boss() && waveRest <= 0) {
-            waveRest = 0.9f;
-            knack.wave(hero.x + 60, hero.y + hero.tall() * 0.6f);
-            tune.play(Cue.WHOOSH, 0);
-        }
-        hero.slash();
-        blades.cut(hero.combo, hero.x, hero.y, hero.vx * 1.0f);
-        surge(0.8f, -240, 100);
-        shine(0.5f, 0.7f, -0.2f);
-        cleave(hero.x, 236, false);
-        tune.play(Cue.SLASH, hero.combo);
-    }
-
     /** 够得着人（机器人用） */
     boolean inReach() {
-        for (Mob m : mobs) if (m.live && m.off > 0 && m.off < 215 && Math.abs(m.midY() - hero.y - 60) < 130) return true;
+        for (Mob m : mobs) if (m.live && m.off > 0 && m.off < 700) return true;
         for (Peril p : perils) if (p.live && p.kind == Peril.FIRE && !p.back && p.x > hero.x && p.x < hero.x + 170 && Math.abs(p.y - hero.y - 60) < 90) return true;
         return false;
     }
 
-    /** 一刀扫过前头 reach 这么远 */
-    private void cleave(float x, float reach, boolean big) {
-        boolean any = false;
-        for (Mob m : mobs) {
-            if (!m.live || m.x < x - 50 || m.x - m.reach() > x + reach || Math.abs(m.midY() - hero.y - 60) > (big ? 500 : 175)) continue;
-            strike(m, big ? 3 : 1);
-            any = true;
-        }
-        for (Peril p : perils) { // 火弹能一刀斩回去
-            if (!p.live || p.kind != Peril.FIRE || p.back || p.x < x - 40 || p.x > x + reach || Math.abs(p.y - hero.y - 60) > 140) continue;
-            p.back = true;
-            p.vx = hero.pace + 1100;
-            p.note = 0;
-            Mob m = nearest(p.x);
-            p.vy = m == null ? 200 : (m.midY() - p.y) / Math.max(0.12f, (m.x - p.x) / 1100);
-            motes.burst(Motes.SPARK, p.x, p.y, 12, 620, hero.vx, 4, 0.4f, 0xFFFFE0A0, 0xFFFF8A3A);
-            motes.ring(p.x, p.y, 90, 0.3f, 7, hero.vx, 0xFFFFE9C0);
-            bonus += 5;
-            any = true;
-        }
-        if (any) {
-            hitStop = Math.max(hitStop, 0.045f);
-            punch = 1;
-            shake = Math.max(shake, 0.3f);
-            platform.haptic(1);
-        }
+    /** 一刀把火弹斩回去 */
+    void reflect(Peril p) {
+        p.back = true;
+        p.vx = hero.pace + 1100;
+        p.note = 0;
+        Mob m = nearest(p.x);
+        p.vy = m == null ? 200 : (m.midY() - p.y) / Math.max(0.12f, (m.x - p.x) / 1100);
+        motes.burst(Motes.SPARK, p.x, p.y, 12, 620, hero.vx, 4, 0.4f, 0xFFFFE0A0, 0xFFFF8A3A);
+        motes.ring(p.x, p.y, 90, 0.3f, 7, hero.vx, 0xFFFFE9C0);
+        bonus += 5;
     }
 
     private Mob nearest(float x) {
         Mob b = null;
         for (Mob m : mobs) if (m.live && m.x > x && (b == null || m.x < b.x)) b = m;
         return b;
-    }
-
-    /** 掷一枚影刃 */
-    void shoot() {
-        fireRest = 0.155f;
-        hero.toss();
-        knack.toss(hero.x + 34, hero.y + (hero.tall() < 80 ? 34 : 78), 0, 1);
-        body.stir = Math.max(body.stir, 0.3f);
-        tune.play(Cue.THROW, 0);
     }
 
     // ---------------------------------------------------------------- 更新
@@ -460,6 +447,7 @@ public final class Skim implements Runner.Events, Course.Host, Mob.Host {
         tune.duck(paused);
         if (paused) return;
         phaseAge += dt;
+        rearm();
         fingers(dt);
         float scale = 1;
         if (slowLeft > 0) {
@@ -514,12 +502,10 @@ public final class Skim implements Runner.Events, Course.Host, Mob.Host {
 
     private void tick(float dt) {
         time += dt;
-        boolean frozen = knack.still() || knack.rite >= 0;
-        float wdt = frozen ? dt * 0.06f : dt;
+        float flow = knack.flow(); // 蚀日里天地的钟
+        boolean frozen = knack.still() || flow < 0.5f;
+        float wdt = knack.still() ? dt * 0.06f : dt * flow;
         worldTime += wdt;
-        fireRest -= dt;
-        strikeRest -= dt;
-        waveRest -= dt;
         grazeRest -= dt;
         boolean alive = phase == PLAY || phase == TITLE;
         if (alive) {
@@ -529,8 +515,8 @@ public final class Skim implements Runner.Events, Course.Host, Mob.Host {
             course.v = 640 + 330 * (1 - (float) Math.exp(-lived / 130));
             hero.pace = course.v;
             if (auto || ride.kind == Loot.GIANT) pilot.think(dt);
-            if (boss() && titan.open() && fireRest <= 0 && hero.state != Runner.RIDE) shoot();
             if (hero.state == Runner.RIDE && knack.rite < 0) ride.move(dt);
+            arms.step(dt);
             hero.step(dt, time);
             run += Math.max(0, hero.x - was);
             course.extend(hero.x + 3000);
@@ -543,13 +529,14 @@ public final class Skim implements Runner.Events, Course.Host, Mob.Host {
             m.frozen = frozen;
             m.step(dt, hero);
         }
-        titan.step(frozen ? 0 : dt, dt);
+        titan.step(frozen || knack.rite >= 0 ? 0 : dt, dt); // 大招一起，头目就停在前头挨着
         perils(dt, frozen);
         loots(dt);
         if (alive) collide();
         road.step(dt);
         road.trim(hero.x - 1500);
         if (!bare) dress(dt);
+        if (knack.rite >= 0) eclipse.trace(hero.rig, hero.x, hero.y, knack.rite);
         fx.step(dt);
         blades.step(dt);
         motes.step(dt);
@@ -571,6 +558,7 @@ public final class Skim implements Runner.Events, Course.Host, Mob.Host {
         fx.shift(dx);
         blades.shift(dx);
         motes.shift(dx);
+        arms.shift(dx);
         for (Peril p : perils) p.x += dx;
         for (Loot o : loots) o.x += dx;
         for (Mob m : mobs) m.shift(dx);
@@ -807,12 +795,12 @@ public final class Skim implements Runner.Events, Course.Host, Mob.Host {
     private void returned(Peril p) {
         for (Mob m : mobs) if (m.live && Math.abs(m.x - p.x) < 60 && Math.abs(m.midY() - p.y) < 90) {
             p.live = false;
-            strike(m, 2);
+            strike(m, 16);
             return;
         }
         if (boss() && Math.abs(titan.x - p.x) < 140) {
             p.live = false;
-            titan.hit(6, p.x, p.y);
+            titan.hit(18, p.x, p.y);
         }
     }
 
@@ -878,7 +866,11 @@ public final class Skim implements Runner.Events, Course.Host, Mob.Host {
             hud.name(o.kind);
             tune.play(Cue.RIDE, o.kind);
             ride.begin(o.kind);
-        } else if (o.kind == Loot.NIGHT) knack.charge();
+        } else if (o.kind == Loot.NIGHT) { // 蚀日的势，一下子蓄满
+            knack.gain(1);
+            hud.name(o.kind);
+            tune.play(Cue.SKILL, 0);
+        }
         else {
             knack.take(o.kind);
             hud.name(o.kind);
@@ -942,11 +934,11 @@ public final class Skim implements Runner.Events, Course.Host, Mob.Host {
             if (!m.live) continue;
             float dx = m.x - hero.x, dy = m.midY() - hero.y;
             if (sweep && Math.abs(dx) < (giant ? 260 : 170) && Math.abs(dy) < 260 && m.hurtAge > 0.25f) {
-                strike(m, 3);
+                strike(m, 36);
                 continue;
             }
             if (knack.still() && Math.abs(dx) < 56 && Math.abs(dy - 55) < 95) {
-                strike(m, 3);
+                strike(m, 36);
                 continue;
             }
             // 从天上踩下来
@@ -1048,7 +1040,7 @@ public final class Skim implements Runner.Events, Course.Host, Mob.Host {
     }
 
     /** 从底下被影子托回来 */
-    private void lift() {
+    void lift() {
         Road.Slab s = road.next(hero.x + 200, 300);
         float hx = Math.max(hero.x + 300, s == null ? hero.x + 300 : s.x0 + 130), hy = s == null ? footing : s.at(hx);
         hero.rise(hx, hy);
@@ -1079,19 +1071,26 @@ public final class Skim implements Runner.Events, Course.Host, Mob.Host {
     }
 
     void strike(Mob m, int hurt) {
+        strike(m, hurt, false);
+    }
+
+    /** light：一根千本那样的小擦碰，只闪一下，不顿帧也不震 */
+    void strike(Mob m, int hurt, boolean light) {
         if (!m.live) return;
         m.hp -= hurt;
-        m.flash = 1;
+        m.flash = light ? Math.max(m.flash, 0.6f) : 1;
         m.hurtAge = 0;
         float x = m.x - m.reach() * 0.4f, y = m.midY();
-        fx.pop(x, y, m.elite() ? 120 : 96);
-        motes.burst(Motes.SPARK, x, y, 12, 760, hero.vx, 4, 0.45f, 0xFFFFE6B0, 0xFFFF7A34);
-        stop(0.05f);
-        punch = 1;
-        jolt(0.32f, 1);
+        if (!light || m.hp <= 0) {
+            fx.pop(x, y, m.elite() ? 120 : 96);
+            motes.burst(Motes.SPARK, x, y, 12, 760, hero.vx, 4, 0.45f, 0xFFFFE6B0, 0xFFFF7A34);
+            stop(0.05f);
+            punch = 1;
+            jolt(0.32f, 1);
+        } else motes.burst(Motes.SPARK, x, y, 2, 520, hero.vx, 3, 0.3f, 0xFFFFE6B0, 0xFFFF7A34);
         if (m.hp > 0) {
-            tune.play(Cue.HIT, 0);
-            bonus += 3;
+            if (!light) tune.play(Cue.HIT, 0);
+            bonus += light ? 0 : 3;
             return;
         }
         m.live = false;
@@ -1179,7 +1178,7 @@ public final class Skim implements Runner.Events, Course.Host, Mob.Host {
         fx.ring(hero.x, hero.y + 2, 190);
         fx.dust(hero.x, hero.y, 1, 0);
         shake = Math.max(shake, 0.5f);
-        for (Mob m : mobs) if (m.live && Math.abs(m.x - hero.x - 50) < 190 && Math.abs(m.midY() - hero.y) < 150) strike(m, 1);
+        for (Mob m : mobs) if (m.live && Math.abs(m.x - hero.x - 50) < 190 && Math.abs(m.midY() - hero.y) < 150) strike(m, 10);
         platform.haptic(2);
         tune.play(Cue.SLAM, 0);
     }
@@ -1255,10 +1254,11 @@ public final class Skim implements Runner.Events, Course.Host, Mob.Host {
     /** 大氅、死气、残影跟着动作走 */
     private void dress(float dt) {
         int s = hero.state;
-        boolean flip = s == Runner.FLIP || s == Runner.RISEN || s == Runner.TWIRL, glide = s == Runner.GLIDE;
-        spread = M.approach(spread, flip || glide ? 1 : 0, 7, dt);
+        float t = knack.rite;
+        boolean flip = s == Runner.FLIP || s == Runner.RISEN || s == Runner.TWIRL, glide = s == Runner.GLIDE, rite = t >= 0;
+        spread = M.approach(spread, flip || glide || rite ? 1 : 0, rite ? 3 : 7, dt);
         spear = M.approach(spear, s == Runner.DIVE ? 1 : 0, s == Runner.DIVE ? 22 : 14, dt);
-        body.wings = M.approach(body.wings, glide || s == Runner.RIDE ? 1 : 0, 6, dt);
+        body.wings = M.approach(body.wings, rite ? t > Eclipse.STOP + 0.3f && t < Eclipse.DRAW ? 1 : 0 : glide || s == Runner.RIDE ? 1 : 0, rite ? 5 : 6, dt);
         float u = s == Runner.FLIP ? M.clamp(hero.t / Hero.FLIP_TIME, 0, 1) : 1;
         body.swirl = M.approach(body.swirl, 0.75f * M.smooth(0, 0.15f, u) * M.smooth(0.95f, 0.55f, u), 14, dt);
         body.groundInk = M.approach(body.groundInk, hero.stride() ? 1 : 0, 9, dt);
@@ -1299,7 +1299,7 @@ public final class Skim implements Runner.Events, Course.Host, Mob.Host {
     // ---------------------------------------------------------------- 镜头
 
     private float anchor() {
-        float k = phase == TITLE ? 0.54f : titan.live ? 0.23f : 0.27f; // 标题上人在右边跑，不躲到字后面去
+        float k = phase == TITLE ? 0.54f : knack.rite >= 0 ? 0.40f : titan.live ? 0.23f : 0.27f; // 标题上人在右边跑，不躲到字后面去；大招时挪到当中来
         lean = M.approach(lean, k, lean > 0.3f ? 3.2f : 1.6f, 1 / 120f);
         return Math.max(330, width * lean);
     }
@@ -1367,19 +1367,25 @@ public final class Skim implements Runner.Events, Course.Host, Mob.Host {
         body.soul.side = 1;
         body.soul.warm = scape.here == Biome.GLOW ? 0.45f : scape.here == Biome.FROST ? 0.7f : 1;
         body.soul.lamp = Math.max(lamp, 0.18f);
+        float ult = knack.rite, chest = oy + (v.sy(hero.y + 88, 0) - oy) * z;
+        boolean halted = ult >= 0 && Eclipse.halted(ult);
         g.openLayer(0, false);
         g.save();
         if (Math.abs(roll) > 0.0005f) {
             float cs = M.cos(roll), sn = M.sin(roll), mx = w / 2, my = h * 0.62f, k = 1 + Math.abs(sn) * 1.2f;
             g.affine(cs * k, sn * k, -sn * k, cs * k, mx - k * (cs * mx - sn * my), my - k * (sn * mx + cs * my));
         }
+        if (halted) g.openLayer(); // 时停：除了他，整个天地都收进一层里冻住
         scape.back(g, w, h, scroll, camY - 60);
         eclipse(g, w, h, z);
         knack.night(g, w, h);
+        if (ult >= 0) { // 日晷、黑轮在他身后，鬼面从身后涌过去
+            eclipse.orb(g, ult, ox + 16 * z, chest, 1.55f * z);
+            arts.spirits(g, ult, w, h);
+        }
         float left = ox - ox / z - 30, right = ox + (w - ox) / z + 30;
         g.save();
-        g.translate(ox * (1 - z), oy * (1 - z));
-        g.affine(z, 0, 0, z, 0, 0);
+        zoomBy(g, z);
         if (titan.live && titan.buried()) titan.draw(g, v);
         gear.gusts(g, v, left, right);
         scape.props(g, v, road, left, right);
@@ -1387,10 +1393,45 @@ public final class Skim implements Runner.Events, Course.Host, Mob.Host {
         scape.ground(g, v, road, left, right);
         gear.behind(g, v, left, right);
         if (titan.live && !titan.buried()) titan.draw(g, v);
-        for (Mob m : mobs) if (m.live) m.draw(g, doll, v, mesh, gear, worldTime);
+        for (Mob m : mobs) if (m.live) m.draw(g, doll, puppet, v, mesh, gear, worldTime);
         gear.perils(g, v, left, right);
         if (titan.live) titan.drawNear(g, v);
-        ride.behind(g, v);
+        if (halted) gear.loots(g, v, left, right);
+        else {
+            ride.behind(g, v);
+            actor(g, v, left, right);
+        }
+        g.restore();
+        scape.motes(g, w, h, scroll, camY - 60);
+        scape.front(g, w, h, scroll, (camY - sole) * 0.9f + chasm + (ride.kind >= 0 ? 200 : 0));
+        if (halted) {
+            float palmX = ox + (v.sx(knack.tapX, 0) - ox) * z, palmY = oy + (v.sy(knack.tapY, 0) - oy) * z, riftX = ox + (v.sx(hero.x + 30, 0) - ox) * z;
+            g.closeLayer(0, Shaders.HALT, eclipse.lens(ult, 1, palmX, palmY, riftX, chest, z, time), as.noise);
+            eclipse.shards(g, ult, false);
+            g.save();
+            zoomBy(g, z);
+            actor(g, v, left, right);
+            g.restore();
+        }
+        if (ult >= 0) {
+            eclipse.seals(g, ult, v, hero.rig, 1, w, z, ox, oy);
+            if (halted) eclipse.shards(g, ult, true);
+        }
+        fx.screen(g, v, w, h);
+        g.restore();
+        float fy = oy + (v.sy(hero.y + 70, 0) - oy) * z, line = scape.wet() ? oy + (v.sy(Scape.WATER, 0) - oy) * z : 1e6f;
+        g.closeLayer(0, Paints.GRADE, scape.grade(lens, ox, fy, ox + (v.sx(lens.waveX(), 0) - ox) * z, oy + (v.sy(lens.waveY(), 0) - oy) * z, z, line, w, scroll), as.noise);
+        if (ult >= 0) eclipse.title(g, ult, w, h, safeLeft);
+        hud.draw(g, mesh, w, h);
+    }
+
+    private void zoomBy(Gfx g, float z) {
+        g.translate(ox * (1 - z), oy * (1 - z));
+        g.affine(z, 0, 0, z, 0, 0);
+    }
+
+    /** 他自己和身边的东西：时停的时候这一层不冻 */
+    private void actor(Gfx g, View v, float left, float right) {
         shadow(g);
         fx.behind(g, v, body);
         blades.draw(g, v, false);
@@ -1400,19 +1441,12 @@ public final class Skim implements Runner.Events, Course.Host, Mob.Host {
         body.draw(g, v, hero.rig);
         if (shell) gear.cocoon(g, v);
         blades.draw(g, v, true);
+        arts.blades(g, v, arms.kit);
         ride.front(g, v);
-        gear.loots(g, v, left, right);
+        if (knack.rite < 0 || !Eclipse.halted(knack.rite)) gear.loots(g, v, left, right);
         knack.front(g, v);
         fx.front(g, v);
         motes.draw(g, as, v, mesh);
-        g.restore();
-        scape.motes(g, w, h, scroll, camY - 60);
-        scape.front(g, w, h, scroll, (camY - sole) * 0.9f + chasm + (ride.kind >= 0 ? 200 : 0));
-        fx.screen(g, v, w, h);
-        g.restore();
-        float fy = oy + (v.sy(hero.y + 70, 0) - oy) * z, line = scape.wet() ? oy + (v.sy(Scape.WATER, 0) - oy) * z : 1e6f;
-        g.closeLayer(0, Paints.GRADE, scape.grade(lens, ox, fy, ox + (v.sx(lens.waveX(), 0) - ox) * z, oy + (v.sy(lens.waveY(), 0) - oy) * z, z, line, w, scroll), as.noise);
-        hud.draw(g, mesh, w, h);
     }
 
     /** 月蛾把天吃掉的那一阵：日头黑了，只剩一圈边 */
@@ -1475,7 +1509,12 @@ public final class Skim implements Runner.Events, Course.Host, Mob.Host {
         else if (what.startsWith("skill")) {
             knack.take(Loot.FAN + what.charAt(5) - '0');
             knack.use();
-        } else if (what.equals("rite")) knack.charge();
+        } else if (what.equals("bag")) { // 四样技能全揣上
+            for (int k = Loot.FAN; k <= Loot.RIFT; k++) knack.take(k);
+        } else if (what.equals("rite")) {
+            knack.gain(1);
+            knack.eclipse();
+        }
         else if (what.equals("die")) {
             hearts = 1;
             shell = false;

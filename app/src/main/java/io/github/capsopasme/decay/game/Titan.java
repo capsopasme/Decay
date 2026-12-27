@@ -74,7 +74,7 @@ abstract class Titan {
         act = last = -1;
         queued = 0;
         rest = 1.1f;
-        most = hp = 230 + 45 * Math.min(4, game.slain);
+        most = hp = 700 + 130 * Math.min(4, game.slain);
         shown = 0;
         nightIn = 11;
         giftIn = 6;

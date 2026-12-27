@@ -64,7 +64,7 @@ public final class SkimSim {
                         if (k > 1) s.titan.angry = seed == 3;
                     }
                     if (s.boss()) s.titan.hp = Math.max(s.titan.hp, seed == 3 ? 40 : s.titan.most * 3 / 4); // 别打死了，让它多使几招
-                    for (Mob m : s.mobs) if (m.live) m.hp = 9;
+                    for (Mob m : s.mobs) if (m.live) m.hp = 999;
                     int w0 = s.wounds;
                     s.update(1 / 60f);
                     if (s.wounds > w0) {

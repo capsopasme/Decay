@@ -111,9 +111,9 @@ final class Runner {
     /** 掷刃：出手多久了、用哪只手 */
     private float flick = 9;
     private int hand;
-    /** 挥刀：第几段、挥了多久 */
-    float swing = 9;
-    int combo;
+    /** 手上正出着的招（见 {@link Arms}）、第几段、出手多久了 */
+    int art = Arms.NONE, combo;
+    float artT = 9;
     /** 被道具带着的时候摆什么架势 */
     float[] stance = FOLDED;
     /** 骑着的时候，整个人绕前向轴、竖轴、横轴各转了多少；架势跟得多紧 */
@@ -149,7 +149,8 @@ final class Runner {
         if (feet != null) y = feet.at(x);
         boost = guard = shift = dip = dipV = slope = 0;
         coyote = buffer = 0;
-        flick = swing = 9;
+        flick = artT = 9;
+        art = Arms.NONE;
         combo = 0;
         holding = crouching = aloft = false;
         roll = yaw = pitch = 0;
@@ -275,10 +276,31 @@ final class Runner {
         hand ^= 1;
     }
 
-    /** 挥一刀，三段轮着来 */
-    void slash() {
-        combo = swing < 0.7f ? (combo + 1) % 3 : 0;
-        swing = 0;
+    /** 出一招：kind 是袖刃还是掷影，n 是第几段。只管摆架势，判定在 {@link Arms} */
+    void art(int kind, int n) {
+        settleArms();
+        art = kind;
+        combo = n;
+        artT = 0;
+    }
+
+    /** 收招：葬月转过的那一圈不再往回拧 */
+    void settleArms() {
+        if (art == Arms.NONE) return;
+        art = Arms.NONE;
+        if (!scout) pose.unwind();
+    }
+
+    /** 从悬停里松开：带着一点向上的劲落回路上 */
+    void release(float v) {
+        guard = 1.8f;
+        grounded = false;
+        feet = null;
+        vy = v;
+        fresh();
+        high = cut = true;
+        mirror = false;
+        set(JUMP);
     }
 
     // ---------------------------------------------------------------- 遭遇
@@ -351,7 +373,8 @@ final class Runner {
         jumpAge += dt;
         guard -= dt;
         flick += dt;
-        swing += dt;
+        artT += dt;
+        if (art != Arms.NONE && artT > total()) settleArms();
         boost = M.approach(boost, 0, grounded ? 1.1f : 0.5f, dt);
         if (state == RISEN) risen(dt);
         else if (state == VAULT) climb(dt);
@@ -772,10 +795,13 @@ final class Runner {
             default:
                 break;
         }
-        boolean free = state != DEAD && state != REEL && state != TWIRL && state != FLIP && state != VAULT;
-        if (swing < 0.34f && free) slashing();
-        else if (flick < 0.26f && free) throwing();
-        pose.follow(aim, flick < 0.2f || swing < 0.24f ? Math.max(omega, 42) : omega, spin, dt);
+        boolean free = state != DEAD && state != REEL && state != VAULT && state != RIDE;
+        if (art != Arms.NONE && free) {
+            striking();
+            omega = Math.max(omega, art == Arms.MELEE ? 58 : 48);
+            spin = Math.max(spin, art == Arms.MELEE ? 80 : 60);
+        } else if (flick < 0.26f && free && state != TWIRL && state != FLIP) throwing();
+        pose.follow(aim, flick < 0.2f ? Math.max(omega, 42) : omega, spin, dt);
         lock = stride ? Math.min(1, lock + dt / 0.11f) : 0;
         pose.lockLegs(aim, lock * lock);
         rig.solve(pose.v, x, y);
@@ -791,12 +817,19 @@ final class Runner {
         overlay(M.smooth(0.26f, 0.15f, flick), hand == 0, hand == 1);
     }
 
-    /** 挥刀：上身拧过去，脚下照旧 */
-    private void slashing() {
-        Hero.MELEE_CLIP[combo].sample(swing, other);
-        float k = M.smooth(0.34f, 0.20f, swing);
+    private float total() {
+        return art == Arms.MELEE ? Hero.MELEE_TIME[combo] : Hero.CUT_TIME[combo];
+    }
+
+    /** 和 Decay 里一套招式的关键帧：上身按招式走，腿和重心照旧 */
+    private void striking() {
+        (art == Arms.MELEE ? Hero.MELEE_CLIP : Hero.CUT_CLIP)[combo].sample(artT, other);
+        float total = total(), k = M.smooth(total, total - 0.10f, artT);
         overlay(k, true, true);
+        aim[Pose.HEAD] = M.lerp(aim[Pose.HEAD], other[Pose.HEAD], k * 0.6f);
+        aim[Pose.BEND] = M.lerp(aim[Pose.BEND], other[Pose.BEND], k * 0.6f);
         if (grounded && state != SLIDE && state != LAND) aim[Pose.LEAN] = M.lerp(aim[Pose.LEAN], other[Pose.LEAN], k * 0.6f);
+        if (art == Arms.MELEE && combo == 3 && state != FLIP && state != TWIRL) aim[Pose.YAW] = other[Pose.YAW]; // 葬月：整个人转足一圈
     }
 
     private void overlay(float k, boolean near, boolean far) {

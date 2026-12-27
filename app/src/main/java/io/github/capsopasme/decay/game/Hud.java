@@ -1,8 +1,14 @@
 package io.github.capsopasme.decay.game;
 
-/** 界面：字越少越好。左上三枚心火和分数，右下一枚技能，头目来了顶上一线血 */
+/** 界面：字越少越好。左上三枚心火和分数；右下和 Decay 一个摆法——大的普攻键，捡到的技能绕着它排，最高处是蚀日；头目来了顶上一线血 */
 final class Hud {
     private final Skim game;
+
+    /** 键位：普攻、四个技能格、大招。横坐标从右边往里数 */
+    static final int NONE = -1, ATTACK = 0, ULT = 5;
+    private static final float[] KX = {116, 296, 306, 202, 66, 70}, KY = {588, 634, 498, 408, 394, 262}, KR = {74, 54, 46, 46, 46, 54};
+    /** 第几个技能格摆在哪个键位上：先斗笠那一格，往上绕，最后是下头那格 */
+    private static final int[] SLOT_KEY = {2, 3, 4, 1};
     private float hurt = 9, heal = 9, nameAge = 9, warnAge = 9, clock;
     private String name = "";
     private int nameHue = -1;
@@ -22,6 +28,58 @@ final class Hud {
         teach = !learned;
         hurt = heal = nameAge = warnAge = 9;
         shownScore = 0;
+    }
+
+    private float keyX(int i) {
+        return game.width - game.safeRight - 26 - KX[i];
+    }
+
+    static int slotOf(int key) {
+        for (int i = 0; i < SLOT_KEY.length; i++) if (SLOT_KEY[i] == key) return i;
+        return -1;
+    }
+
+    /** 点在哪个键上；空着的技能格不算键，照样能在那儿划 */
+    int keyAt(float x, float y) {
+        for (int i = 0; i < KX.length; i++) {
+            if (M.hypot(x - keyX(i), y - KY[i]) >= KR[i] * 1.2f) continue;
+            int slot = slotOf(i);
+            if (slot < 0 || game.knack.slot[slot] >= 0) return i;
+        }
+        return NONE;
+    }
+
+    private void keys(Gfx g, Mesh m) {
+        Arms arms = game.arms;
+        Knack k = game.knack;
+        Arts arts = game.arts;
+        arts.keysTick(game.time);
+        boolean riding = game.hero.state == Runner.RIDE;
+        arts.button(g, keyX(ATTACK), KY[ATTACK], KR[ATTACK], arms.near ? Arts.EDGE : Arts.KUNAI, riding ? 1 : 0, 0, game.time, arms.held && !riding);
+        arts.button(g, keyX(ULT), KY[ULT], KR[ULT], Arts.SUN, 1 - k.energy, 0, game.time, false);
+        arts.charge(g, keyX(ULT), KY[ULT], KR[ULT], k.energy);
+        for (int i = 0; i < Knack.SLOTS; i++) {
+            int kind = k.slot[i];
+            if (kind < 0) continue;
+            int key = SLOT_KEY[i], hue = Gear.HUE[kind];
+            float x = keyX(key), y = KY[key], r = KR[key], pop = Math.max(1 - M.smooth(0, 0.35f, k.gotAge[i]), 0);
+            arts.dish(g, x, y, r, hue, pop, k.usedAge[i] < 0.12f);
+            m.begin(g);
+            Gear.icon(m, kind, x, y, r * 0.52f, M.mix(hue, 0xFFFFFFFF, 0.6f));
+            for (int n = 0; n < k.count[i]; n++) m.disc(x + (n - (k.count[i] - 1) / 2f) * 15, y + r * 0.80f, 4.5f, 0xFFFFFFFF);
+            m.end();
+        }
+    }
+
+    /** 出的是哪一招：左上角淡淡地报一下 */
+    private void move(Gfx g, Mesh m, float l) {
+        Arms a = game.arms;
+        if (a.nameAge >= 1.2f) return;
+        float k = M.smooth(1.2f, 0.8f, a.nameAge) * M.smooth(0, 0.08f, a.nameAge), x = l - 20 - 30 * (1 - M.smooth(0, 0.18f, a.nameAge));
+        text(g, a.name, x, 160, 34, M.alpha(0xFFF4ECFF, k), Gfx.LEFT);
+        m.begin(g);
+        m.line(x, 174, x + 96 * M.smooth(0, 0.35f, a.nameAge), 172, 3, M.alpha(0xCC8E4BE8, k));
+        m.end();
     }
 
     void step(float dt) {
@@ -107,7 +165,8 @@ final class Hud {
         m.rect(px + 4, 42, px + 10, 66, 0xC0FFFFFF);
         m.end();
         ride(g, m, l);
-        skill(g, m);
+        move(g, m, l);
+        keys(g, m);
         titan(g, m, w);
         if (nameAge < 1.7f && nameAge >= 0) {
             float a = M.smooth(0, 0.16f, nameAge) * M.smooth(1.7f, 1.2f, nameAge), y = 214 - 14 * M.smooth(0, 0.3f, nameAge);
@@ -153,36 +212,6 @@ final class Hud {
         m.end();
     }
 
-    /** 手里的技能：左下角一枚，旁边一道往后划的箭头 */
-    private void skill(Gfx g, Mesh m) {
-        Knack k = game.knack;
-        if (k.held < 0 || k.charges <= 0) {
-            gotSkill = 0;
-            return;
-        }
-        gotSkill += 1 / 60f;
-        float x = game.safeLeft + 84, y = 632, pop = 1 + 0.45f * (1 - M.smooth(0, 0.35f, k.gotAge)) - 0.12f * (1 - M.smooth(0, 0.18f, k.usedAge));
-        int c = Gear.HUE[k.held], ink = M.mix(c, 0xFF0A0618, 0.84f);
-        g.glow(x, y, 92 * pop, M.alpha(c, 0.44f + 0.12f * M.sin(clock * 4)), false);
-        m.begin(g);
-        m.push();
-        m.at(x, y, 0, pop, pop);
-        m.shape(new float[]{0, -50, 36, -36, 50, 0, 36, 36, 0, 50, -36, 36, -50, 0, -36, -36}, 1, ink, ink);
-        m.shape(new float[]{0, -44, 32, -32, 44, 0, 32, 32, 0, 44, -32, 32, -44, 0, -32, -32}, 1, M.mix(c, 0xFFFFFFFF, 0.55f), M.mix(c, 0xFF100820, 0.35f));
-        m.shape(new float[]{0, -38, 27, -27, 38, 0, 27, 27, 0, 38, -27, 27, -38, 0, -27, -27}, 1, M.mix(c, 0xFF1A0E30, 0.62f), ink);
-        Gear.icon(m, k.held, 0, 0, 23, 0xFFFFFFFF);
-        m.pop();
-        for (int i = 0; i < k.charges; i++) m.disc(x + (i - (k.charges - 1) / 2f) * 17, y - 63, 5, 0xFFFFFFFF);
-        for (int i = 0; i < 3; i++) { // 往后划
-            float u = clock * 1.3f % 1, a = M.sin(M.PI * M.clamp(u * 1.6f - (2 - i) * 0.2f, 0, 1)), ax = x + 78 + i * 20;
-            chevron(m, ax, y, 180, 11, 4.5f, M.alpha(0xFFFFFFFF, 0.35f + 0.65f * a));
-        }
-        m.end();
-        if (teach && gotSkill < 5) text(g, "往后划 放出去", x + 146, y + 10, 30, M.alpha(0xFFFFFFFF, M.smooth(0, 0.3f, gotSkill) * M.smooth(5, 4.5f, gotSkill)), Gfx.LEFT);
-    }
-
-    private float gotSkill;
-
     /** 一个尖角，朝 deg 度（0 右、90 上） */
     private static void chevron(Mesh m, float x, float y, float deg, float s, float w, int c) {
         m.push();
@@ -217,8 +246,8 @@ final class Hud {
         m.end();
     }
 
-    /** 0 点一下；1 按住；2 往下划；3 往前划 */
-    private static final String[][] LESSON = {{"点一下 跳", "半空再点 翻得更高"}, {"按住不放 滑翔", ""}, {"往下划 滑铲", "半空往下划 坠地"}, {"往前划 出刀", "哪儿都能点，哪儿都能划"}};
+    /** 0 上划；1 上划不抬手；2 下划；3 点普攻键 */
+    private static final String[][] LESSON = {{"往上划 跳", "半空再划一次 翻得更高"}, {"划上去别抬手 滑翔", ""}, {"往下划 滑铲", "半空往下划 坠地"}, {"点右下角 出手", "远是暗器，贴身换袖刃；按住连打"}};
 
     private void lesson(Gfx g, Mesh m, float w, float h) {
         float t = game.lived - 0.6f;
@@ -234,18 +263,21 @@ final class Hud {
     /** 一枚指尖，照着手势比划 */
     private static void finger(Mesh m, float x, float y, int kind, float t, float a) {
         float u = t % 1.3f / 1.3f, go = M.smooth(0.18f, 0.55f, u), show = a * M.smooth(0, 0.12f, u) * M.smooth(1, 0.8f, u);
-        if (kind < 2) {
-            float press = kind == 1 ? M.smooth(0.1f, 0.2f, u) : M.smooth(0.15f, 0.25f, u) * M.smooth(0.45f, 0.35f, u), ring = kind == 1 ? M.clamp((u - 0.2f) / 0.7f, 0, 1) : M.clamp((u - 0.25f) / 0.4f, 0, 1);
+        if (kind == 3) { // 点一下
+            float press = M.smooth(0.15f, 0.25f, u) * M.smooth(0.45f, 0.35f, u), ring = M.clamp((u - 0.25f) / 0.4f, 0, 1);
             m.disc(x, y, 27 - 5 * press, M.alpha(0x90180C28, show));
             m.disc(x, y, 22 - 5 * press, M.alpha(0xFFFFFFFF, show));
-            if (kind == 1) m.arc(x, y, 38, 5, -M.PI / 2, -M.PI / 2 + 0.05f + M.TAU * ring, false, M.alpha(0xFFFFFFFF, show));
-            else if (ring > 0) m.arc(x, y, 22 + 30 * ring, 5 * (1 - ring) + 0.5f, 0, M.TAU, false, M.alpha(0xFFFFFFFF, show * (1 - ring)));
+            if (ring > 0) m.arc(x, y, 22 + 30 * ring, 5 * (1 - ring) + 0.5f, 0, M.TAU, false, M.alpha(0xFFFFFFFF, show * (1 - ring)));
             return;
         }
-        float dx = kind == 3 ? 1 : 0, dy = 1 - dx, from = -44, at = M.lerp(from, 44, go);
-        m.line(x + dx * from, y + dy * from, x + dx * at, y + dy * at, 2, 30, 0x00FFFFFF, M.alpha(0xA0FFFFFF, show));
-        m.disc(x + dx * at, y + dy * at, 24, M.alpha(0x90180C28, show));
-        m.disc(x + dx * at, y + dy * at, 19, M.alpha(0xFFFFFFFF, show));
+        float dir = kind == 2 ? 1 : -1, from = -44 * dir, at = M.lerp(from, 44 * dir, go);
+        m.line(x, y + from, x, y + at, 2, 30, 0x00FFFFFF, M.alpha(0xA0FFFFFF, show));
+        m.disc(x, y + at, 24, M.alpha(0x90180C28, show));
+        m.disc(x, y + at, 19, M.alpha(0xFFFFFFFF, show));
+        if (kind == 1) { // 停住不抬：绕一圈
+            float held = M.clamp((u - 0.55f) / 0.4f, 0, 1);
+            if (held > 0) m.arc(x, y + at, 36, 5, -M.PI / 2, -M.PI / 2 + 0.05f + M.TAU * held, false, M.alpha(0xFFFFFFFF, show));
+        }
     }
 
     // ---------------------------------------------------------------- 标题、结算、暂停

@@ -45,7 +45,7 @@ public final class Assets {
         face = l.load("face");
         ink = l.load("ink");
         brush = heroOnly ? null : l.load("brush");
-        keys = heroOnly ? null : l.load("keys");
+        keys = l.load("keys"); // 跑酷里的普攻和大招键用的也是它
         noise = makeNoise(256);
         soft = makeSoft();
         dry = makeDry(noise);

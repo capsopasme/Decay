@@ -27,7 +27,7 @@ final class Doll {
 
     Doll(Assets.Loader l, Tex noise) {
         this.noise = noise;
-        for (int i = 0; i < sheets.length; i++) {
+        for (int i = 0; i < 1; i++) { // 只剩小怪还用雕出来的零件，都在头一张上；精英和头目换成了画的，见 Puppet
             sheets[i] = l.load(Limb.SHEETS[i]);
             sheets[i].vol = l.load(Limb.SHEETS[i] + "_v");
         }

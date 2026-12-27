@@ -6,10 +6,7 @@ package io.github.capsopasme.decay.game;
  */
 final class Moth extends Titan {
     private static final int GAZE = 0, SWARM = 1, MOON = 2, DIVE = 3, GALE = 4, ECLIPSE = 5;
-    private static final float U = 46;
-    static final float[] CALM = Doll.skin(0x07242E, 0x1C7478, 0x4A280C, 0xFFC458, 0x2C605E, 0xD8FFEC, 0x9CF2E4, 0xFF7A2A),
-            RAGE = Doll.skin(0x24060E, 0x8A1E28, 0x56280A, 0xFFD060, 0x6A2A1C, 0xFFD2A0, 0xFFB090, 0xFFC040);
-    private final float[] skin = new float[24];
+    private static final float U = 52;
     private float beat, spread, tilt, lean, hands, dusk;
 
     Moth(Skim game) {
@@ -178,23 +175,33 @@ final class Moth extends Titan {
 
     /** 翅膀弯成什么样：side 1 是画面右边那扇 */
     private float side, open, droop, ripple;
-    private final Doll.Warp warp = p -> {
-        float px = p[0], py = p[1], r = M.hypot(px, py), u = r / 7, f = open + 0.55f * u * open * open - 0.12f * M.sin(age * 3 - u * 4), cf = M.cos(f), sf = M.sin(f);
+    private final Puppet.Warp warp = p -> {
+        float px = p[0], py = p[1], r = M.hypot(px, py), u = r / 6, f = open + 0.55f * u * open * open - 0.12f * M.sin(age * 3 - u * 4), cf = M.cos(f), sf = M.sin(f);
         p[0] = side * (px * cf + 0.10f);
         p[1] = py * (1 - 0.10f * sf) + px * sf * 0.30f + droop * px + ripple * u * M.sin(age * 5.2f - u * 5 + py * 0.3f);
-        p[2] = 0.66f + 0.42f * cf - (side < 0 ? 0.06f : 0);
+        p[2] = 0.70f + 0.34f * cf - (side < 0 ? 0.04f : 0);
     };
 
-    private void wings(Doll d, boolean fore) {
+    /** 翅上两只眼在画面哪儿 */
+    private final float[] lookX = new float[2], lookY = new float[2], spot = new float[3];
+
+    private void wings(Puppet d, boolean fore) {
         for (int s = -1; s <= 1; s += 2) {
-            side = s * (s < 0 ? 0.80f : 1);
+            side = s * (s < 0 ? 0.90f : 1);
             open = M.lerp(1.28f, 0.06f, M.clamp(spread, 0, 1)) * (fore ? 1 : 0.86f);
             droop = tilt * s * -0.5f - 0.35f * lean;
             ripple = 0.13f;
             d.push();
-            if (fore) d.at(0.05f, 0.05f, 0.05f * s + tilt * 0.35f, 0.94f, 0.94f);
-            else d.at(0.08f, -0.35f, (0.10f - 0.55f * lean) * s, 0.80f, 0.76f);
-            d.grid(fore ? Limb.M_FORE : Limb.M_HIND, 9, 9, s < 0, warp);
+            if (fore) d.at(0.30f * s, 0.90f, 0.05f * s + tilt * 0.35f);
+            else d.at(0.22f * s, 0.10f, (-0.34f - 0.55f * lean) * s, 0.90f, 0.86f);
+            d.grid(fore ? PuppetArt.M_FORE : PuppetArt.M_HIND, 9, 9, warp);
+            if (fore) { // 翅上那只眼跟着翅膀弯到了哪儿
+                spot[0] = 3.0f;
+                spot[1] = 0.64f;
+                warp.bend(spot);
+                lookX[(s + 1) / 2] = d.sx(spot[0], spot[1]);
+                lookY[(s + 1) / 2] = d.sy(spot[0], spot[1]);
+            }
             d.pop();
         }
     }
@@ -204,31 +211,31 @@ final class Moth extends Titan {
     @Override
     void draw(Gfx g, View v) {
         float c = act >= 0 && at < wind ? charge : charge * 0.6f, melt = melt(), sx = v.sx(x, 0), sy = v.sy(y, 0);
-        g.glow(sx, sy, 520, M.alpha(M.mix(0x704CC8B0, 0x80E05020, fury), 1 - melt), false);
-        Doll.blend(CALM, RAGE, fury, skin);
-        Doll d = game.doll.begin(g, sx, sy, U, game.worldTime, skin);
-        d.charge = act == GAZE ? c : 0.35f * c + 0.15f * fury;
+        g.glow(sx, sy, 520, M.alpha(M.mix(0x8060C8D8, 0x80E05020, fury), 1 - melt), false); // 翅膀是深色的，背后垫一层月光
+        Puppet d = game.puppet.begin(g, Puppet.MOTH, sx, sy, U);
+        d.charge = act == GAZE ? c : 0.35f * c;
         d.flash = flash * 0.45f;
+        d.rage = fury;
         d.melt = melt;
+        d.alpha = 1 - M.smooth(0.55f, 1, melt);
         d.at(0, 0, 0.95f * lean + 0.04f * M.sin(age * 1.7f) - 0.05f * c);
         wings(d, false);
-        // 触角一前一后；腹拖在身后，跟着身子摆
-        antenna(d, 0.20f, 1.55f, 0.75f, 0.62f);
-        belly(d);
+        belly(d); // 腹拖在身后，跟着身子摆
         wings(d, true);
+        d.put(PuppetArt.M_BODY);
         for (int s = -1; s <= 1; s += 2) claw(d, s);
-        d.put(Limb.M_BODY);
-        antenna(d, -0.28f, 1.62f, 1.10f, 1);
-        float ex = d.sx(-0.72f, 1.27f), ey = d.sy(-0.72f, 1.27f);
-        // 翅上两只眼在画面哪儿
-        side = 1;
+        d.push();
+        d.at(0, 1.95f, 0.06f * tilt + 0.04f * M.sin(age * 2.3f));
+        d.put(PuppetArt.M_HEAD);
+        float ex = d.sx(-0.17f, 0.55f), ey = d.sy(-0.17f, 0.55f), fx = d.sx(0.17f, 0.55f), fy = d.sy(0.17f, 0.55f);
+        d.pop();
         d.end();
         if (melt > 0) return;
-        g.glow(ex, ey, 20 + 20 * c, 0x90FF9A3A, false);
-        if (act == GAZE) for (int s = -1; s <= 1; s += 2) {
-            float ax = sx + s * (s < 0 ? 0.80f : 1) * 3.05f * U * M.lerp(0.3f, 0.96f, M.clamp(spread, 0, 1)), ay = sy - 0.98f * U * 0.94f;
-            g.glow(ax, ay, 110 * c + 10, M.alpha(0xC0FF7A2A, c), false);
-            g.glow(ax, ay, 44 * c, M.alpha(0xFFFFF4D8, c), false);
+        g.glow(ex, ey, 14 + 18 * c, 0xB0FF6A2A, false);
+        g.glow(fx, fy, 14 + 18 * c, 0xB0FF6A2A, false);
+        if (act == GAZE) for (int i = 0; i < 2; i++) {
+            g.glow(lookX[i], lookY[i], 110 * c + 10, M.alpha(0xC0FF7A2A, c), false);
+            g.glow(lookX[i], lookY[i], 40 * c, M.alpha(0xFFFFF4D8, c), false);
         }
         if (act == MOON && at < wind) moon(g, sx - 60, sy - 3.9f * U, Peril.MOON_R * M.smooth(0.12f, 0.8f, at / wind), at * 0.8f);
         if (act == DIVE && at < wind) game.gear.lane(g, v, x, aim, at / wind);
@@ -239,43 +246,26 @@ final class Moth extends Titan {
         game.gear.moon(g, mx - 20 * fall, M.lerp(my, my + 3.9f * U + lift - Peril.MOON_R, fall * fall), r, turn);
     }
 
-    private void antenna(Doll d, float x, float y, float dir, float shade) {
-        for (int i = 0; i < 9; i++) {
-            float u = i / 8f, a = dir + 0.55f * M.sin(age * 1.9f) * 0.25f - 0.6f * lean + (dir > 1 ? 1 : -1) * 0.9f * u + 0.10f * M.sin(age * 3.4f - u * 4) * u;
-            if (i == 0) {
-                line[0] = x;
-                line[1] = y;
-            } else {
-                line[i * 2] = line[i * 2 - 2] + M.cos(a) * 0.33f;
-                line[i * 2 + 1] = line[i * 2 - 1] + M.sin(a) * 0.33f;
-            }
-        }
-        d.strip(Limb.M_ANT, line, 9, 0.85f, true, shade);
-    }
-
-    private void belly(Doll d) {
-        float px = 0.14f, py = -0.55f, a = 0.10f - 0.9f * lean;
+    private void belly(Puppet d) {
+        float px = 0, py = -0.45f, a = 0.02f - 0.9f * lean, step = d.height(PuppetArt.M_TAIL) / 10;
         for (int i = 0; i < 11; i++) {
             line[i * 2] = px;
             line[i * 2 + 1] = py;
             float u = i / 10f;
-            a += (0.10f * M.sin(age * 2.1f - u * 3.4f) + 0.05f) * (0.4f + u);
-            px += M.sin(a) * 0.42f;
-            py -= M.cos(a) * 0.42f;
+            a += (0.08f * M.sin(age * 2.1f - u * 3.4f) + 0.03f) * (0.4f + u);
+            px += M.sin(a) * step;
+            py -= M.cos(a) * step;
         }
-        d.strip(Limb.M_ABDO, line, 11, 1, false, 0.85f);
+        d.strip(PuppetArt.M_TAIL, line, 11, 0.82f, false, 0.90f);
     }
 
     /** 一对细长的胳膊：平时垂着，唤月时高举，放蛾时合在胸前 */
-    private void claw(Doll d, int s) {
-        float up = Math.max(0, hands), in = Math.max(0, -hands), sx = s < 0 ? -0.48f : 0.52f, sy = -0.05f;
-        float hx = s * M.lerp(1.55f, 0.75f, up) - 0.9f * in - 0.2f + 0.08f * M.sin(age * 2 + s), hy = M.lerp(-1.75f, 2.9f, up) + in * 1.0f + 0.10f * M.sin(age * 2.6f + s * 2);
-        d.reach(sx, sy, hx, hy, 1.55f, 1.35f, s);
-        d.bone(Limb.M_ARM, sx, sy, d.ex, d.ey, 1, s < 0 ? 0.62f : 1);
-        d.bone(Limb.M_ARM, d.ex, d.ey, d.hx, d.hy, 0.86f, s < 0 ? 0.62f : 1);
-        d.push();
-        d.at(d.hx, d.hy, (float) Math.atan2(d.hx - d.ex, d.ey - d.hy), s * 0.95f, 0.95f);
-        d.put(Limb.M_CLAW, s < 0 ? 0.62f : 1);
-        d.pop();
+    private void claw(Puppet d, int s) {
+        float up = Math.max(0, hands), in = Math.max(0, -hands), sx = 0.80f * s, sy = 0.95f;
+        float hx = s * M.lerp(1.75f, 0.90f, up) - 0.9f * in - 0.1f + 0.08f * M.sin(age * 2 + s), hy = M.lerp(-1.25f, 3.3f, up) + in * 0.9f + 0.10f * M.sin(age * 2.6f + s * 2);
+        d.reach(sx, sy, hx, hy, 1.48f, 1.30f, s);
+        float ex = d.ex, ey = d.ey, tx = d.hx, ty = d.hy, shade = s < 0 ? 0.74f : 1;
+        d.bone(PuppetArt.M_UARM, sx, sy, ex, ey, shade, s < 0);
+        d.bone(PuppetArt.M_FARM, ex, ey, tx, ty, shade, s < 0);
     }
 }

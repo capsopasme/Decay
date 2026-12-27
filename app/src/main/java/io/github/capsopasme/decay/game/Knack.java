@@ -1,13 +1,14 @@
 package io.github.capsopasme.decay.game;
 
-/** 手上的本事：影刃、四样能捡的技能、头目战里才有的大招 */
+/** 手上的本事：四样能捡的技能（各占右下角一个键），和大招「蚀日」 */
 final class Knack {
     private final Skim game;
 
-    /** 手里那样技能和还能用几回 */
-    int held = -1, charges;
+    static final int SLOTS = 4;
+    /** 捡到的技能各占一格：是哪样（-1 空着）、还能用几回 */
+    final int[] slot = new int[SLOTS], count = new int[SLOTS];
     static final int[] USES = {2, 1, 1, 2};
-    float usedAge = 9, gotAge = 9;
+    final float[] usedAge = new float[SLOTS], gotAge = new float[SLOTS];
 
     private float stillLeft, twinLeft, twinRest;
     private int twinLives;
@@ -23,24 +24,40 @@ final class Knack {
     }
 
     void clear() {
-        held = -1;
-        charges = 0;
+        for (int i = 0; i < SLOTS; i++) {
+            slot[i] = -1;
+            count[i] = 0;
+            usedAge[i] = gotAge[i] = 9;
+        }
         stillLeft = twinLeft = 0;
         riftX = Road.NONE;
         rite = -1;
+        dark = 0;
+        energy = 1;
         for (Shot s : shots) s.live = false;
         java.util.Arrays.fill(toothAge, 9);
     }
 
-    boolean ready() {
-        return held >= 0 && charges > 0 && game.phase == Skim.PLAY && rite < 0;
+    boolean ready(int i) {
+        return slot[i] >= 0 && count[i] > 0 && game.phase == Skim.PLAY && rite < 0;
     }
 
+    /** 有没有能放的（机器人用） */
+    boolean ready() {
+        for (int i = 0; i < SLOTS; i++) if (ready(i)) return true;
+        return false;
+    }
+
+    /** 捡到了：已经有的就添次数，没有的占一个空格 */
     void take(int kind) {
-        int use = USES[kind - Loot.FAN];
-        charges = held == kind ? Math.min(use + 2, charges + use) : use;
-        held = kind;
-        gotAge = 0;
+        int use = USES[kind - Loot.FAN], at = -1;
+        for (int i = 0; i < SLOTS; i++) if (slot[i] == kind) at = i;
+        boolean had = at >= 0;
+        for (int i = 0; i < SLOTS && at < 0; i++) if (slot[i] < 0) at = i;
+        if (at < 0) return;
+        count[at] = had ? Math.min(use + 2, count[at] + use) : use;
+        slot[at] = kind;
+        gotAge[at] = 0;
     }
 
     boolean still() {
@@ -57,12 +74,20 @@ final class Knack {
         return true;
     }
 
+    /** 放第一样能放的（机器人用） */
     void use() {
-        if (!ready()) return;
+        for (int i = 0; i < SLOTS; i++) if (ready(i)) {
+            use(i);
+            return;
+        }
+    }
+
+    void use(int i) {
+        if (!ready(i)) return;
         Runner h = game.hero;
-        usedAge = 0;
-        int k = held;
-        if (--charges <= 0) held = -1;
+        usedAge[i] = 0;
+        int k = slot[i];
+        if (--count[i] <= 0) slot[i] = -1;
         game.jolt(0.35f, 2);
         game.lens.rush(0.05f);
         game.surge(1, -200, 200);
@@ -70,8 +95,8 @@ final class Knack {
         switch (k) {
             case Loot.FAN:
                 h.toss();
-                for (int i = 0; i < 11; i++) {
-                    Shot s = toss(h.x + 20, h.y + 80, (i - 5) * 0.22f, 2);
+                for (int j = 0; j < 11; j++) {
+                    Shot s = toss(h.x + 20, h.y + 80, (j - 5) * 0.22f, 6);
                     if (s != null) {
                         s.home = true;
                         s.big = true;
@@ -113,7 +138,7 @@ final class Knack {
     static final class Shot {
         float x, y, vx, vy, age;
         int hurt;
-        boolean live, home, big, wave;
+        boolean live, home, big;
         Peril prey;
     }
 
@@ -128,7 +153,7 @@ final class Knack {
             s.y = y;
             s.age = 0;
             s.hurt = hurt;
-            s.home = s.big = s.wave = false;
+            s.home = s.big = false;
             s.prey = null;
             float v = 1750;
             if (angle == 0 && game.boss()) angle = (float) Math.atan2(game.titan.y - y, Math.max(120, game.titan.x - x));
@@ -137,14 +162,6 @@ final class Knack {
             return s;
         }
         return null;
-    }
-
-    /** 头目战里那一刀脱手飞出去：一弯刃光，路上的火弹一并斩碎 */
-    void wave(float x, float y) {
-        Shot s = toss(x, y, 0, 5);
-        if (s == null) return;
-        s.wave = true;
-        game.motes.ring(x, y, 130, 0.25f, 9, game.hero.vx, 0xFFD8C4FF);
     }
 
     private void shots(float dt) {
@@ -161,7 +178,7 @@ final class Knack {
             }
             for (Mob m : game.mobs) if (m.live && Math.abs(m.x - s.x) < 46 && Math.abs(m.midY() - s.y) < (m.elite() ? 130 : 52)) {
                 s.live = false;
-                game.strike(m, s.big ? 1 : 1);
+                game.strike(m, s.big ? 8 : 5);
                 break;
             }
             if (!s.live) continue;
@@ -170,7 +187,6 @@ final class Knack {
                 game.titan.hit(s.hurt, s.x, s.y);
                 continue;
             }
-            if (s.wave) for (Peril p : game.perils) if (p.live && p.kind == Peril.FIRE && !p.back && M.hypot(p.x - s.x, p.y - s.y) < 110) game.shatter(p, true);
             if (s.big) for (Peril p : game.perils) if (p.live && p.brittle() && !p.back && Math.abs(p.x - s.x) < 60 && Math.abs(center(p) - s.y) < 80) {
                 s.live = false;
                 game.shatter(p, true);
@@ -207,141 +223,166 @@ final class Knack {
         s.vy += (dy / d * v - s.vy) * k;
     }
 
-    // ---------------------------------------------------------------- 大招：夜落星沉
+    // ---------------------------------------------------------------- 大招：蚀日
 
-    /** 演到第几秒；-1 是没在演 */
+    /** 蓄势，满 1 才放得出；打得越多攒得越快 */
+    float energy = 1;
+    private static final float TRICKLE = 0.02f;
+    /** 演到第几秒；-1 是没在演。时间轴和画面都是 {@link Eclipse} 那一套 */
     float rite = -1;
-    private float dark, riteX, riteY;
-    private int fallen;
-    static final int STARS = 46;
-    private static final float RISE = 0.75f, HANG = 1.75f, END = 3.5f;
+    private float dark, ultY;
+    private int beat;
+    private boolean cleft;
+    private final float[] stance = new float[Pose.COUNT];
+    /** 指尖点过的那一处（世界坐标），涟漪以它为心 */
+    float tapX, tapY;
 
-    void charge() {
-        if (!game.boss() && game.phase == Skim.PLAY && !game.titan.live) return;
+    void gain(float amount) {
+        if (rite < 0) energy = Math.min(1, energy + amount);
+    }
+
+    boolean canEclipse() {
         Runner h = game.hero;
-        if (game.ride.kind >= 0) return;
+        return energy >= 1 && rite < 0 && game.phase == Skim.PLAY && game.ride.kind < 0 && h.state != Runner.RIDE && h.state != Runner.DEAD && h.state != Runner.RISEN;
+    }
+
+    void eclipse() {
+        if (!canEclipse()) return;
+        Runner h = game.hero;
+        game.arms.cancel();
+        energy = 0;
         rite = 0;
-        fallen = 0;
-        riteX = h.x;
-        riteY = h.y;
+        beat = 0;
+        cleft = false;
+        ultY = Math.max(h.y + (h.grounded ? 128 : 30), game.footing + 128);
         h.board(Pose.ULT_RISE);
-        h.stiff = 10;
-        for (Peril p : game.perils) if (p.live && p.kind >= Peril.FIRE) p.live = false;
-        game.slow(0.45f, 0.5f);
-        game.lens.rush(0.12f);
-        game.jolt(0.5f, 3);
-        game.surge(1, 0, -600);
+        h.vy = 0;
+        game.surge(0.7f, -160, 520);
+        game.fx.kickOff(h.x, h.y + 6);
+        game.fx.ring(h.x, h.y, 200);
+        game.body.burst(h.x, h.y + 60, 30, 70, 90, 0.8f);
+        game.jolt(0.3f, 2);
         game.tune.play(Cue.RITE, 0);
     }
 
-    float zoom(float z) {
-        return rite < RISE ? 0.92f : rite < HANG ? 0.70f : 0.66f;
+    /** 天地间时间的流速 */
+    float flow() {
+        return rite < 0 ? 1 : Eclipse.flow(rite);
     }
 
-    private final float[] stance = new float[Pose.COUNT];
+    float zoom(float z) {
+        return rite < Eclipse.STOP ? 0.98f : rite < Eclipse.DRAW ? 0.90f : rite < Eclipse.SHUT ? 0.80f : 0.86f;
+    }
 
     private void rite(float dt) {
-        float was = rite;
-        rite += dt;
+        float t = rite += dt;
         Runner h = game.hero;
-        riteX += h.pace * dt;
-        float top = game.footing + 300;
-        h.vx = h.pace;
-        h.x = riteX;
-        h.y = M.lerp(riteY, top, 1 - (1 - M.smooth(0, RISE, rite)) * (1 - M.smooth(0, RISE, rite))) + 7 * M.sin(rite * 3);
+        h.vx = M.approach(h.vx, t < Eclipse.FLOW + 0.5f ? 0 : h.pace * 0.6f, 7, dt);
+        h.x += h.vx * dt;
+        h.y = M.approach(h.y, ultY + 5 * M.sin(t * 1.9f), 4.2f, dt);
         h.vy = 0;
-        Hero.ULT_CLIP.sample(rite < HANG ? rite * 1.0f : 1.66f + (rite - HANG) * 0.2f, stance);
+        Hero.ULT_CLIP.sample(t, stance);
         h.yaw = stance[Pose.YAW];
         h.stance = stance;
-        h.stiff = 18;
-        game.body.wings = Math.max(game.body.wings, 0.8f);
-        game.body.stir = Math.max(game.body.stir, 0.75f);
-        if (was < HANG && rite >= HANG) {
-            game.jolt(0.5f, 3);
-            game.surge(1, -200, 500);
-            game.tune.play(Cue.STAR, 0);
+        h.stiff = t > 2.98f && t < 3.2f ? 60 : t < 0.2f ? 12 : 26; // 除了拂袖那一下，都走得很柔
+        if (t < Eclipse.STOP + 0.06f) { // 指尖落定的那一处
+            Rig r = h.rig;
+            tapX = r.x(Rig.HAND_N) - r.oblX * r.z(Rig.HAND_N);
+            tapY = r.y(Rig.HAND_N) - Rig.OBL_Y * r.z(Rig.HAND_N);
         }
-        while (fallen < STARS && rite > landAt(fallen)) {
-            Titan b = game.titan;
-            float x = b.x + 170 * (M.hash(fallen * 5 + 1) - 0.5f), y = b.y + 190 * (M.hash(fallen * 7 + 3) - 0.5f);
-            game.motes.burst(Motes.SPARK, x, y, 5, 700, h.vx, 4, 0.4f, 0xFFFFF2D0, 0xFFC8B0FF);
-            if (b.live) b.hit(Math.max(1, Math.round(b.most * 0.34f / STARS)), x, y);
-            game.jolt(0.35f, fallen % 6 == 0 ? 1 : 0);
-            if (fallen % 3 == 0) game.tune.play(Cue.STAR, 1);
-            fallen++;
-        }
-        if (rite >= END) {
+        beats(t);
+        if (!cleft && t >= Eclipse.FLOW) cleave();
+        if (t >= Hero.ULT_TIME) {
             rite = -1;
-            game.scape.flashColor = 0xFFFFFFFF;
-            game.scape.flash = 0.8f;
-            Titan b = game.titan;
-            if (b.live) {
-                game.motes.ring(b.x, b.y, 620, 0.6f, 30, h.vx, 0xFFE8DCFF);
-                game.lens.wave(b.x, b.y, 300, 50);
-            }
-            game.jolt(1, 3);
-            h.alight(420);
-            game.tune.play(Cue.KILL, 1);
+            float g = game.road.ground(h.x + h.pace * 0.55f, h.y + 200);
+            if (g <= Road.NONE) game.lift(); // 脚下前头是空的：让影子托过去
+            else h.release(560);
+            h.guard = Math.max(h.guard, 1.8f);
         }
     }
 
-    private static float landAt(int i) {
-        return HANG + 0.30f + 1.15f * i / STARS;
-    }
-
-    /** 天黑下来，升起一轮大得过分的月亮 */
-    void night(Gfx g, float w, float h) {
-        if (dark < 0.01f) return;
-        g.rect(-60, -60, w + 60, h + 60, M.alpha(0xF2080518, dark));
-        float x = game.ox + 40, y = 300;
-        g.glow(x, y, 620 * dark, M.alpha(0x905038B0, dark), false);
-        float r = 206 * (0.6f + 0.4f * dark);
-        g.circle(x, y, r, M.alpha(0xFFDCD2FA, dark));
-        g.circle(x + 7, y - 6, r * 0.945f, M.alpha(0xFFE8E1FD, dark));
-        g.circle(x + 15, y - 13, r * 0.86f, M.alpha(0xFFF4F0FF, dark));
-        for (int i = 0; i < 9; i++) { // 月面上几块淡淡的海
-            float a = i * 2.4f, d = r * 0.68f * (float) Math.sqrt((i + 0.6f) / 9);
-            g.glow(x + M.cos(a) * d, y + M.sin(a) * d, r * (0.16f + 0.16f * M.hash(i * 3 + 1)), M.alpha(0x4C9A8AD0, dark), false);
-        }
-    }
-
-    private void stars(Gfx g, View v) {
-        if (rite < 0) return;
-        Mesh m = game.mesh.begin(g);
+    /** 时间重新流动，断了的东西这才断开 */
+    private void cleave() {
+        cleft = true;
+        Runner h = game.hero;
+        for (Mob m : game.mobs) if (m.live && m.x - h.x < 1500) game.strike(m, 9999);
+        for (Peril p : game.perils) if (p.live && (p.brittle() || p.kind >= Peril.FIRE) && p.x > h.x - 400 && p.x < h.x + 1600) game.shatter(p, false);
         Titan b = game.titan;
-        for (int i = 0; i < STARS; i++) {
-            float at = landAt(i), born = 0.55f + 0.9f * M.hash(i * 3 + 2);
-            if (rite < born || rite > at + 0.02f) continue;
-            float sx = game.hero.x - 520 + 1900 * M.hash(i * 17 + 4), sy = game.footing + 330 + 420 * M.hash(i * 19 + 8), go = M.clamp((rite - at + 0.26f) / 0.26f, 0, 1), e = go * go;
-            float tx = b.x + 170 * (M.hash(i * 5 + 1) - 0.5f), ty = b.y + 190 * (M.hash(i * 7 + 3) - 0.5f);
-            float x = v.sx(M.lerp(sx, tx, e), 0), y = v.sy(M.lerp(sy, ty, e), 0), show = M.smooth(born, born + 0.25f, rite), s = (10 + 12 * M.hash(i)) * show;
-            float dx = v.sx(tx, 0) - v.sx(sx, 0), dy = v.sy(ty, 0) - v.sy(sy, 0), d = M.hypot(dx, dy) + 1;
-            dx /= d;
-            dy /= d;
-            if (go <= 0) { // 还悬着：四角星，慢慢转成刃尖朝下
-                float tw = 1 + 0.25f * M.sin(rite * 9 + i);
-                m.haze(x, y, s * 3, s * 3, 0x60B8A0FF);
-                for (int k = 0; k < 4; k++) {
-                    float a = k * M.PI / 2, len = s * tw * (k % 2 == 1 ? 1.7f : 1);
-                    m.tri(x + M.cos(a) * len, y + M.sin(a) * len, x - M.sin(a) * s * 0.16f, y + M.cos(a) * s * 0.16f, x + M.sin(a) * s * 0.16f, y - M.cos(a) * s * 0.16f, 0xFFFFFFFF);
-                }
-            } else { // 坠下来：一柄拖着长尾的光刃
-                float len = 340 * M.sin(M.PI * M.clamp(0.12f + go * 0.88f, 0, 1)) + 50;
-                m.line(x - dx * len, y - dy * len, x, y, 0.5f, 15, 0x007A5CFF, 0xB07A5CFF);
-                m.line(x - dx * len * 0.8f, y - dy * len * 0.8f, x, y, 0.3f, 6, 0x00FFFFFF, 0xFFFFFFFF);
-                m.tri(x + dx * 36, y + dy * 36, x - dy * 8, y + dx * 8, x + dy * 8, y - dx * 8, 0xFFFFFFFF);
-            }
+        if (game.boss()) {
+            game.motes.ring(b.x, b.y, 620, 0.6f, 30, h.vx, 0xFFE8DCFF);
+            game.lens.wave(b.x, b.y, 300, 50);
+            b.hit(Math.round(b.most * 0.34f), b.x, b.y);
         }
-        m.end();
+        game.tune.play(Cue.KILL, 1);
+    }
+
+    /** 蚀日的几拍：三印、一点、涟漪漫过、崩开、合拢。震动、模糊都挂在拍子上 */
+    private void beats(float t) {
+        float swell = M.clamp((t - Eclipse.STOP) / Eclipse.SPREAD, 0, 1);
+        if (swell > 0.1f && swell < 1) {
+            game.jolt(0.18f + 0.42f * swell * swell, 0);
+            game.lens.rush(0.045f * swell * swell);
+        }
+        if (beat < 3 && t >= Eclipse.SEALS[beat]) {
+            beat++;
+            game.surge(0.22f, 0, 120);
+            game.shine(0.9f, 0.6f, -0.1f);
+            game.punch();
+            game.lens.blink(3.4f);
+            game.jolt(0, 1);
+            game.tune.play(Cue.STAR, 0);
+        } else if (beat == 3 && t >= Eclipse.STOP) { // 一指点破：极轻的一下，之后才地动山摇
+            beat++;
+            game.surge(0.30f, -160, 60);
+            game.lens.split(3);
+            game.punch();
+            game.jolt(0, 1);
+            game.tune.play(Cue.FREEZE, 0);
+        } else if (beat == 4 && t >= Eclipse.STOP + Eclipse.SPREAD * 0.93f) { // 涟漪撞上画面的边
+            beat++;
+            game.surge(1, -1000, 200);
+            game.lens.split(9);
+            game.lens.rush(0.13f);
+            game.jolt(0.95f, 3);
+        } else if (beat == 5 && t >= Eclipse.DRAW) {
+            beat++;
+            game.surge(0.8f, -420, 260);
+            game.lens.smear(130, -26);
+            game.jolt(0, 1);
+        } else if (beat == 6 && t >= Eclipse.TEAR) {
+            beat++;
+            game.surge(1, -1300, 300);
+            game.lens.still(0.05f);
+            game.lens.split(14);
+            game.lens.rush(0.17f);
+            game.punch();
+            game.jolt(1, 3);
+            game.tune.play(Cue.RIFT, 0);
+        } else if (beat == 7 && t >= Eclipse.SHUT) {
+            beat++;
+            game.lens.blink(3);
+        } else if (beat == 8 && t >= Eclipse.SHUT + Eclipse.CLOSE - 0.02f) { // 合拢：一声闷响
+            beat++;
+            game.surge(0.6f, 420, 60);
+            game.lens.rush(-0.16f);
+            game.lens.split(13);
+            game.lens.smear(-90, 18);
+            game.punch();
+            game.jolt(0.92f, 3);
+            game.tune.play(Cue.SHOCK, 0);
+        }
     }
 
     // ---------------------------------------------------------------- 更新
 
     void step(float dt) {
-        usedAge += dt;
-        gotAge += dt;
-        dark = M.approach(dark, rite >= 0 && rite < END - 0.15f ? 1 : 0, 5, dt);
+        for (int i = 0; i < SLOTS; i++) {
+            usedAge[i] += dt;
+            gotAge[i] += dt;
+        }
+        if (game.phase == Skim.PLAY) gain(TRICKLE * dt);
         if (rite >= 0) rite(dt);
+        dark = rite >= 0 ? Eclipse.dusk(rite) : M.approach(dark, 0, 5, dt);
         game.scape.gloom = Math.max(dark, game.titan.live ? 0.9f * game.titan.shade : 0);
         shots(dt);
         for (int i = 0; i < TEETH; i++) toothAge[i] += dt;
@@ -357,7 +398,7 @@ final class Knack {
                 boolean prey = game.boss();
                 for (Mob m : game.mobs) prey |= m.live && m.off < 1100;
                 if (prey) for (int i = 0; i < 2; i++) {
-                    Shot s = toss(twinX(i) + 30, twinY(i) + 76, 0.001f, 1);
+                    Shot s = toss(twinX(i) + 30, twinY(i) + 76, 0.001f, 3);
                     if (s != null) s.home = true;
                 }
                 if (twinLeft <= 0.4f) game.fx.burst(game.hero.x - 60, game.hero.y + 60, 12, 360, 16, 0.8f);
@@ -381,10 +422,10 @@ final class Knack {
             game.jolt(0.3f, 0);
         }
         for (Peril p : game.perils) if (p.live && p.brittle() && p.kind != Peril.BALL && p.x > from - 60 && p.x < riftX) game.shatter(p, true);
-        for (Mob m : game.mobs) if (m.live && m.x > from - 60 && m.x < riftX && m.hurtAge > 0.3f) game.strike(m, 3);
+        for (Mob m : game.mobs) if (m.live && m.x > from - 60 && m.x < riftX && m.hurtAge > 0.3f) game.strike(m, 36);
         Titan b = game.titan;
         if (game.boss() && b.x > from && b.x <= riftX) {
-            for (int i = 0; i < 6; i++) b.hit(3, b.x + game.rng.range(-70, 70), b.y + game.rng.range(-70, 70));
+            for (int i = 0; i < 6; i++) b.hit(9, b.x + game.rng.range(-70, 70), b.y + game.rng.range(-70, 70));
             game.jolt(0.8f, 3);
         }
         if (riftX > riftEnd) riftX = Road.NONE;
@@ -397,7 +438,7 @@ final class Knack {
             riftX += dx;
             riftEnd += dx;
         }
-        riteX += dx;
+        tapX += dx;
     }
 
     // ---------------------------------------------------------------- 绘制
@@ -410,11 +451,12 @@ final class Knack {
         return game.hero.y + (i == 0 ? 14 : 92) + 9 * M.sin(game.time * 2.7f + i * 3);
     }
 
+    /** 大招那一阵天色往下沉 */
+    void night(Gfx g, float w, float h) {
+        if (dark > 0.01f) g.rect(-60, -60, w + 60, h + 60, M.alpha(0xFF080414, dark * 0.9f));
+    }
+
     void behind(Gfx g, View v) {
-        if (rite >= 0) {
-            float x = v.sx(game.hero.x, 0), y = v.sy(game.hero.y + 70, 0);
-            g.glow(x, y, 260, M.alpha(0x80A890FF, dark), false);
-        }
         crystals(g, v);
         if (twinLeft > 0) for (int i = 0; i < 2; i++) {
             if (twinLives < 2 && i == 1) continue;
@@ -450,7 +492,6 @@ final class Knack {
     }
 
     void front(Gfx g, View v) {
-        stars(g, v);
         boolean any = false;
         for (Shot s : shots) any |= s.live;
         if (!any) return;
@@ -458,16 +499,6 @@ final class Knack {
         for (Shot s : shots) {
             if (!s.live) continue;
             float x = v.sx(s.x, 0), y = v.sy(s.y, 0), d = M.hypot(s.vx, s.vy) + 1, ux = s.vx / d, uy = -s.vy / d, k = s.big ? 1.35f : 1, len = Math.min(150, s.age * 1500 + 20) * k;
-            if (s.wave) {
-                float turn = (float) Math.atan2(uy, ux), grow = M.smooth(0, 0.12f, s.age);
-                m.push();
-                m.at(x - ux * 60, y - uy * 60, turn, grow, grow);
-                for (int q = 3; q >= 0; q--) m.arc(-14 * q, 0, 82, 30 - 5 * q, -1.15f, 1.15f, true, M.alpha(0xFF8A4CFF, 0.55f - 0.13f * q));
-                m.arc(2, 0, 88, 13, -1.05f, 1.05f, true, 0xFFE0CCFF);
-                m.arc(5, 0, 91, 5, -0.95f, 0.95f, true, 0xFFFFFFFF);
-                m.pop();
-                continue;
-            }
             m.line(x - ux * len, y - uy * len, x, y, 0.5f, 9 * k, 0x008A4CFF, 0xB08A4CFF);
             m.line(x - ux * len * 0.7f, y - uy * len * 0.7f, x, y, 0.3f, 3 * k, 0x00FFFFFF, 0xE0F0E0FF);
             // 刃：一枚细长的菱形，上亮下暗

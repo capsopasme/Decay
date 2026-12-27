@@ -22,6 +22,7 @@ public final class Host {
             if (god) s.hearts = 3;
             if (o.containsKey("pause") && t >= f("pause", 0) && !s.paused) { s.auto = false; s.sleep(); }
             long n0 = System.nanoTime(); s.update(dt); upd += System.nanoTime() - n0; ups++; t += dt;
+            if (f("calm", 0) > 0) s.arms.clear(); // 不出手，好看清敌人
             if (t >= next - 1e-4f) { begin.run(); s.render(g); end.accept(out + String.format("%03d", saved) + ".ppm"); int q = io.github.capsopasme.decay.app.Desktop.draws(); dr += q; drMax = Math.max(drMax, q); saved++; next += every; }
             else if (f("drawall", 0) > 0) { begin.run(); s.render(g); }
         }
@@ -53,7 +54,7 @@ public final class Host {
                 if (!called && call != null && t >= callAt) { called = true; for (String c : call.split(",")) s.summon(c); }
                 if (o.containsKey("rite") && !rited && t >= f("rite", 0)) { rited = true; s.summon("rite"); }
                 if (f("god", 0) > 0) s.hearts = 3;
-                if (s.knack.ready() && s.knack.gotAge > 1.2f && (s.boss() || i % 240 == 0)) s.knack.use();
+                if (s.knack.ready() && (s.boss() && i % 150 == 0 || i % 420 == 0)) s.knack.use();
                 s.update(1 / 60f); t += 1 / 60f;
                 s.tune.render(buf, 800);
                 if (t <= from) continue;

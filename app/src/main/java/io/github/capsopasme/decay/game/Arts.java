@@ -26,10 +26,10 @@ final class Arts {
         for (Combat.Blade b : c.blades) { // 气线先画，压在刃的下面
             if (b.phase != Combat.Blade.FLY) continue;
             float x = v.sx(b.x, 0), y = v.sy(b.y, 0), len = Math.min(Math.abs(b.x - b.fromX), b.needle ? 230 : 420) * Math.signum(b.vx);
-            float w = b.needle ? 2.2f : 6.5f;
-            batch.line(x, y, x - len, y, w * 1.9f, 0.4f, 0x8C2A1850, 0x002A1850);
-            batch.line(x, y, x - len * 0.82f, y, w * 0.8f, 0.3f, 0xE08A4CF4, 0x008A4CF4);
-            batch.line(x, y, x - len * 0.55f, y, w * 0.28f, 0.2f, 0xFFFBF6FF, 0x00FBF6FF);
+            float w = b.needle ? 2.2f : 6.5f, ux = M.cos(b.tilt), uy = M.sin(b.tilt); // 朝哪儿飞，气线就朝反着拖
+            batch.line(x, y, x - len * ux, y - len * uy, w * 1.9f, 0.4f, 0x8C2A1850, 0x002A1850);
+            batch.line(x, y, x - len * 0.82f * ux, y - len * 0.82f * uy, w * 0.8f, 0.3f, 0xE08A4CF4, 0x008A4CF4);
+            batch.line(x, y, x - len * 0.55f * ux, y - len * 0.55f * uy, w * 0.28f, 0.2f, 0xFFFBF6FF, 0x00FBF6FF);
         }
         batch.end();
         batch.begin(g, as.soft, false);
@@ -563,6 +563,14 @@ final class Arts {
                 g.glow(cx, y + 2, 7 * on, M.alpha(0xFFF2E4FF, on), true);
             }
         }
+    }
+
+    /** 只要那一面墨色底盘，图案由外头画（跑酷里捡来的技能） */
+    void dish(Gfx g, float x, float y, float r, int hue, float pop, boolean down) {
+        r *= (down ? 0.92f : 1) + 0.22f * pop * pop;
+        g.glow(x, y, r * (1.55f + 0.5f * pop), M.alpha(hue, 0.42f + 0.4f * pop), true);
+        cell(g, 0, x, y, r, 0xF6FFFFFF, 0x201C2A);
+        if (pop > 0.01f) loop(g, x, y, r * (1.05f + 0.45f * (1 - pop)), 2.4f * pop + 0.2f, M.alpha(0xFFFFFFFF, pop));
     }
 
     /** 大招键外圈的蓄力弧 */

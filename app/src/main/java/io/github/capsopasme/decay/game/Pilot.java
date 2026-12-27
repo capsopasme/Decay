@@ -26,8 +26,8 @@ final class Pilot {
         crouch -= dt;
         if (game.auto) {
             if (strikeRest < 0 && (game.boss() || game.inReach())) {
-                game.pressStrike();
-                strikeRest = game.boss() ? 1.1f : 0.18f;
+                game.arms.attack();
+                strikeRest = 0.12f;
             }
         }
         if (crouch <= 0) h.crouching = false;

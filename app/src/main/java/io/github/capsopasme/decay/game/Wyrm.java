@@ -7,9 +7,6 @@ package io.github.capsopasme.decay.game;
 final class Wyrm extends Titan {
     private static final int LUNGE = 0, BURROW = 1, BREATH = 2, SPEARS = 3, TAIL = 4;
     private static final float U = 56;
-    static final float[] CALM = Doll.skin(0x40384A, 0xEADFCE, 0x4A2A10, 0xF0B45A, 0x2A2236, 0x7A6A86, 0xB4A4F0, 0xFF6A22),
-            RAGE = Doll.skin(0x2E3452, 0xE6F0FF, 0x4A2A10, 0xF0B45A, 0x1C1E38, 0x5A6AA6, 0x9CC8FF, 0x7AB8FF);
-    private final float[] skin = new float[24];
 
     /** 头走过的路；身子一节节跟着 */
     private static final int PATH = 620, LINKS = 21;
@@ -281,37 +278,48 @@ final class Wyrm extends Titan {
         ba = 0;
     }
 
+    private final float[] spine = new float[32], rear = new float[20], lash = new float[26];
+
+    /** 从头后头 from 到 to 这一段身子走过的路，换成单位坐标 */
+    private void trace(float[] line, int n, float from, float to) {
+        for (int i = 0; i < n; i++) {
+            along(M.lerp(from, to, i / (n - 1f)));
+            line[i * 2] = (bx - x) / U;
+            line[i * 2 + 1] = (by - y) / U + 0.10f * M.sin(age * 2 - i * 0.55f);
+        }
+    }
+
     @Override
     void draw(Gfx g, View v) {
         float c = act >= 0 && at < wind ? charge : charge * 0.7f, sx = v.sx(x, 0), sy = v.sy(y, 0), melt = melt();
-        Doll.blend(CALM, RAGE, fury, skin);
         int hot = M.mix(0xFFFF6A22, 0xFF6AA8FF, fury);
         g.glow(sx + 120, sy, 420, M.alpha(M.alpha(hot, 0.34f), 1 - melt), false);
-        Doll d = game.doll.begin(g, sx, sy, U, game.worldTime, skin);
-        d.charge = 0.25f + 0.75f * c;
+        Puppet d = game.puppet.begin(g, Puppet.WYRM, sx, sy, U);
+        d.charge = 0.6f * c;
         d.flash = flash * 0.4f;
         d.melt = melt;
-        for (int i = LINKS - 1; i >= 0; i--) {
-            float u = i / (LINKS - 1f), k = (0.98f - 0.70f * u) * (i < 2 ? 0.62f + 0.12f * i : 1);
-            along((26 + i * 45) * (1 - 0.12f * u));
-            d.push();
-            d.at((bx - x) / U, (by - y) / U, M.clamp(ba, -1.9f, 1.9f) + 0.05f * M.sin(age * 2 - i * 0.5f), k, k * (i > LINKS - 5 ? 0.7f : 1));
-            if (i == LINKS - 1) {
-                d.at(0, 0, 0, 1.6f, 1.6f);
-                d.put(Limb.S_TAIL, 0.85f);
-            } else d.put(Limb.S_VERT, 1 - 0.22f * u);
-            d.pop();
-        }
+        d.alpha = 1 - M.smooth(0.55f, 1, melt);
+        // 从尾到头：尾刃、细的后半截脊、带肋的前半截脊
+        along(690);
+        float tx = (bx - x) / U, ty = (by - y) / U, ta = M.clamp(ba, -1.9f, 1.9f);
+        d.push();
+        d.at(tx, ty, ta + 0.37f + 0.12f * M.sin(age * 2.4f), 0.52f, 0.52f);
+        d.put(PuppetArt.S_TAIL, 0.85f);
+        d.pop();
+        trace(rear, 10, 420, 700);
+        d.strip(PuppetArt.S_SPINE2, rear, 10, 0.80f, true, 0.86f);
+        trace(spine, 16, 34, 450);
+        d.strip(PuppetArt.S_SPINE, spine, 16, 0.78f, true, 1);
         along(52);
         float nod = M.clamp(ba, -1.0f, 1.0f) * 0.72f + (act == LUNGE && at < wind ? -0.45f * c : 0) + (act == BREATH ? at < wind ? -0.62f * M.smooth(0.05f, 0.45f, at / wind) + 0.75f * M.smooth(0.62f, 0.95f, at / wind) : aim == LOW ? 0.16f : 0.06f : 0);
         d.push();
-        d.at(-0.55f, 0.05f, nod, 0.98f, 0.98f);
+        d.at(-0.55f, 0.05f, nod);
         d.push();
-        d.at(-0.40f, -0.02f, gape);
-        d.put(Limb.S_JAW);
+        d.at(0.70f, -0.09f, gape - 0.34f);
+        d.put(PuppetArt.S_JAW, 0.92f);
         d.pop();
-        d.put(Limb.S_SKULL);
-        float ex = d.sx(-1.12f, 0.50f), ey = d.sy(-1.12f, 0.50f), mx = d.sx(-2.5f, -0.3f), my = d.sy(-2.5f, -0.3f);
+        d.put(PuppetArt.S_SKULL);
+        float ex = d.sx(-1.14f, 0.49f), ey = d.sy(-1.14f, 0.49f), mx = d.sx(-2.5f, -0.3f), my = d.sy(-2.5f, -0.3f);
         d.pop();
         d.end();
         if (melt > 0) return;
@@ -343,19 +351,18 @@ final class Wyrm extends Titan {
             float s = M.clamp((at - wind + 0.07f) / 0.24f, 0, 1);
             game.gear.streak(g, v.sx(ox + 760, 0), sy, sx - 160, sy, 46, M.mix(0xFFFF5A1C, 0xFF5A9CFF, fury), 0xFFFFF2DC, 1 - M.smooth(0.6f, 1, s));
         }
-        Doll d = game.doll.begin(g, sx, sy, U, game.worldTime, skin);
+        Puppet d = game.puppet.begin(g, Puppet.WYRM, sx, sy, U);
         d.charge = act == TAIL ? 0.3f + 0.7f * M.clamp(at / wind, 0, 1) : 0;
-        int n = 9;
-        for (int i = n - 1; i >= 0; i--) { // 一节节脊骨从右边伸过来
-            float u = i / (n - 1f), px = 1.1f + i * 1.02f, py = 3.4f * u * u + 0.5f * M.sin(age * 3 - i * 0.7f) * u;
-            d.push();
-            d.at(px, py, 0.75f * u + 0.1f, 0.62f + 0.30f * u, (0.62f + 0.30f * u) * 0.72f);
-            d.put(Limb.S_VERT, 0.8f);
-            d.pop();
+        int n = 13;
+        for (int i = 0; i < n; i++) { // 一截脊从右边伸过来：远处（身子那头）粗，近刃处细
+            float u = 1 - i / (n - 1f);
+            lash[i * 2] = 0.5f + u * 9.0f;
+            lash[i * 2 + 1] = 3.4f * u * u + 0.5f * M.sin(age * 3 - i * 0.6f) * u;
         }
+        d.strip(PuppetArt.S_SPINE, lash, n, -0.56f, true, 0.85f);
         d.push();
-        d.at(0.8f, 0.1f, go ? 0 : 0.10f * M.sin(age * 7), -1.05f, 1.05f);
-        d.put(Limb.S_TAIL);
+        d.at(0.8f, 0.1f, go ? 0 : 0.10f * M.sin(age * 7), -0.95f, 0.95f);
+        d.put(PuppetArt.S_TAIL);
         d.pop();
         d.end();
         g.glow(sx - 110, sy, 90, M.alpha(M.mix(0x90FF6A22, 0x906AA8FF, fury), tailOut), false);

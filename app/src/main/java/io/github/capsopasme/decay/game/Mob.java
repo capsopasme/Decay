@@ -61,7 +61,7 @@ final class Mob {
         seed = rng.next();
         tempo = 1 + 0.26f * Math.min(1.1f, heat);
         off = 1350;
-        hp = most = elite() ? 5 + Math.round(3 * this.heat) : 1;
+        hp = most = elite() ? 110 + Math.round(60 * this.heat) : 1;
         left = kind == LAMP ? 2 + (heat > 0.4f ? 1 : 0) : elite() ? 7 : 1;
         hold = kind == WARDEN ? 500 : kind == REAPER ? 480 : 610 + rng.range(-20, 50);
         lift = kind == KITE ? 300 : kind == LAMP ? 210 : kind == WARDEN ? 760 : kind == REAPER ? 420 : 0;
@@ -538,12 +538,11 @@ final class Mob {
     // ---------------------------------------------------------------- 模样
 
     static final float[] IRON = Doll.skin(0x16121E, 0x5E5468, 0x46240E, 0xFFBE5A, 0x2E070D, 0xA8242A, 0xA296E0, 0xFF6A22),
-            IVORY = Doll.skin(0x383044, 0xE6DACC, 0x46240E, 0xFFC464, 0x120E22, 0x4A4070, 0xB0A0F0, 0xFF6A22),
             FEATHER = Doll.skin(0x120F1A, 0x4A4258, 0x46240E, 0xF0B050, 0x4A3E44, 0xF0E4D2, 0xA49AE6, 0xFF6A22),
             SHELL = Doll.skin(0x1C1622, 0x6A5C70, 0x4A240C, 0xFFB850, 0x3A1016, 0xB03A30, 0xB0A2EC, 0xFF6A22);
     private float phase;
 
-    void draw(Gfx g, Doll d, View v, Mesh m, Gear gear, float time) {
+    void draw(Gfx g, Doll d, Puppet q, View v, Mesh m, Gear gear, float time) {
         if (!live) return;
         float sx = v.sx(x, 0), sy = v.sy(y, 0), c = glow;
         phase = frozen ? 0 : age;
@@ -560,11 +559,11 @@ final class Mob {
                 break;
             case WARDEN:
                 if (state == GO) trail(g, gear, v);
-                knight(g, d, sx, sy, c, time);
+                knight(g, q, sx, sy, c);
                 break;
             default:
                 if (state == GO) trail(g, gear, v);
-                shade(g, d, v, gear, sx, sy, c, time);
+                shade(g, q, v, gear, sx, sy, c);
         }
         if (state == WIND) glint(g, m, sx, sy);
     }
@@ -689,72 +688,122 @@ final class Mob {
     // ---- 戟卫
 
     private static final float U = 41;
+    /** 脚踝离地多高；腿和胳膊两节各多长 */
+    private static final float ANKLE = 0.30f, THIGH = 1.41f, SHIN = 1.31f, UPPER = 0.86f, FORE = 1.52f;
 
-    private void knight(Gfx g, Doll d, float sx, float sy, float c, float time) {
-        float squat = pose[SQUAT], breath = 0.05f * M.sin(phase * 2.2f), hip = 2.95f - squat + breath, wind = -0.10f - 0.10f * M.sin(phase * 1.3f);
-        g.glow(sx - 10, sy - 170, 150 + 60 * c, M.alpha(0x60FF5A1C, 0.25f + 0.75f * c), false);
-        d.begin(g, sx, sy, U, time, IRON);
-        d.charge = c;
-        d.flash = flash * 0.55f;
-        d.at(0, hip, 0);
-        float lean = pose[LEAN];
-        d.push();
-        d.at(0, 0, lean);
-        // 背后一领破披风
-        for (int i = 0; i < 3; i++) d.rag(0.95f - 0.42f * i, 1.95f, 0.10f - 0.10f * i - lean, 0.86f + 0.05f * i, 0.62f, phase * 3.2f + i * 1.3f, 0.16f, wind, 0.55f);
-        d.pop();
-        for (int i = 0; i < 6; i++) { // 袍裾：里头几条压暗，外头几条亮
-            int q = i < 3 ? i * 2 - 2 : (i - 3) * 2 - 2;
-            boolean in = i < 3;
-            d.rag(q * 0.23f + (in ? 0.12f : 0), 0.02f, q * 0.10f + lean * 0.4f, (0.66f - 0.12f * squat + (in ? 0.02f : 0)) * (1 + 0.04f * q), 0.44f, phase * 3.6f + i * 1.1f, 0.13f, wind * 1.6f, in ? 0.5f : 0.95f);
-        }
-        d.at(0, 0, lean);
+    /** 背上的号旗：旗面一阵阵地鼓 */
+    private final Puppet.Warp flag = q -> {
+        float out = Math.max(0, q[0] - 0.12f), wave = M.sin(phase * 5 - out * 2.4f + q[1] * 0.8f);
+        q[1] += 0.11f * out * wave;
+        q[0] += 0.04f * out * M.sin(phase * 3 + q[1] * 1.5f);
+        q[2] = out > 0 ? 0.86f + 0.14f * wave : 1;
+    };
+
+    private void knight(Gfx g, Puppet p, float sx, float sy, float c) {
+        float squat = pose[SQUAT], breath = 0.05f * M.sin(phase * 2.2f), hip = 2.95f - squat + breath, lean = pose[LEAN], air = M.clamp(lift / 220, 0, 1);
+        g.glow(sx - 10, sy - 170, 150 + 60 * c, M.alpha(0x50FF5A1C, 0.2f + 0.8f * c), false);
+        p.begin(g, Puppet.KNIGHT, sx, sy, U);
+        p.charge = c;
+        p.flash = flash * 0.55f;
+        p.at(0, hip, 0);
         // 戟在哪儿：两只手都握在杆上
-        float gx = pose[GX], gy = pose[GY], an = pose[ANG], kx = pose[KX], ca = M.cos(an) * kx, sa = M.sin(an) * kx, far = act == THRUST ? 0.95f : 1.15f;
+        float gx = pose[GX], gy = pose[GY] - 0.2f, an = pose[ANG], kx = pose[KX], ca = M.cos(an) * kx, sa = M.sin(an) * kx, far = act == THRUST ? 0.95f : 1.15f;
         float nx = gx - 0.55f * ca, ny = gy - 0.55f * sa, fx = gx + far * ca, fy = gy + far * sa;
-        arm(d, -0.62f, 1.74f, fx, fy, -1, 0.55f);
-        d.put(Limb.W_CHEST);
-        d.push();
-        d.at(-0.12f, 2.02f, -lean * 0.7f + pose[NOD] + 0.03f * M.sin(phase * 2.2f + 1));
-        d.put(Limb.W_HELM);
-        eyeX = d.sx(-0.45f, 0.7f);
-        eyeY = d.sy(-0.45f, 0.7f);
-        d.pop();
-        d.push();
-        d.at(gx, gy, an, Math.abs(kx) < 0.08f ? 0.08f : kx, 1);
-        d.put(Limb.W_GLAIVE);
-        tipX = d.sx(3.3f, -0.9f);
-        tipY = d.sy(3.3f, -0.9f);
-        d.pop();
-        arm(d, 0.52f, 1.70f, nx, ny, -1, 1);
-        d.end();
-        g.glow(eyeX, eyeY, 16 + 22 * c, 0xA0FF7A2A, false);
+        p.push(); // 背后：号旗和两幅红帔
+        p.at(0, 0, lean);
+        p.push();
+        p.at(0.50f, 0.95f, -0.12f - lean * 0.5f);
+        p.grid(PuppetArt.K_BANNER, 8, 9, flag);
+        p.pop();
+        for (int i = 0; i < 2; i++) drape(p, PuppetArt.K_CLOTH, 0.25f + 0.35f * i, 1.55f - 0.12f * i, 0.55f + 0.20f * i - lean, 0.92f - 0.1f * i, 0.95f, 0.16f, phase + i * 1.9f, 0.75f + 0.25f * i);
+        arm(p, -0.42f, 1.40f, fx, fy, 0.55f);
+        p.pop();
+        // 两条腿：脚钉在地上，一沉膝盖就往前顶；腾空收起来
+        float wide = 0.30f * Math.min(1, squat), down = -hip + ANKLE + air * 0.9f;
+        leg(p, 0.42f, 0.72f + wide - 0.3f * air, down, 0.60f);
+        leg(p, -0.18f, -0.52f - wide + 0.25f * air, down, 1);
+        p.push();
+        p.at(0, 0, lean);
+        p.put(PuppetArt.K_TORSO);
+        p.pop();
+        p.push();
+        p.at(0.02f, 0.20f, lean * 0.5f + 0.02f * M.sin(phase * 2.4f));
+        p.at(0, 0, 0, 0.86f, 0.84f - 0.10f * Math.min(1, squat));
+        p.put(PuppetArt.K_SKIRT);
+        p.pop();
+        p.at(0, 0, lean);
+        p.push();
+        p.at(-0.06f, 1.62f, -lean * 0.7f + pose[NOD] + 0.03f * M.sin(phase * 2.2f + 1));
+        p.put(PuppetArt.K_HEAD);
+        eyeX = p.sx(-0.47f, 0.45f);
+        eyeY = p.sy(-0.47f, 0.45f);
+        p.pop();
+        p.push();
+        p.at(gx, gy, an, Math.abs(kx) < 0.08f ? 0.08f : kx, 1);
+        p.put(PuppetArt.K_GLAIVE);
+        tipX = p.sx(4.5f, 0);
+        tipY = p.sy(4.5f, 0);
+        p.pop();
+        arm(p, 0.50f, 1.36f, nx, ny, 1);
+        p.end();
+        g.glow(eyeX, eyeY, 14 + 22 * c, 0xB0FF5A2A, false);
     }
 
-    private void arm(Doll d, float x, float y, float hx, float hy, float side, float shade) {
-        float k = 0.98f;
-        d.reach(x, y, hx, hy, 1.35f * k, 1.20f * k, side);
-        d.bone(Limb.W_ARM, x, y, d.ex, d.ey, k, shade);
-        d.bone(Limb.W_FORE, d.ex, d.ey, d.hx, d.hy, k, shade);
-        d.push();
-        d.at(x, y + 0.02f, 0.12f * side * -1, 0.92f, 0.92f);
-        d.put(Limb.W_PAUL, shade);
-        d.pop();
+    private void leg(Puppet p, float x, float fx, float fy, float shade) {
+        p.reach(x, 0.05f, fx, fy, THIGH, SHIN, -1);
+        float kx = p.ex, ky = p.ey, tx = p.hx, ty = p.hy;
+        p.bone(PuppetArt.K_THIGH, x, 0.05f, kx, ky, shade, false);
+        p.bone(PuppetArt.K_SHIN, kx, ky, tx, ty, shade, false);
+    }
+
+    private void arm(Puppet p, float x, float y, float hx, float hy, float shade) {
+        p.reach(x, y, hx, hy, UPPER, FORE, -1);
+        float ex = p.ex, ey = p.ey, tx = p.hx, ty = p.hy;
+        p.bone(PuppetArt.K_UARM, x, y, ex, ey, shade, false);
+        p.bone(PuppetArt.K_FARM, ex, ey, tx, ty, shade, false);
+        p.push();
+        p.at(x + 0.02f, y + 0.05f, 0, 0.92f, 0.92f);
+        p.put(PuppetArt.K_PAUL, shade);
+        p.pop();
+    }
+
+    private final float[] hang = new float[18];
+
+    /** 一幅从 (x,y) 垂下来的布：dir 是垂的方向（0 朝下，正的往右飘），越往下摆得越开 */
+    private void drape(Puppet p, int part, float x, float y, float dir, float long_, float wide, float wave, float time, float shade) {
+        int n = 9;
+        float step = p.height(part) * long_ / (n - 1), px = x, py = y;
+        for (int i = 0; i < n; i++) {
+            hang[i * 2] = px;
+            hang[i * 2 + 1] = py;
+            float w = i / (n - 1f), a = dir + wave * (0.2f + w) * M.sin(time * 3.2f - w * 4.2f);
+            px += M.sin(a) * step;
+            py -= M.cos(a) * step;
+        }
+        p.strip(part, hang, n, wide, false, shade);
     }
 
     // ---- 镰
 
-    private void shade(Gfx g, Doll d, View v, Gear gear, float sx, float sy, float c, float time) {
-        float fade = 1 - gone, bob = 0.06f * M.sin(phase * 2.4f);
+    /** 袍摆：往后飘，越往下摆得越大 */
+    private final Puppet.Warp robe = q -> {
+        float deep = Math.max(0, -q[1]), wave = M.sin(phase * 3.1f - deep * 1.7f + q[0]);
+        q[0] += 0.10f * deep + 0.07f * deep * wave;
+        q[2] = 0.90f + 0.10f * wave;
+    };
+
+    private void shade(Gfx g, Puppet p, View v, Gear gear, float sx, float sy, float c) {
+        float fade = 1 - gone, bob = 0.06f * M.sin(phase * 2.4f), lean = pose[LEAN];
         if (gone > 0.05f) g.glow(sx, sy - 110, 170, M.alpha(0xC0180E30, M.sin(M.PI * M.clamp(gone, 0, 1))), false);
-        g.glow(sx, sy - 120, 150 + 60 * c, M.alpha(0x70FF5A1C, (0.2f + 0.8f * c) * fade), false);
-        d.begin(g, sx, sy, U, time, IVORY);
-        d.charge = c;
-        d.flash = flash * 0.55f;
-        d.melt = gone;
-        d.at(0, 1.75f + bob, pose[LEAN]);
-        float wind = -0.55f;
-        for (int i = 0; i < 6; i++) d.rag(1.0f - 0.36f * i, 1.86f, 0.40f - 0.16f * i, 0.90f + 0.10f * M.hash(i), 0.56f, phase * 3.1f + i * 1.7f, 0.22f, wind, 0.42f);
+        g.glow(sx, sy - 120, 150 + 60 * c, M.alpha(0x60FF5A1C, (0.15f + 0.85f * c) * fade), false);
+        g.glow(sx + 20, sy - 110, 130, M.alpha(0x408A70D8, fade), false); // 垫一层冷光，黑袍在夜里也看得清
+        p.begin(g, Puppet.REAPER, sx, sy, U);
+        p.charge = c;
+        p.flash = flash * 0.55f;
+        p.alpha = fade;
+        p.at(0, 1.75f + bob, 0);
+        for (int i = 0; i < 4; i++) drape(p, i % 2 == 0 ? PuppetArt.R_CLOTH : PuppetArt.R_RIBBON, 0.45f - 0.18f * i, 1.55f - 0.30f * i, 0.95f + 0.16f * i, 0.66f + 0.10f * M.hash(i), 0.85f, 0.22f, phase + i * 1.7f, 0.60f + 0.10f * i);
+        p.at(0, 0, lean);
         float gx = pose[GX], gy = pose[GY], an = pose[ANG], kx = pose[KX], ca = M.cos(an) * kx, sa = M.sin(an) * kx;
         boolean bare = thrown;
         float nx = gx - 0.35f * ca, ny = gy - 0.35f * sa, fx = gx + 1.0f * ca, fy = gy + 1.0f * sa;
@@ -764,61 +813,67 @@ final class Mob {
             fx = -1.6f;
             fy = 0.9f;
         }
-        sleeve(d, -0.55f, 1.72f, fx, fy, 0.5f);
-        d.put(Limb.R_RIBS);
-        for (int i = 0; i < 4; i++) d.rag(0.85f - 0.40f * i + (i == 3 ? -0.25f : 0), 1.80f - 0.02f * i, 0.30f - 0.20f * i, 0.78f + 0.12f * M.hash(i + 9), i == 2 ? 0.30f : 0.50f, phase * 3.5f + i * 1.9f, 0.20f, wind, i == 2 ? 0.7f : 1);
-        d.push();
-        d.at(-0.02f, 2.10f, -pose[LEAN] * 0.6f + pose[NOD] + 0.04f * M.sin(phase * 1.9f), 0.96f, 0.96f);
-        d.put(Limb.R_HOOD);
-        eyeX = d.sx(-0.48f, 0.68f);
-        eyeY = d.sy(-0.48f, 0.68f);
-        d.pop();
+        sleeve(p, -0.45f, 1.62f, fx, fy, bare, 0.62f);
+        p.push();
+        p.at(0.02f, 0.28f, -lean * 0.5f);
+        p.at(0, 0, 0, 0.84f, 0.84f);
+        p.grid(PuppetArt.R_SKIRT, 7, 8, robe);
+        p.pop();
+        p.put(PuppetArt.R_BODY);
+        p.push();
+        p.at(-0.04f, 2.02f, -lean * 0.6f + pose[NOD] + 0.04f * M.sin(phase * 1.9f));
+        p.put(PuppetArt.R_HOOD);
+        eyeX = p.sx(-0.48f, 0.68f);
+        eyeY = p.sy(-0.48f, 0.68f);
+        p.pop();
         if (!bare) {
-            d.push();
-            d.at(gx, gy, an, kx, 1);
-            d.put(Limb.R_SCYTHE);
-            tipX = d.sx(0.4f, 0.2f);
-            tipY = d.sy(0.4f, 0.2f);
-            d.pop();
+            p.push();
+            p.at(gx, gy, an, Math.abs(kx) < 0.08f ? 0.08f : kx, 1);
+            p.put(PuppetArt.R_SCYTHE);
+            tipX = p.sx(3.0f, 0.1f);
+            tipY = p.sy(3.0f, 0.1f);
+            p.pop();
         }
-        sleeve(d, 0.60f, 1.70f, nx, ny, 1);
-        d.end();
+        sleeve(p, 0.50f, 1.62f, nx, ny, bare, 1);
+        p.end();
         if (bare) {
             float bx = v.sx(x - off + bladeX, 0), by = v.sy(y - lift + bladeY, 0);
             g.glow(bx, by, 170, 0xA0FF5A20, false);
             for (int i = 0; i < 2; i++) gear.slash(g, bx, by, 128, 100, -spin + i * M.PI + 0.4f, -2.3f, 0xFFFF5A20, 0xFFFFF0D0, 0.7f, 1);
-            d.begin(g, bx, by, U * 0.72f, time, IVORY);
-            d.charge = 1;
+            p.begin(g, Puppet.REAPER, bx, by, U * 0.72f);
+            p.charge = 1;
             for (int i = 3; i >= 0; i--) {
-                d.push();
-                d.at(0, 0, spin * 1.0f - i * 0.30f, 1, 0.80f);
-                d.at(-1.6f, 0, 0);
-                d.alpha = 1;
-                d.put(Limb.R_SCYTHE, 1 - 0.24f * i);
-                d.pop();
+                p.push();
+                p.at(0, 0, spin * 1.0f - i * 0.30f, 1, 0.80f);
+                p.at(-0.4f, 0, 0);
+                p.put(PuppetArt.R_SCYTHE, 1, 1 - 0.24f * i);
+                p.pop();
             }
-            d.end();
+            p.end();
             tipX = bx;
             tipY = by;
         }
-        g.glow(eyeX, eyeY, (12 + 20 * c) * fade, 0xA0FF7A2A, false);
+        g.glow(eyeX, eyeY, (12 + 20 * c) * fade, 0xC0FF6A2A, false);
     }
 
     private final float[] cuff = new float[14];
 
-    private void sleeve(Doll d, float x, float y, float hx, float hy, float shade) {
+    private void sleeve(Puppet p, float x, float y, float hx, float hy, boolean bare, float shade) {
         float dx = hx - x, dy = hy - y, l = M.hypot(dx, dy) + 1e-4f;
         for (int i = 0; i < 7; i++) {
             float u = i / 6f;
-            cuff[i * 2] = x + dx * u * 0.94f;
-            cuff[i * 2 + 1] = y + dy * u * 0.94f - 0.42f * M.sin(M.PI * u) + 0.03f * M.sin(phase * 6 - i);
+            cuff[i * 2] = x + dx * u * 0.92f;
+            cuff[i * 2 + 1] = y + dy * u * 0.92f - 0.34f * M.sin(M.PI * u) + 0.03f * M.sin(phase * 6 - i);
         }
-        d.push();
-        d.at(hx, hy, (float) Math.atan2(dx, -dy), 0.82f, 0.82f);
-        d.at(0, 0.38f, 0);
-        d.put(Limb.R_CLAW, shade);
-        d.pop();
-        d.strip(Limb.RAG, cuff, 7, 0.40f + 0.02f * l, false, shade);
+        drape(p, PuppetArt.R_RIBBON, cuff[6], cuff[7], 0.55f, 0.42f, 0.9f, 0.25f, phase * 1.2f + x, shade * 0.9f); // 肘上垂下来的一截
+        p.strip(PuppetArt.R_SLEEVE, cuff, 7, 0.62f, false, shade);
+        if (bare) p.bone(PuppetArt.R_OPEN, hx, hy, hx + dx / l, hy + dy / l - 0.3f, shade, false);
+        else {
+            p.push();
+            p.at(hx, hy, 0);
+            p.put(PuppetArt.R_GRIP, shade);
+            p.pop();
+        }
     }
 
     // ---- 刀光

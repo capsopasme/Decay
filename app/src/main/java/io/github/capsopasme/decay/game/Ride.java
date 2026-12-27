@@ -185,11 +185,11 @@ final class Ride {
         beat = 0.52f;
         combo = (combo + 1) % 3;
         Runner h = game.hero;
-        h.slash();
+        h.art(Arms.MELEE, combo);
         game.blades.huge(combo == 2 ? 0 : combo, h.x - 60, h.y - 40, h.vx * 1.05f, 3.3f);
         for (Peril p : game.perils) if (p.live && p.brittle() && !p.back && p.x > h.x - 120 && p.x < h.x + 820) game.shatter(p, true);
-        for (Mob m : game.mobs) if (m.live && m.x < h.x + 820 && m.x > h.x - 100) game.strike(m, 3);
-        if (game.boss()) game.titan.hit(7, game.titan.x - 60, game.titan.y);
+        for (Mob m : game.mobs) if (m.live && m.x < h.x + 820 && m.x > h.x - 100) game.strike(m, 36);
+        if (game.boss()) game.titan.hit(21, game.titan.x - 60, game.titan.y);
         game.jolt(0.55f, 2);
         game.lens.wave(h.x + 320, h.y + 120, 260, 14);
         game.tune.play(Cue.SLASH, 4);
