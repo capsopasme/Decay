@@ -1,0 +1,9 @@
+{'atlas':{
+ 's_moor':[('k_a_arch',1,75),('k_a_ring',1,45),('k_a_mono',.9,47),('k_a_tree',.9,22),('k_a_isle0',1,211),('k_a_isle1',1,260),('k_a_isle2',1,309)],
+ 's_sea':[('k_b_hand',1,90),('k_b_aqua',.95,40),('k_b_spire',.9,21),('k_b_isle0',1,178),('k_b_isle1',1,197),('k_b_isle2',1,226)],
+ 's_glow':[('k_c_shroom',1,34),('k_c_tuft',.9,8),('k_c_fern',.9,8),('k_c_isle0',1,170),('k_c_isle1',1,177),('k_c_isle2',1,207)],
+ 's_frost':[('k_d_crystal',1,30),('k_d_shard',.9,20),('k_d_pine',1,16),('k_d_wave',1,40),('k_d_isle0',1,207),('k_d_isle1',1,238),('k_d_isle2',1,266)],
+ 's_cloud':[('cloud0',1,30),('cloud1',1,30),('cloud2',1,30),('cloud3',1,30)]},
+ 'tile':{'moor_far_t':'k_a_range0','moor_mid_t':'k_x_mesa','moor_hill_t':'k_a_hills','moor_rock_t':'k_a_cliff','moor_edge_t':'a_edge',
+  'sea_far_t':'k_b_isles','sea_mid_t':'k_b_isles2','sea_edge_t':'b_edge','glow_far_t':'k_c_far','glow_mid_t':'k_c_mid','glow_rock_t':'k_c_roots','glow_edge_t':'c_edge',
+  'frost_far_t':'k_d_alp','frost_mid_t':'k_d_alp2','frost_rock_t':'k_d_ice','frost_edge_t':'d_edge'}}

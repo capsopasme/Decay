@@ -1,11 +1,12 @@
 package io.github.capsopasme.decay.game;
 
 /**
- * 脚下的路：一块接一块往右铺，走过的收掉。山地一直实到云海底下；其余的只有顶上一层，可以从底下穿上来，
- * 所以同一处能叠好几层路：地面、半空的浮岛、云上。
+ * 脚下的路：一块接一块往右铺，走过的收掉。山地一直实到底；其余的只有顶上一层，可以从底下穿上来，
+ * 所以同一处能叠好几层路。
  */
 final class Road {
-    static final int HILL = 0, ROOF = 1, CLOUD = 2, POLE = 3, DRUM = 4, ISLE = 5, BRIDGE = 6, BAMBOO = 7;
+    /** 山地；浮岛；弹人的花；悬在空中的光带（踩上去就滑）；一踩就塌的 */
+    static final int HILL = 0, ISLE = 1, SPRING = 2, RAIL = 3, CRUMB = 4;
     private static final int MOST = 150, NODES = 20, GUSTS = 14;
 
     static final class Slab {
@@ -16,6 +17,8 @@ final class Road {
         final float[] x = new float[NODES], y = new float[NODES], m = new float[NODES];
         /** 踩上去往下一沉，再弹回来 */
         float press, pressV;
+        /** 塌的那种：挨了踩多久、往下掉了多少 */
+        float worn = -1, drop, dropV;
 
         private int seg(float px) {
             int k = 0;
@@ -24,11 +27,11 @@ final class Road {
         }
 
         float at(float px) {
-            if (n < 2 || px <= x[0]) return y[0];
-            if (px >= x[n - 1]) return y[n - 1];
+            if (n < 2 || px <= x[0]) return y[0] - drop;
+            if (px >= x[n - 1]) return y[n - 1] - drop;
             int k = seg(px);
             float h = x[k + 1] - x[k], u = (px - x[k]) / h, u2 = u * u, u3 = u2 * u;
-            return y[k] * (2 * u3 - 3 * u2 + 1) + y[k + 1] * (3 * u2 - 2 * u3) + h * (m[k] * (u3 - 2 * u2 + u) + m[k + 1] * (u3 - u2));
+            return y[k] * (2 * u3 - 3 * u2 + 1) + y[k + 1] * (3 * u2 - 2 * u3) + h * (m[k] * (u3 - 2 * u2 + u) + m[k + 1] * (u3 - u2)) - drop;
         }
 
         float slope(float px) {
@@ -100,7 +103,8 @@ final class Road {
         s.kind = kind;
         s.n = 0;
         s.seed = seed;
-        s.press = s.pressV = 0;
+        s.press = s.pressV = s.drop = s.dropV = 0;
+        s.worn = -1;
         s.joined = s.joins = false;
         put(s, x, y, slope);
         s.x0 = x;
@@ -110,27 +114,33 @@ final class Road {
     /** 起一块新的山地，从 (x,y) 开始；接着用 {@link #node} 往右铺 */
     Slab open(float x, float y, float slope, float seed) {
         trail = fresh(HILL, x, y, slope, seed);
-        settle();
-        return trail;
+        return settle();
     }
 
-    /** 半空里搭一块，顶上从 (x0,y0) 到 (x1,y1)；中间拱起 arch */
-    Slab ledge(int kind, float x0, float x1, float y0, float y1, float arch, float seed) {
-        Slab s = fresh(kind, x0, y0, arch * 4 / (x1 - x0), seed);
-        if (arch != 0) put(s, (x0 + x1) / 2, (y0 + y1) / 2 + arch, (y1 - y0) / (x1 - x0));
-        put(s, x1, y1, -arch * 4 / (x1 - x0));
-        settle();
-        return s;
+    /** 半空里搭一块平的 */
+    Slab ledge(int kind, float x0, float x1, float y, float seed) {
+        Slab s = fresh(kind, x0, y, 0, seed);
+        put(s, x1, y, 0);
+        return settle();
+    }
+
+    /** 一条光带，依次过这些点（x、y、坡度） */
+    Slab rail(float seed, float... p) {
+        Slab s = fresh(RAIL, p[0], p[1], p[2], seed);
+        for (int i = 3; i < p.length; i += 3) put(s, p[i], p[i + 1], p[i + 2]);
+        return settle();
     }
 
     /** 刚添的这块按左缘插到该在的位置上 */
-    private void settle() {
+    private Slab settle() {
+        Slab s = get(size - 1);
         for (int k = size - 1; k > 0 && get(k - 1).x0 > get(k).x0; k--) {
             int p = (first + k) % MOST, q = (first + k - 1) % MOST;
             Slab t = ring[p];
             ring[p] = ring[q];
             ring[q] = t;
         }
+        return s;
     }
 
     private static void put(Slab s, float x, float y, float slope) {
@@ -175,9 +185,18 @@ final class Road {
         }
     }
 
+    static final float HOLD = 0.34f;
+
     void step(float dt) {
         for (int i = 0; i < size; i++) {
             Slab s = get(i);
+            if (s.worn >= 0) {
+                s.worn += dt;
+                if (s.worn > HOLD) {
+                    s.dropV += 1900 * dt;
+                    s.drop += s.dropV * dt;
+                }
+            }
             if (s.press == 0 && s.pressV == 0) continue;
             s.pressV += (-420 * s.press - 13 * s.pressV) * dt;
             s.press += s.pressV * dt;
@@ -192,7 +211,7 @@ final class Road {
         for (int i = 0; i < size; i++) {
             Slab s = get(i);
             if (s.x0 > x) break;
-            if (s.x1 < x) continue;
+            if (s.x1 < x || s.drop > 60) continue;
             float g = s.at(x);
             if (g <= y && g > top) {
                 top = g;
@@ -209,16 +228,21 @@ final class Road {
         return s == null ? NONE : s.at(x);
     }
 
-    /** x 处最高的地面 */
-    float top(float x) {
-        return ground(x, 1e8f);
+    /** x 处的山地有多高；是断口就给 NONE */
+    float hill(float x) {
+        for (int i = 0; i < size; i++) {
+            Slab s = get(i);
+            if (s.x0 > x) break;
+            if (s.kind == HILL && s.x1 >= x) return s.at(x);
+        }
+        return NONE;
     }
 
-    /** 从 x 往右第一块站得住人的地；离断口至少 room */
+    /** 从 x 往右第一块站得住人的山地；离断口至少 room */
     Slab next(float x, float room) {
         for (int i = 0; i < size; i++) {
             Slab s = get(i);
-            if ((s.kind == HILL || s.kind == ROOF) && s.x1 - room > x) return s;
+            if (s.kind == HILL && s.x1 - room > x) return s;
         }
         return null;
     }

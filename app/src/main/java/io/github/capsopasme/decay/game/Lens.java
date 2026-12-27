@@ -120,6 +120,20 @@ final class Lens {
         return u;
     }
 
+    /** 填进 {@link Paints#GRADE} 的参数表里（前四格由后端填） */
+    void into(float[] o, float focusX, float focusY, float worldX, float worldY, float zoom) {
+        o[4] = focusX;
+        o[5] = focusY;
+        o[6] = radial;
+        o[7] = split;
+        o[8] = smearX;
+        o[9] = smearY;
+        o[10] = worldX;
+        o[11] = worldY;
+        o[12] = waveR * zoom;
+        o[13] = wavePush * zoom;
+    }
+
     float waveX() {
         return waveX;
     }

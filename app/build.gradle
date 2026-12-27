@@ -11,8 +11,8 @@ android {
     buildToolsVersion '36.0.0'
 
     defaultConfig {
-        applicationId 'io.github.capsopasme.decay.baisui' // 和原来的 Decay 各装各的，互不覆盖
-        minSdk 33 // AGSL（RuntimeShader）需要安卓 13
+        applicationId 'io.github.capsopasme.decay.skim' // 和 Decay、百岁各装各的，互不覆盖
+        minSdk 33 // 横竖都按安卓 13 的接口写
         targetSdk 36
         versionCode appVersionCode
         versionName appVersionName

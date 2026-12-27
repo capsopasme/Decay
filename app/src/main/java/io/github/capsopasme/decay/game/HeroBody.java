@@ -581,6 +581,14 @@ final class HeroBody {
         g.effect(Shaders.SMOKE, l + x0 * Smoke.CELL, t + y0 * Smoke.CELL, l + x1 * Smoke.CELL, t + y1 * Smoke.CELL, smokeU, as.noise, smoke.tex);
     }
 
+    /** 影巨人只有眼睛是亮的 */
+    void ember(Gfx g, View v, Rig rig, float k) {
+        float[] e = eyePos(rig);
+        float x = v.sx(e[0], 0), y = v.sy(e[1], 0);
+        g.glow(x, y, 13, M.alpha(0xB08A30FF, k), true);
+        g.glow(x, y, 4, M.alpha(0xFFFFE8FF, k), true);
+    }
+
     /** 笠檐下的一点紫瞳，只有光，不拖尾 */
     private void eye(Gfx g, View v, Rig rig) {
         if (soul.melt > 0.9f) return;

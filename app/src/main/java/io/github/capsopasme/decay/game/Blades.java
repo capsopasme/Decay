@@ -52,6 +52,21 @@ final class Blades {
         cut(combo, x, y, 0.30f * h.vx);
     }
 
+    /** 放大 k 倍的一刀 */
+    void huge(int combo, float x, float y, float v, float k) {
+        int from = next;
+        cut(combo, x, y, v);
+        for (int i = from; i != next; i = (i + 1) % MOST) {
+            Moon m = moons[i];
+            m.x = x + (m.x - x) * k;
+            m.y = y + (m.y - y) * k;
+            m.rx *= k;
+            m.ry *= k;
+            m.time *= 1.5f;
+            m.life *= 1.4f;
+        }
+    }
+
     /** v 是刀光自己往前带的速度 */
     void cut(int combo, float x, float y, float v) {
         if (combo == 0) { // 掠喉：从内向外平平一抹

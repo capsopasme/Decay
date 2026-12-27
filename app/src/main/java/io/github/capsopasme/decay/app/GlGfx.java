@@ -22,6 +22,7 @@ import java.util.HashMap;
 
 import io.github.capsopasme.decay.game.Gfx;
 import io.github.capsopasme.decay.game.M;
+import io.github.capsopasme.decay.game.Paints;
 import io.github.capsopasme.decay.game.Shaders;
 import io.github.capsopasme.decay.game.Tex;
 
@@ -88,7 +89,30 @@ final class GlGfx implements Gfx {
     private int vigResLoc, vigDarkLoc;
     private int blurDownMinLoc, blurDownMaxLoc;
     private int blurSepDirLoc, blurSepMinLoc, blurSepMaxLoc;
-    private final Prog[] pGame = new Prog[GlShaders.GAME_COUNT];
+    private final Prog[] pGame = new Prog[Paints.ALL];
+
+    /** 着色器用到才编译；开场时 {@link #warm} 先把要用的都编好 */
+    private Prog game(int i) {
+        if (pGame[i] == null) pGame[i] = new Prog(GlShaders.VS_QUAD, i < GlShaders.GAME_COUNT ? GlShaders.GAME_FS[i] : GlPaint.FS[i - GlShaders.GAME_COUNT], Paints.uniforms(i));
+        return pGame[i];
+    }
+
+    void warm(int... ids) {
+        for (int i : ids) game(i);
+    }
+
+    /** 读进来的素材；开场时一帧传一张，跑到新地方就不会顿一下 */
+    private static final java.util.ArrayList<Tex> named = new java.util.ArrayList<>();
+    private int warmed;
+
+    private void warmNext() {
+        while (warmed < named.size()) {
+            Tex t = named.get(warmed++);
+            if (((GlTex) t.cache).id != 0) continue;
+            ensureTex(t);
+            return;
+        }
+    }
 
     // ---------------------------------------------------------------- GL 缓冲与状态
 
@@ -128,7 +152,12 @@ final class GlGfx implements Gfx {
 
     private static final class Fbo {
         int id, tex, depth, w, h;
+        /** 多重采样的那一份：先画在这儿，收层时再合到 tex 里 */
+        int ms, msColor;
     }
+
+    /** 整屏的层用几倍采样抹平边缘；硬件不肯就退到 0 */
+    private int samples = 4;
 
     private final Fbo[] layerPool = new Fbo[4];
     private final Fbo[] blurScratch = new Fbo[2];
@@ -263,8 +292,10 @@ final class GlGfx implements Gfx {
         try (InputStream in = assets.open("art/" + name + ".webp")) {
             Bitmap b = BitmapFactory.decodeStream(in, null, o);
             if (b == null) throw new IOException("解不开贴图 " + name);
-            Tex t = new Tex(name, b.getWidth(), b.getHeight());
+            boolean tile = name.endsWith("_t"); // 左右接得上的长条
+            Tex t = new Tex(name, b.getWidth(), b.getHeight(), null, tile);
             GlTex gt = new GlTex();
+            gt.repeat = tile;
             gt.name = name;
             gt.w = b.getWidth();
             gt.h = b.getHeight();
@@ -272,6 +303,7 @@ final class GlGfx implements Gfx {
             gt.pending = b;
             gt.mipmap = !isVol;
             t.cache = gt;
+            named.add(t);
             return t;
         } catch (IOException e) {
             throw new UncheckedIOException(e);
@@ -292,9 +324,7 @@ final class GlGfx implements Gfx {
         blurSepDirLoc = GLES30.glGetUniformLocation(pBlurSep.id, "u_dir");
         blurSepMinLoc = GLES30.glGetUniformLocation(pBlurSep.id, "u_minUv");
         blurSepMaxLoc = GLES30.glGetUniformLocation(pBlurSep.id, "u_maxUv");
-        for (int i = 0; i < GlShaders.GAME_COUNT; i++) {
-            pGame[i] = new Prog(GlShaders.VS_QUAD, GlShaders.GAME_FS[i], Shaders.FLOATS[i]);
-        }
+        java.util.Arrays.fill(pGame, null);
 
         int[] bufs = new int[RING * 2];
         GLES30.glGenBuffers(RING * 2, bufs, 0);
@@ -346,6 +376,7 @@ final class GlGfx implements Gfx {
         // 清理旧的缓存引用（Surface 重建后）
         for (GlTex gt : allTex) gt.id = 0;
         allTex.clear();
+        warmed = 0;
         noiseTexId = 0;
         vByteOff = 0;
         iByteOff = 0;
@@ -359,6 +390,7 @@ final class GlGfx implements Gfx {
     void onContextLost() {
         for (GlTex gt : allTex) gt.id = 0;
         allTex.clear();
+        warmed = 0;
         noiseTexId = 0;
         rcFbo = rcTex = 0;
         taTex = 0;
@@ -463,7 +495,7 @@ final class GlGfx implements Gfx {
             GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, gt.id);
             int wrap = gt.repeat ? GLES30.GL_REPEAT : GLES30.GL_CLAMP_TO_EDGE;
             GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, wrap);
-            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, wrap);
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, gt.name != null ? GLES30.GL_CLAMP_TO_EDGE : wrap);
             GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_LINEAR);
             if (gt.pending == null && gt.name != null) {
                 BitmapFactory.Options o = new BitmapFactory.Options();
@@ -587,6 +619,7 @@ final class GlGfx implements Gfx {
         iByteOff = 0;
 
         setOrthoLogical(w, h, s, 0, 0);
+        warmNext();
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0);
         GLES30.glViewport(0, 0, w, h);
         GLES30.glDisable(GLES30.GL_SCISSOR_TEST);
@@ -1127,7 +1160,9 @@ final class GlGfx implements Gfx {
         }
         flush();
         bindNoise(noise);
-        Prog p = pGame[shader];
+        if (tex != null) ensureTex(tex); // 两张都先传好再绑：上传要占用 1 号单元
+        if (map != null) ensureTex(map);
+        Prog p = game(shader);
         GLES30.glUseProgram(p.id);
         GLES30.glUniform4f(p.uOrtho, curOrthoSX, curOrthoSY, curOrthoOX, curOrthoOY);
         GLES30.glUniform1f(p.uZ, drawZ);
@@ -1146,7 +1181,7 @@ final class GlGfx implements Gfx {
             GLES30.glUniform1i(p.uVol, 2);
             if (p.uInvVol >= 0) GLES30.glUniform2f(p.uInvVol, 1.0f / gm.w, 1.0f / gm.h);
         }
-        uploadFloats(p, Shaders.FLOATS[shader], u);
+        uploadFloats(p, Paints.uniforms(shader), u);
 
         int vBytes = verts * STD_STRIDE;
         int iBytes = count * 2;
@@ -1233,7 +1268,7 @@ final class GlGfx implements Gfx {
                         if (wasDepth) GLES30.glDisable(GLES30.GL_DEPTH_TEST);
                         GLES30.glEnable(GLES30.GL_SCISSOR_TEST);
                         GLES30.glDisable(GLES30.GL_BLEND);
-                        Prog p = pGame[Shaders.ROCK];
+                        Prog p = game(Shaders.ROCK);
                         GLES30.glUseProgram(p.id);
                         GLES30.glUniform4f(p.uOrtho, 2.0f / RC_ATLAS_W, 2.0f / RC_ATLAS_H, -1.0f, -1.0f);
                         GLES30.glUniform1f(p.uZ, 0.0f);
@@ -1406,7 +1441,7 @@ final class GlGfx implements Gfx {
         }
         flush();
         bindNoise(t0);
-        Prog p = pGame[shader];
+        Prog p = game(shader);
         GLES30.glUseProgram(p.id);
         GLES30.glUniform4f(p.uOrtho, curOrthoSX, curOrthoSY, curOrthoOX, curOrthoOY);
         GLES30.glUniform1f(p.uZ, drawZ);
@@ -1423,7 +1458,7 @@ final class GlGfx implements Gfx {
                 if (p.uInvTex >= 0) GLES30.glUniform2f(p.uInvTex, 1.0f / g1.w, 1.0f / g1.h);
             }
         }
-        uploadFloats(p, Shaders.FLOATS[shader], u);
+        uploadFloats(p, Paints.uniforms(shader), u);
         GLES30.glBlendFunc(GLES30.GL_ONE, GLES30.GL_ONE_MINUS_SRC_ALPHA);
 
         // 对局部坐标着色器（SKY/WATER/CAVE/SMOKE/FILM/VOID），v_uv 是 (l..r, t..b)
@@ -1579,6 +1614,10 @@ final class GlGfx implements Gfx {
             GLES30.glDeleteFramebuffers(1, new int[]{f.id}, 0);
             GLES30.glDeleteTextures(1, new int[]{f.tex}, 0);
             if (f.depth != 0) GLES30.glDeleteRenderbuffers(1, new int[]{f.depth}, 0);
+            if (f.ms != 0) {
+                GLES30.glDeleteFramebuffers(1, new int[]{f.ms}, 0);
+                GLES30.glDeleteRenderbuffers(1, new int[]{f.msColor}, 0);
+            }
         }
         f = new Fbo();
         f.w = w;
@@ -1616,13 +1655,35 @@ final class GlGfx implements Gfx {
         openLayer(LAYER_PAD, false);
     }
 
+    private void multisample(Fbo f) {
+        if (f.ms != 0 || samples == 0) return;
+        int[] n = new int[1];
+        GLES30.glGenRenderbuffers(1, n, 0);
+        f.msColor = n[0];
+        GLES30.glBindRenderbuffer(GLES30.GL_RENDERBUFFER, f.msColor);
+        GLES30.glRenderbufferStorageMultisample(GLES30.GL_RENDERBUFFER, samples, GLES30.GL_RGBA8, f.w, f.h);
+        GLES30.glGenFramebuffers(1, n, 0);
+        f.ms = n[0];
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, f.ms);
+        GLES30.glFramebufferRenderbuffer(GLES30.GL_FRAMEBUFFER, GLES30.GL_COLOR_ATTACHMENT0, GLES30.GL_RENDERBUFFER, f.msColor);
+        if (GLES30.glCheckFramebufferStatus(GLES30.GL_FRAMEBUFFER) == GLES30.GL_FRAMEBUFFER_COMPLETE) return;
+        Log.w("DecayGL", "多重采样的层开不出来，退回普通的");
+        GLES30.glDeleteFramebuffers(1, new int[]{f.ms}, 0);
+        GLES30.glDeleteRenderbuffers(1, new int[]{f.msColor}, 0);
+        f.ms = f.msColor = 0;
+        samples = 0;
+    }
+
+    private static final int[] MS_COLOR = {GLES30.GL_COLOR_ATTACHMENT0};
+
     @Override
     public void openLayer(float padLogical, boolean tightBounds) {
         flush();
         int pad = Math.round(padLogical * scale);
         int lw = screenW + pad * 2, lh = screenH + pad * 2;
-        boolean withDepth = layerDepth <= 1 && !tightBounds;
+        boolean whole = padLogical == 0 && !tightBounds, withDepth = layerDepth <= 1 && !tightBounds && !whole; // 不留边的整屏层：边缘靠多重采样
         Fbo f = ensureFbo(layerPool, layerUsed++, lw, lh, withDepth);
+        if (whole) multisample(f);
         int d = layerDepth++;
         openFbos[d] = f;
         openPad[d] = pad;
@@ -1639,7 +1700,7 @@ final class GlGfx implements Gfx {
         openSavedMat[mo + 3] = md; openSavedMat[mo + 4] = me; openSavedMat[mo + 5] = mf;
         ma = md = 1; mb = mc = me = mf = 0;
 
-        curFbo = f.id;
+        curFbo = whole && f.ms != 0 ? f.ms : f.id;
         curW = f.w;
         curH = f.h;
         setOrthoLogical(f.w, f.h, scale, pad, pad);
@@ -1667,6 +1728,12 @@ final class GlGfx implements Gfx {
         if (f.depth != 0) {
             GLES30.glInvalidateFramebuffer(GLES30.GL_FRAMEBUFFER, 1, invalidateFboDepth, 0);
         }
+        if (f.ms != 0 && curFbo == f.ms) { // 合成一份，多重采样的那份随即作废，不必写回内存
+            GLES30.glBindFramebuffer(GLES30.GL_READ_FRAMEBUFFER, f.ms);
+            GLES30.glBindFramebuffer(GLES30.GL_DRAW_FRAMEBUFFER, f.id);
+            GLES30.glBlitFramebuffer(0, 0, f.w, f.h, 0, 0, f.w, f.h, GLES30.GL_COLOR_BUFFER_BIT, GLES30.GL_NEAREST);
+            GLES30.glInvalidateFramebuffer(GLES30.GL_READ_FRAMEBUFFER, 1, MS_COLOR, 0);
+        }
         int pad = openPad[d];
         boolean tight = openTight[d];
         curFbo = openParentFbo[d];
@@ -1685,16 +1752,20 @@ final class GlGfx implements Gfx {
             u[0] = scale;
             u[1] = u[2] = pad;
             bindNoise(noise);
-            Prog p = pGame[lens];
+            Prog p = game(lens);
             GLES30.glUseProgram(p.id);
             GLES30.glUniform4f(p.uOrtho, curOrthoSX, curOrthoSY, curOrthoOX, curOrthoOY);
             GLES30.glUniform1f(p.uZ, 0.0f);
             if (p.uNoise >= 0) GLES30.glUniform1i(p.uNoise, 0);
             GLES30.glActiveTexture(GLES30.GL_TEXTURE1);
             GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, f.tex);
+            if (lens == Paints.GRADE) { // 柔光直接取缩小的几级
+                GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_LINEAR_MIPMAP_LINEAR);
+                GLES30.glGenerateMipmap(GLES30.GL_TEXTURE_2D);
+            }
             GLES30.glUniform1i(p.uContent, 1);
             GLES30.glUniform2f(p.uInvContent, 1.0f / f.w, 1.0f / f.h);
-            uploadFloats(p, Shaders.FLOATS[lens], u);
+            uploadFloats(p, Paints.uniforms(lens), u);
             GLES30.glBlendFunc(GLES30.GL_ONE, GLES30.GL_ONE_MINUS_SRC_ALPHA);
 
             float lx = -pad / scale, ly = -pad / scale;

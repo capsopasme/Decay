@@ -2,8 +2,8 @@ name: Build APK
 
 on:
   push:
-    branches: [baisui-runner]
-    tags: ['baisui-v*']
+    branches: [skim]
+    tags: ['skim-v*']
   pull_request:
   workflow_dispatch:
     inputs:
@@ -29,12 +29,12 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      # 游戏逻辑是纯 Java：让机器人跑上几十世，数值跑飞、哪段路过不去会在这里挂掉
+      # 游戏逻辑是纯 Java：让机器人把每种路、整局各跑一遍，数值跑飞、哪段路过不去会在这里挂掉
       - name: Game logic tests
         run: |
           mkdir -p "$RUNNER_TEMP/sim"
           javac -encoding UTF-8 -d "$RUNNER_TEMP/sim" app/src/main/java/io/github/capsopasme/decay/game/*.java tools/sim/*.java
-          java -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8 -cp "$RUNNER_TEMP/sim" io.github.capsopasme.decay.game.LifeSim 20
+          java -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8 -cp "$RUNNER_TEMP/sim" io.github.capsopasme.decay.game.SkimSim 12 180
 
       - uses: gradle/actions/setup-gradle@v4
 
@@ -46,14 +46,14 @@ jobs:
           DO_RELEASE: ${{ inputs.release }}
         run: |
           TAG=""
-          if [[ "$GITHUB_REF" == refs/tags/baisui-v* ]]; then
+          if [[ "$GITHUB_REF" == refs/tags/skim-v* ]]; then
             TAG="$GITHUB_REF_NAME"
-          elif [[ "$DO_RELEASE" == true && "$GITHUB_REF" == refs/heads/baisui-runner ]]; then
-            TAG="baisui-v$(tr -d '[:space:]' < version.txt)"
+          elif [[ "$DO_RELEASE" == true && "$GITHUB_REF" == refs/heads/skim ]]; then
+            TAG="skim-v$(tr -d '[:space:]' < version.txt)"
           fi
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           if [[ -n "$TAG" ]]; then
-            echo "name=${TAG#baisui-v}" >> "$GITHUB_OUTPUT"
+            echo "name=${TAG#skim-v}" >> "$GITHUB_OUTPUT"
           else
             echo "name=$(tr -d '[:space:]' < version.txt)-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
           fi
@@ -81,17 +81,17 @@ jobs:
 
       - name: Verify APK
         run: |
-          APK="Baisui-${{ steps.ver.outputs.name }}.apk"
+          APK="Skim-${{ steps.ver.outputs.name }}.apk"
           cp app/build/outputs/apk/release/app-release.apk "$APK"
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs "$APK"
           ls -l "$APK"
 
       - uses: actions/upload-artifact@v4
         with:
-          name: Baisui-apk
-          path: Baisui-*.apk
+          name: Skim-apk
+          path: Skim-*.apk
 
-  # 在模拟器上实际启动：AGSL 着色器编译、贴图加载、手势出招走一遍
+  # 在模拟器上实际启动：着色器编译、贴图加载、手势走一遍
   smoke:
     needs: apk
     runs-on: ubuntu-latest
@@ -101,7 +101,7 @@ jobs:
 
       - uses: actions/download-artifact@v4
         with:
-          name: Baisui-apk
+          name: Skim-apk
 
       - name: Enable KVM
         run: |
@@ -115,7 +115,7 @@ jobs:
           arch: x86_64
           profile: pixel_7
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          script: bash tools/ci/smoke-life.sh Baisui-${{ needs.apk.outputs.name }}.apk
+          script: bash tools/ci/smoke-skim.sh Skim-${{ needs.apk.outputs.name }}.apk
 
       - uses: actions/upload-artifact@v4
         if: always()
@@ -126,24 +126,24 @@ jobs:
 
   release:
     needs: [apk, smoke]
-    if: startsWith(needs.apk.outputs.tag, 'baisui-v')
+    if: startsWith(needs.apk.outputs.tag, 'skim-v')
     runs-on: ubuntu-latest
     permissions:
       contents: write # 发布 Release 需要
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: Baisui-apk
+          name: Skim-apk
 
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.apk.outputs.tag }}
-          APK: Baisui-${{ needs.apk.outputs.name }}.apk
+          APK: Skim-${{ needs.apk.outputs.name }}.apk
         run: |
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
             gh release upload "$TAG" "$APK" --repo "$GITHUB_REPOSITORY" --clobber
           else
             gh release create "$TAG" "$APK" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-              --title "百岁 ${TAG#baisui-}" --notes "下载 APK 直接安装（需要安卓 13 及以上）。横屏、离线，只用到震动权限。"
+              --title "掠影 ${TAG#skim-}" --notes "下载 APK 直接安装（需要安卓 13 及以上）。横屏、离线，只用到震动权限。"
           fi

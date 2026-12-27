@@ -1,0 +1,108 @@
+package io.github.capsopasme.decay.game;
+
+/** 会伤人的一样东西。凡是要命的都能预报 s 秒之后占着哪一块，机器人探路和贴身闪避都靠它 */
+final class Peril {
+    /** 地上长出来的红晶（跳；最高那种要翻）；倒挂的悬晶（滑）；摆锤；滚石（跳）；火弹；横扫的光（低的跳、高的滑）；贴地的震波（跳）；天上砸下来的火柱（落地还留着刺，跳）；滚过来的月亮（翻） */
+    static final int THORN = 0, GATE = 1, BALL = 2, BOULDER = 3, FIRE = 4, BEAM = 5, SHOCK = 6, PILLAR = 7, MOON = 8;
+    /** 滚过来的月亮有多大：一跳过不去 */
+    static final float MOON_R = 134;
+
+    int kind, note;
+    float x, y, vx, vy, age, seed, k = 1;
+    /** 先亮多久才要命、要命多久；一条带子离地多高 */
+    float wind, last, low, high;
+    boolean live, passed, back;
+    /** 什么时候放出来的（自检用） */
+    float born;
+    /** 还没落地的震波跟着人走得多快 */
+    float drift;
+    /** 冻住的、碎了的不伤人 */
+    boolean still;
+
+    /** 火弹的几种模样（写在 last 里）：火球、余烬蛾、刃波、骨矛、轮刃 */
+    static final float BALLFIRE = 0, EMBERMOTH = 1, CRESCENT = 2, SPEAR = 3, CHAKRAM = 4;
+
+    static final float[] THORN_W = {38, 66, 104, 56, 46}, THORN_H = {76, 98, 108, 150, 312};
+    static final float GATE_W = 88, GATE_LOW = 66, GATE_TOP = 360, CHAIN = 330, SWAY = 0.95f, BALL_R = 52, ROCK_R = 56;
+
+    /** 摆锤：note 是挂得多高 */
+    float angle(float s) {
+        return SWAY * M.sin((age + s) * 2.3f + seed * M.TAU);
+    }
+
+    /**
+     * s 秒后占着的那一块：左、下、右、上。不伤人时返回 false。hx 是那时主角在哪儿（整条带子的那种，跟着他脚下的地面走）
+     */
+    boolean box(float s, float hx, Road road, float[] o) {
+        if (!live || still) return false;
+        float at = age + s;
+        switch (kind) {
+            case THORN:
+                set(o, x - THORN_W[note], y - 30, x + THORN_W[note], y + THORN_H[note]);
+                return true;
+            case GATE:
+                set(o, x - GATE_W, y + GATE_LOW, x + GATE_W, y + GATE_TOP);
+                return true;
+            case BALL: {
+                float a = angle(s), cx = x + CHAIN * M.sin(a), cy = y - CHAIN * M.cos(a), r = BALL_R * 0.84f;
+                set(o, cx - r, cy - r, cx + r, cy + r);
+                return true;
+            }
+            case BOULDER: {
+                float cx = x + vx * s, g = road.hill(cx), cy = s < 0.05f || g <= Road.NONE ? y : g + ROCK_R, r = ROCK_R * 0.80f;
+                set(o, cx - r, cy - r, cx + r, cy + r);
+                return true;
+            }
+            case FIRE: {
+                if (back) return false;
+                float cx = x + vx * s, cy = y + vy * s, r = 17 * k;
+                if (note == 1) { // 贴着地飞的
+                    float g = road.hill(cx);
+                    if (g > Road.NONE) cy = g + low;
+                }
+                set(o, cx - r, cy - r, cx + r, cy + r);
+                return true;
+            }
+            case BEAM: {
+                if (at < wind || at > wind + last) return false;
+                float g = road.ground(hx, y + 400);
+                if (g <= Road.NONE) g = y;
+                set(o, hx - 3000, g + low, hx + 3000, g + high);
+                return true;
+            }
+            case SHOCK: {
+                if (at < wind) return false;
+                float cx = age < wind ? x + drift * (wind - age) : x + vx * s, g = road.hill(cx); // 落地之前一直跟着人走
+                if (g <= Road.NONE) return false;
+                set(o, cx - 30, g - 20, cx + (k > 2 ? 90 : 36), g + 62 * k);
+                return true;
+            }
+            case PILLAR: {
+                if (at < wind || at > wind + last) return false;
+                float g = road.hill(x);
+                if (g <= Road.NONE) g = y;
+                set(o, x - 40, g - 20, x + 40, g + (at < wind + 0.16f ? 1200 : 66));
+                return true;
+            }
+            case MOON: {
+                float cx = x + vx * s;
+                set(o, cx - 84, y - MOON_R, cx + 84, y + MOON_R * 0.80f);
+                return true;
+            }
+            default:
+                return false;
+        }
+    }
+
+    private static void set(float[] o, float l, float b, float r, float t) {
+        o[0] = l;
+        o[1] = b;
+        o[2] = r;
+        o[3] = t;
+    }
+
+    /** 打得碎的 */
+    boolean brittle() {
+        return kind != BEAM && kind != PILLAR && kind != SHOCK;
+    }
+}

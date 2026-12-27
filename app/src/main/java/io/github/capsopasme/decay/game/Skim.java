@@ -1,0 +1,1486 @@
+package io.github.capsopasme.decay.game;
+
+/**
+ * 《掠影》：一道影子贴着天地飞奔。跳过去、滑过去、看准抬手闪过去；路上捡到什么就用什么，碰上庞然大物就边跑边打。
+ * 这里只管规矩和次序：地形在 {@link Course}，风景在 {@link Scape}，敌人在 {@link Mob} 和 {@link Titan}，坐骑在 {@link Ride}，技能在 {@link Knack}。
+ */
+public final class Skim implements Runner.Events, Course.Host, Mob.Host {
+    public interface Platform {
+        /** 1 轻 2 中 3 重 */
+        void haptic(int strength);
+
+        /** 存下来的数；没有就是 0 */
+        int load(String key);
+
+        void save(String key, int value);
+    }
+
+    private static final float STEP = Verlet.H;
+    static final int TITLE = 0, PLAY = 1, DYING = 2, OVER = 3;
+
+    private final Platform platform;
+    final Rng rng;
+    final Road road = new Road();
+    final Course course;
+    final Runner hero;
+    final Peril[] perils = new Peril[72];
+    final Loot[] loots = new Loot[150];
+    final Mob[] mobs = new Mob[4];
+    private final Titan[] titans;
+    /** 眼下（或者下一个）是哪个头目 */
+    Titan titan;
+    final Ride ride;
+    final Knack knack;
+    final Assets as;
+    final HeroBody body;
+    final Fx fx;
+    final Blades blades;
+    final Motes motes = new Motes();
+    final Mesh mesh = new Mesh();
+    final Form form;
+    final Doll doll;
+    final Scape scape;
+    final Lens lens = new Lens();
+    final View view = new View();
+    final Gear gear;
+    private final Hud hud;
+    private final Pilot pilot;
+    public final Tune tune = new Tune();
+
+    int phase = TITLE;
+    float phaseAge;
+    boolean paused;
+    static final int HEARTS = 3;
+    int hearts = HEARTS;
+    boolean shell;
+    float shellAge;
+    /** 跑了多远（像素）、一路攒的分、最好的一回 */
+    double run;
+    float bonus;
+    int best, slain, felled;
+    boolean record;
+    float lived;
+    /** 光屑连着捡：越捡音越高 */
+    int streak;
+    private float streakLeft;
+    private float heartGap, treatX, rideX0, skillX0;
+    private int treats, lastRide = -1, lastSkill = -1;
+
+    /** 只算逻辑，不管披风和烟（测试用） */
+    boolean bare;
+    /** 自己跑 */
+    public boolean auto = true;
+    private float fireRest, strikeRest, waveRest;
+    private boolean learned;
+
+    // 镜头
+    float width = 1600, safeLeft, safeRight;
+    float camHX, camY, zoom = 0.8f, footing, sole;
+    private float shake, punch, roll, chasm;
+    private float acc, hitStop, slow, slowLeft, flow = 1;
+    float time, worldTime;
+    private float spread, spear, lamp, ghostClock, grazeRest;
+    private float dwell;
+    int stayBiome = -1;
+
+    /** 一根手指。整块屏都一样，不分左右 */
+    private static final class Finger {
+        int id = -1;
+        /** 起划的地方：手指停着它会慢慢跟过来，所以慢慢挪不算划 */
+        float x0, y0, x, y, age;
+        /** 已经起跳了；划过了；正往下按着（滑铲）；正提着（滑翔） */
+        boolean fired, swiped, down, up;
+    }
+
+    private final Finger[] fingers = {new Finger(), new Finger(), new Finger(), new Finger()};
+
+    public Skim(Platform platform, long seed, Assets assets, Assets.Loader loader) {
+        this.platform = platform;
+        as = assets;
+        rng = new Rng(seed);
+        course = new Course(road, this, seed + 2);
+        hero = new Runner(road, this);
+        for (int i = 0; i < perils.length; i++) perils[i] = new Peril();
+        for (int i = 0; i < loots.length; i++) loots[i] = new Loot();
+        for (int i = 0; i < mobs.length; i++) mobs[i] = new Mob(road, this, rng);
+        body = new HeroBody(assets);
+        fx = new Fx(assets);
+        blades = new Blades(assets);
+        form = new Form(assets.noise);
+        doll = new Doll(loader, assets.noise);
+        scape = new Scape(assets, loader);
+        titans = new Titan[]{new Moth(this), new Wyrm(this), new Colossus(this)};
+        titan = titans[0];
+        ride = new Ride(this);
+        knack = new Knack(this);
+        gear = new Gear(this);
+        ride.silk = gear;
+        hud = new Hud(this);
+        pilot = new Pilot(this);
+        best = platform.load("best");
+        learned = platform.load("learned") > 0;
+        tune.mute(platform.load("mute") > 0);
+        deal(false);
+    }
+
+    public void resize(float w, float left, float right) {
+        width = w;
+        safeLeft = left;
+        safeRight = right;
+    }
+
+    // ---------------------------------------------------------------- 一局
+
+    private void deal(boolean real) {
+        road.clear();
+        for (Peril p : perils) p.live = false;
+        for (Loot o : loots) o.live = false;
+        for (Mob m : mobs) m.live = false;
+        for (int i = 0; i < cueWhat.length; i++) cueWhat[i] = -1;
+        for (Titan b : titans) b.clear();
+        ride.clear();
+        knack.clear();
+        motes.clear();
+        fx.clear();
+        blades.clear();
+        lens.clear();
+        hearts = HEARTS;
+        shell = false;
+        run = 0;
+        bonus = lived = 0;
+        slain = felled = streak = 0;
+        record = false;
+        treats = elites = 0;
+        treatX = rideX0 = skillX0 = heartGap = 0;
+        hero.pace = course.v = 640 + 330 * (1 - (float) Math.exp(-head / 130));
+        course.heat = Math.min(1.4f, head / 170);
+        head = 0;
+        course.eliteIn = 34;
+        course.bossIn = 62;
+        course.noFoes = !real;
+        course.begin(-900);
+        course.extend(3200);
+        hero.begin(-300, 60);
+        scape.origin = 40000 * rng.next();
+        if (real || stayBiome >= 0) scape.settle(stayBiome >= 0 ? stayBiome : Biome.MOOR);
+        dwell = 0;
+        if (!bare) body.reset(hero.rig);
+        body.gone = 0;
+        body.soul.melt = 0;
+        camHX = hero.x;
+        camY = footing = sole = hero.y;
+        zoom = 0.94f;
+        flow = 1;
+        slowLeft = hitStop = shake = punch = chasm = 0;
+        scape.grey = scape.flash = 0;
+        auto = !real;
+        hero.holding = hero.crouching = false;
+    }
+
+    /** 测试用：假装已经跑了这么久 */
+    private float head;
+
+    public void start() {
+        deal(true);
+        go(PLAY);
+        hud.begin(learned);
+        tune.play(Cue.START, 0);
+        platform.haptic(2);
+    }
+
+    private void go(int p) {
+        phase = p;
+        phaseAge = 0;
+    }
+
+    int metres() {
+        return (int) (run / 52);
+    }
+
+    int score() {
+        return metres() + (int) bonus;
+    }
+
+    boolean boss() {
+        return titan.live && titan.fighting();
+    }
+
+    private void die() {
+        if (phase != PLAY) return;
+        if (auto && bare) {
+            deaths++;
+            hearts = HEARTS;
+            return;
+        }
+        hero.die();
+        go(DYING);
+        slow(0.22f, 0.9f);
+        shake = 1;
+        lens.split(10);
+        platform.haptic(3);
+        tune.play(Cue.DEATH, 0);
+        int s = score();
+        record = s > best;
+        if (auto) return;
+        if (record) {
+            best = s;
+            platform.save("best", best);
+        }
+        if (!learned) {
+            learned = true;
+            platform.save("learned", 1);
+        }
+    }
+
+    // ---------------------------------------------------------------- 输入（逻辑坐标，高 720）
+
+    float pauseX() {
+        return width - safeRight - 54;
+    }
+
+    public void down(int id, float x, float y) {
+        if (paused) {
+            if (hud.muteHit(x, y)) {
+                boolean on = !tune.muted();
+                tune.mute(on);
+                platform.save("mute", on ? 1 : 0);
+            } else paused = false;
+            return;
+        }
+        if (phase == TITLE || phase == OVER) {
+            if (phaseAge > (phase == TITLE ? 0.3f : 0.55f)) start();
+            return;
+        }
+        if (phase == DYING) return;
+        if (y < 110 && Math.abs(x - pauseX()) < 60) {
+            paused = true;
+            cancel();
+            return;
+        }
+        for (Finger f : fingers) {
+            if (f.id >= 0) continue;
+            f.id = id;
+            f.x0 = f.x = x;
+            f.y0 = f.y = y;
+            f.age = 0;
+            f.fired = f.swiped = f.down = f.up = false;
+            return;
+        }
+    }
+
+    /** 往哪边划多远才算数：下最灵，横着的要实在一点 */
+    private static final float DOWN = 26, UP = 46, SIDE = 48;
+
+    public void move(int id, float x, float y) {
+        for (Finger f : fingers) {
+            if (f.id != id) continue;
+            f.x = x;
+            f.y = y;
+            float dx = x - f.x0, dy = y - f.y0, ax = Math.abs(dx), ay = Math.abs(dy);
+            if (dy > DOWN && ay > ax * 0.8f) { // 往下：滑铲、坠地，按着不放一直滑
+                if (!f.down) pressDown();
+                f.down = true;
+                f.up = false;
+                hero.crouching = true;
+            } else if (dy < -UP && ay > ax) { // 往上：和点一下一样
+                if (f.down || !f.fired || f.swiped) pressJump();
+                f.down = false;
+                f.up = true;
+            } else if (ax > SIDE && ax > ay * 1.2f) {
+                if (f.fired && !f.swiped && !f.down) hero.unhop();
+                f.up = false;
+                if (dx > 0) pressStrike(); // 往前：出刀
+                else pressSkill(); // 往后：放技能
+            } else return;
+            f.x0 = x; // 同一根手指不用抬，接着还能划
+            f.y0 = y;
+            f.swiped = true;
+            return;
+        }
+    }
+
+    public void up(int id) {
+        for (Finger f : fingers) if (f.id == id) {
+            if (!f.fired && !f.swiped) tap(f);
+            f.id = -1;
+        }
+        fingersOut();
+    }
+
+    /** 等这么一小会儿，看清是点还是划 */
+    private static final float TAP = 0.045f;
+
+    private void tap(Finger f) {
+        f.fired = f.up = true;
+        pressJump();
+    }
+
+    private void fingers(float dt) {
+        for (Finger f : fingers) if (f.id >= 0) {
+            f.age += dt;
+            f.x0 = M.approach(f.x0, f.x, 5, dt);
+            f.y0 = M.approach(f.y0, f.y, 5, dt);
+            if (!f.fired && !f.swiped && (f.age >= TAP && M.hypot(f.x - f.x0, f.y - f.y0) < 9 || f.age > 0.10f)) tap(f);
+        }
+        if (!auto) fingersOut();
+    }
+
+    private void fingersOut() {
+        if (auto) return;
+        hero.crouching = false;
+        boolean hold = false;
+        for (Finger f : fingers) {
+            if (f.id < 0) continue;
+            hero.crouching |= f.down;
+            hold |= f.up;
+        }
+        hero.holding = hold;
+    }
+
+    public void cancel() {
+        for (Finger f : fingers) f.id = -1;
+        hero.holding = hero.crouching = false;
+    }
+
+    /** 切到后台：停在原处 */
+    public void sleep() {
+        cancel();
+        if (phase == PLAY && !auto) paused = true;
+    }
+
+    /** 返回键；真的该退出时返回 false */
+    public boolean back() {
+        if (phase == PLAY) {
+            if (paused) {
+                paused = false;
+                home();
+            } else {
+                paused = true;
+                cancel();
+            }
+            return true;
+        }
+        if (phase == OVER || phase == DYING) {
+            home();
+            return true;
+        }
+        return false;
+    }
+
+    private void home() {
+        deal(false);
+        go(TITLE);
+    }
+
+    void pressJump() {
+        hero.holding = true;
+        hero.jump();
+    }
+
+    void pressDown() {
+        hero.down();
+    }
+
+    void pressSkill() {
+        if (knack.ready()) knack.use();
+    }
+
+    /** 往前一划：贴身一刀；头目战里这一刀会脱手飞出去一弯刃光（掷影刃不用管，自己会掷） */
+    void pressStrike() {
+        if (hero.state == Runner.RIDE || hero.state == Runner.DEAD || strikeRest > 0) return;
+        strikeRest = 0.15f;
+        if (boss() && waveRest <= 0) {
+            waveRest = 0.9f;
+            knack.wave(hero.x + 60, hero.y + hero.tall() * 0.6f);
+            tune.play(Cue.WHOOSH, 0);
+        }
+        hero.slash();
+        blades.cut(hero.combo, hero.x, hero.y, hero.vx * 1.0f);
+        surge(0.8f, -240, 100);
+        shine(0.5f, 0.7f, -0.2f);
+        cleave(hero.x, 236, false);
+        tune.play(Cue.SLASH, hero.combo);
+    }
+
+    /** 够得着人（机器人用） */
+    boolean inReach() {
+        for (Mob m : mobs) if (m.live && m.off > 0 && m.off < 215 && Math.abs(m.midY() - hero.y - 60) < 130) return true;
+        for (Peril p : perils) if (p.live && p.kind == Peril.FIRE && !p.back && p.x > hero.x && p.x < hero.x + 170 && Math.abs(p.y - hero.y - 60) < 90) return true;
+        return false;
+    }
+
+    /** 一刀扫过前头 reach 这么远 */
+    private void cleave(float x, float reach, boolean big) {
+        boolean any = false;
+        for (Mob m : mobs) {
+            if (!m.live || m.x < x - 50 || m.x - m.reach() > x + reach || Math.abs(m.midY() - hero.y - 60) > (big ? 500 : 175)) continue;
+            strike(m, big ? 3 : 1);
+            any = true;
+        }
+        for (Peril p : perils) { // 火弹能一刀斩回去
+            if (!p.live || p.kind != Peril.FIRE || p.back || p.x < x - 40 || p.x > x + reach || Math.abs(p.y - hero.y - 60) > 140) continue;
+            p.back = true;
+            p.vx = hero.pace + 1100;
+            p.note = 0;
+            Mob m = nearest(p.x);
+            p.vy = m == null ? 200 : (m.midY() - p.y) / Math.max(0.12f, (m.x - p.x) / 1100);
+            motes.burst(Motes.SPARK, p.x, p.y, 12, 620, hero.vx, 4, 0.4f, 0xFFFFE0A0, 0xFFFF8A3A);
+            motes.ring(p.x, p.y, 90, 0.3f, 7, hero.vx, 0xFFFFE9C0);
+            bonus += 5;
+            any = true;
+        }
+        if (any) {
+            hitStop = Math.max(hitStop, 0.045f);
+            punch = 1;
+            shake = Math.max(shake, 0.3f);
+            platform.haptic(1);
+        }
+    }
+
+    private Mob nearest(float x) {
+        Mob b = null;
+        for (Mob m : mobs) if (m.live && m.x > x && (b == null || m.x < b.x)) b = m;
+        return b;
+    }
+
+    /** 掷一枚影刃 */
+    void shoot() {
+        fireRest = 0.155f;
+        hero.toss();
+        knack.toss(hero.x + 34, hero.y + (hero.tall() < 80 ? 34 : 78), 0, 1);
+        body.stir = Math.max(body.stir, 0.3f);
+        tune.play(Cue.THROW, 0);
+    }
+
+    // ---------------------------------------------------------------- 更新
+
+    public void update(float dt) {
+        dt = Math.min(dt, 1 / 30f);
+        hud.step(dt);
+        tune.duck(paused);
+        if (paused) return;
+        phaseAge += dt;
+        fingers(dt);
+        float scale = 1;
+        if (slowLeft > 0) {
+            slowLeft -= dt;
+            scale = slow;
+        }
+        flow = M.approach(flow, scale, scale < flow ? 40 : 9, dt);
+        scale = flow;
+        if (hitStop > 0) {
+            hitStop -= dt;
+            scale *= 0.06f;
+        }
+        acc += dt * scale;
+        int most = 6;
+        while (acc >= STEP && most-- > 0) {
+            acc -= STEP;
+            tick(STEP);
+        }
+        if (acc > STEP) acc = 0;
+        if (phase == DYING && phaseAge > 1.5f) go(OVER);
+        lens.update(dt);
+        shake = M.approach(shake, 0, 6.5f, dt);
+        punch = M.approach(punch, 0, 9, dt);
+        lamp = M.approach(lamp, 0, 5, dt);
+        scape.flash = M.approach(scape.flash, 0, 7, dt);
+        scape.grey = M.approach(scape.grey, knack.still() ? 0.86f : phase == DYING || phase == OVER ? 0.55f : 0, 8, dt);
+        tune.pump(phase == TITLE ? 0 : phase == PLAY ? 1 : -1, scape.here, course.heat, titan.live ? 2 : elite() ? 1 : 0, ride.kind >= 0, knack.still());
+    }
+
+    boolean elite() {
+        for (Mob m : mobs) if (m.live && m.elite()) return true;
+        return false;
+    }
+
+    void slow(float rate, float seconds) {
+        slow = rate;
+        slowLeft = Math.max(slowLeft, seconds);
+    }
+
+    void stop(float seconds) {
+        hitStop = Math.max(hitStop, seconds);
+    }
+
+    void jolt(float amount, int haptic) {
+        shake = Math.max(shake, amount);
+        if (haptic > 0 && phase != TITLE) platform.haptic(haptic);
+    }
+
+    void punch() {
+        punch = 1;
+    }
+
+    private void tick(float dt) {
+        time += dt;
+        boolean frozen = knack.still() || knack.rite >= 0;
+        float wdt = frozen ? dt * 0.06f : dt;
+        worldTime += wdt;
+        fireRest -= dt;
+        strikeRest -= dt;
+        waveRest -= dt;
+        grazeRest -= dt;
+        boolean alive = phase == PLAY || phase == TITLE;
+        if (alive) {
+            lived += dt;
+            float was = hero.x;
+            course.heat = Math.min(1.4f, lived / 170);
+            course.v = 640 + 330 * (1 - (float) Math.exp(-lived / 130));
+            hero.pace = course.v;
+            if (auto || ride.kind == Loot.GIANT) pilot.think(dt);
+            if (boss() && titan.open() && fireRest <= 0 && hero.state != Runner.RIDE) shoot();
+            if (hero.state == Runner.RIDE && knack.rite < 0) ride.move(dt);
+            hero.step(dt, time);
+            run += Math.max(0, hero.x - was);
+            course.extend(hero.x + 3000);
+            cues();
+            travel(dt);
+        } else hero.step(dt, time);
+        knack.step(dt);
+        ride.step(dt);
+        for (Mob m : mobs) {
+            m.frozen = frozen;
+            m.step(dt, hero);
+        }
+        titan.step(frozen ? 0 : dt, dt);
+        perils(dt, frozen);
+        loots(dt);
+        if (alive) collide();
+        road.step(dt);
+        road.trim(hero.x - 1500);
+        if (!bare) dress(dt);
+        fx.step(dt);
+        blades.step(dt);
+        motes.step(dt);
+        scape.step(wdt);
+        level();
+        camera(dt);
+        if (streakLeft > 0 && (streakLeft -= dt) <= 0) streak = 0;
+        if (hero.y < Math.min(footing, sole) - 640 && hero.state != Runner.RISEN && hero.state != Runner.RIDE) plunge();
+        if (hero.x > 24576) rebase(-16384);
+    }
+
+    private void rebase(float dx) {
+        scape.origin -= dx;
+        road.shift(dx);
+        course.shift(dx);
+        hero.shift(dx);
+        body.shift(dx, 0);
+        body.smoke.left += dx;
+        fx.shift(dx);
+        blades.shift(dx);
+        motes.shift(dx);
+        for (Peril p : perils) p.x += dx;
+        for (Loot o : loots) o.x += dx;
+        for (Mob m : mobs) m.shift(dx);
+        for (int i = 0; i < cueX.length; i++) cueX[i] += dx;
+        titan.shift(dx);
+        ride.shift(dx);
+        knack.shift(dx);
+        lens.wave(lens.waveX() + dx, lens.waveY(), 0, 0);
+        camHX += dx;
+        treatX += dx;
+        rideX0 += dx;
+        skillX0 += dx;
+        heartGap += dx;
+    }
+
+    /** 走够了就换一处天地 */
+    private void travel(float dt) {
+        if (stayBiome >= 0) return;
+        dwell += dt;
+        if (dwell > (phase == TITLE ? 16 : 46) && !titan.live && scape.next == scape.here && ride.kind < 0) {
+            dwell = 0;
+            scape.depart((scape.here + 1) % Biome.COUNT);
+            if (phase == PLAY) {
+                hud.place(Biome.NAMES[scape.next]);
+                tune.play(Cue.TRAVEL, scape.next);
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------- 登场
+
+    private final int[] cueWhat = new int[24];
+    private final float[] cueX = new float[24];
+
+    @Override
+    public void cue(int what, float x) {
+        for (int i = 0; i < cueWhat.length; i++) if (cueWhat[i] < 0) {
+            cueWhat[i] = what;
+            cueX[i] = x;
+            return;
+        }
+    }
+
+    private void cues() {
+        for (int i = 0; i < cueWhat.length; i++) {
+            if (cueWhat[i] < 0 || hero.x < cueX[i] - 260) continue;
+            int what = cueWhat[i];
+            cueWhat[i] = -1;
+            if (what == Course.BOSS) {
+                if (!titan.live) {
+                    titan = titans[nextTitan()];
+                    titan.arrive();
+                }
+            }
+            else mob(what == Course.ELITE ? pickElite() : pickMob());
+        }
+    }
+
+    private int lastTitan = -1, lastMob = -1;
+    int wantTitan = -1, wantMob = -1, wantElite = -1;
+    private int elites;
+
+    /** 头一个总是戟卫，往后两样轮着来 */
+    private int pickElite() {
+        if (wantElite >= 0) return Mob.WARDEN + wantElite;
+        return elites++ % 2 == 0 ? Mob.WARDEN : Mob.REAPER;
+    }
+
+    private int nextTitan() {
+        int k = wantTitan >= 0 ? wantTitan : rng.below(Titan.KINDS);
+        if (k == lastTitan && wantTitan < 0) k = (k + 1 + rng.below(Titan.KINDS - 1)) % Titan.KINDS;
+        lastTitan = k;
+        return k;
+    }
+
+    private int pickMob() {
+        if (wantMob >= 0) return wantMob;
+        int k = rng.below(3);
+        if (k == lastMob) k = (k + 1 + rng.below(2)) % 3;
+        lastMob = k;
+        return k;
+    }
+
+    Mob mob(int kind) {
+        for (Mob m : mobs) if (!m.live) {
+            m.begin(kind, course.heat, hero);
+            if (m.elite()) tune.play(Cue.ROAR, 0);
+            return m;
+        }
+        return null;
+    }
+
+    @Override
+    public Peril peril(int kind, float x, float y) {
+        for (Peril p : perils) if (!p.live) {
+            p.kind = kind;
+            p.x = x;
+            p.y = y;
+            p.vx = p.vy = p.age = p.wind = p.last = p.low = p.high = 0;
+            p.k = 1;
+            p.born = time;
+            p.note = 0;
+            p.seed = rng.next();
+            p.live = true;
+            p.passed = p.back = p.still = false;
+            return p;
+        }
+        return null;
+    }
+
+    @Override
+    public Loot loot(int kind, float x, float y) {
+        for (Loot o : loots) if (!o.live) {
+            o.kind = kind;
+            o.x = x;
+            o.y = y;
+            o.age = 0;
+            o.seed = rng.next();
+            o.live = true;
+            o.pulled = false;
+            return o;
+        }
+        return null;
+    }
+
+    /** 该给哪样了：先坐骑后技能，血少了偏心一点 */
+    @Override
+    public int due(float x) {
+        if (phase == TITLE && !bare) return -1;
+        float v = course.v, gap = (x - treatX) / v;
+        if (gap < (treats == 0 ? 6 : 8.5f)) return -1;
+        int k;
+        if (hearts < HEARTS && (x - heartGap) / v > 26) {
+            k = Loot.HEART;
+            heartGap = x;
+        } else if (treats == 0 || (x - rideX0) / v > 27) {
+            k = Loot.FLOCK + rng.below(4);
+            if (k == lastRide) k = Loot.FLOCK + (k - Loot.FLOCK + 1 + rng.below(3)) % 4;
+            lastRide = k;
+            rideX0 = x;
+        } else if ((x - skillX0) / v > 15) {
+            k = Loot.FAN + rng.below(4);
+            if (k == lastSkill) k = Loot.FAN + (k - Loot.FAN + 1 + rng.below(3)) % 4;
+            lastSkill = k;
+            skillX0 = x;
+        } else k = rng.next() < 0.5f ? Loot.FEATHER : Loot.SHELL;
+        treats++;
+        treatX = x;
+        return k;
+    }
+
+    /** 预备的那一声比打到人早多久：永远一样，听熟了就能照着拍子跳 */
+    static final float READY = 0.42f;
+
+    // ---------------------------------------------------------------- 每一样东西怎么动
+
+    private void perils(float dt, boolean frozen) {
+        for (Peril p : perils) {
+            if (!p.live) continue;
+            p.still = frozen;
+            if (frozen) {
+                if (p.x < hero.x - 900 && p.kind != Peril.BEAM) p.live = false;
+                continue;
+            }
+            float was = p.age;
+            p.age += dt;
+            p.x += p.vx * dt;
+            p.y += p.vy * dt;
+            switch (p.kind) {
+                case Peril.BOULDER: {
+                    float g = road.hill(p.x);
+                    if (g > Road.NONE && p.y - Peril.ROCK_R < g + 30) p.y = g + Peril.ROCK_R;
+                    else p.y -= 700 * dt;
+                    if (p.x > hero.x + 1500) p.x -= p.vx * dt; // 还远着，先别动
+                    break;
+                }
+                case Peril.FIRE:
+                    if (p.note == 1) {
+                        float g = road.hill(p.x);
+                        if (g > Road.NONE) p.y = M.approach(p.y, g + M.lerp(Math.max(p.low, p.high), p.low, M.smooth(0, 0.42f, p.age)), 24, dt);
+                    }
+                    if (p.last < 2 && p.age % 0.03f < dt) motes.emit(Motes.GLOW, p.x, p.y, p.vx * 0.7f, rng.range(-40, 60), 5, 0.35f, p.back ? 0xFFB88CFF : 0xFFFF7A2A);
+                    if (p.back) returned(p);
+                    if (p.age > 6 || p.x > hero.x + 1900) p.live = false;
+                    break;
+                case Peril.SHOCK:
+                    p.drift = hero.pace;
+                    if (p.age < p.wind) p.x = hero.x + p.seed; // 还没落地，跟着人走
+                    if (was < p.wind && p.age >= p.wind) {
+                        p.vx = p.k > 2 ? 0 : hero.pace * 0.20f;
+                        p.last = 1.8f;
+                        fx.ember = true;
+                        fx.dust(p.x, road.hill(p.x) > Road.NONE ? road.hill(p.x) : p.y, 1, 0);
+                        fx.ember = false;
+                        jolt(0.6f, 2);
+                        tune.play(Cue.SHOCK, 0);
+                    }
+                    if (p.age > p.wind + p.last) p.live = false;
+                    break;
+                case Peril.BEAM:
+                    if (was < p.wind && p.age >= p.wind && p.note == 0) {
+                        jolt(0.45f, 2);
+                        lens.split(4);
+                        tune.play(Cue.BEAM, 0);
+                    }
+                    if (p.age > p.wind + p.last + 0.25f) p.live = false;
+                    break;
+                case Peril.PILLAR:
+                    if (was < p.wind && p.age >= p.wind) {
+                        float g = road.hill(p.x);
+                        if (g > Road.NONE) p.y = g;
+                        jolt(0.35f, 1);
+                        motes.burst(Motes.SPARK, p.x, p.y + 10, 14, 620, 0, 4, 0.5f, 0xFFFFD890, 0xFFFF6A24);
+                        tune.play(Cue.SHOCK, 1);
+                    }
+                    if (p.age > p.wind + p.last + 0.3f) p.live = false;
+                    break;
+                case Peril.MOON: {
+                    float g = road.hill(p.x);
+                    if (g > Road.NONE) p.y = M.approach(p.y, g + Peril.MOON_R - 4, 20, dt);
+                    if (rng.next() < 0.6f) motes.emit(Motes.SPARK, p.x + rng.range(-40, 40), p.y - Peril.MOON_R + 8, rng.range(-200, 300), rng.range(100, 420), 4, 0.45f, 0xFFFF8A5A);
+                    if (p.age % 0.12f < dt) jolt(0.18f, 0);
+                    break;
+                }
+                default:
+                    break;
+            }
+            if (p.wind > 0.6f && was < p.wind - READY && p.age >= p.wind - READY) tune.play(Cue.TICK, p.kind == Peril.BEAM && p.low > 0 ? 0 : 1); // 就要到了：这一声到打着人，永远隔这么久
+            if (p.kind != Peril.BEAM && p.x < hero.x - 1100) p.live = false;
+        }
+    }
+
+    /** 斩回去的火弹：撞上谁算谁的 */
+    private void returned(Peril p) {
+        for (Mob m : mobs) if (m.live && Math.abs(m.x - p.x) < 60 && Math.abs(m.midY() - p.y) < 90) {
+            p.live = false;
+            strike(m, 2);
+            return;
+        }
+        if (boss() && Math.abs(titan.x - p.x) < 140) {
+            p.live = false;
+            titan.hit(6, p.x, p.y);
+        }
+    }
+
+    private void loots(float dt) {
+        boolean eager = ride.kind >= 0;
+        for (Loot o : loots) {
+            if (!o.live) continue;
+            o.age += dt;
+            if (o.x < hero.x - 700) {
+                o.live = false;
+                continue;
+            }
+            float dx = hero.x - o.x, dy = hero.y + 58 - o.y, d = M.hypot(dx, dy);
+            if (phase != PLAY && phase != TITLE) continue;
+            float pull = o.kind == Loot.GLINT ? eager ? 520 : 118 : eager ? 260 : 130;
+            if (d < pull) o.pulled = true;
+            if (o.pulled) {
+                float v = (hero.vx + 700) * dt / Math.max(1, d);
+                o.x += dx * Math.min(1, v) + hero.vx * dt * 0.6f;
+                o.y += dy * Math.min(1, v);
+                if (d < 46) take(o);
+            }
+        }
+    }
+
+    private void take(Loot o) {
+        o.live = false;
+        if (o.kind == Loot.GLINT) {
+            streak++;
+            streakLeft = 1.3f;
+            bonus += 1;
+            motes.emit(Motes.GLOW, o.x, o.y, hero.vx * 0.8f, 90, 7, 0.35f, gearColor(0));
+            if (phase == PLAY) tune.play(Cue.GLINT, streak);
+            return;
+        }
+        int c = Gear.HUE[o.kind];
+        motes.ring(o.x, o.y, 190, 0.5f, 12, hero.vx, c);
+        motes.burst(Motes.GLOW, o.x, o.y, 14, 420, hero.vx, 8, 0.6f, c, 0xFFFFFFFF);
+        jolt(0.2f, 2);
+        bonus += 10;
+        if (o.kind == Loot.HEART) {
+            hearts = Math.min(HEARTS, hearts + 1);
+            hud.heal();
+            tune.play(Cue.HEART, 0);
+        } else if (o.kind == Loot.SHELL) {
+            shell = true;
+            shellAge = 0;
+            tune.play(Cue.SHELL, 0);
+        } else if (o.kind == Loot.FEATHER) {
+            hero.fling(2350, true);
+            hero.guard = Math.max(hero.guard, 1.5f);
+            hero.boost = 260;
+            feather = 1.1f;
+            surge(1, -60, -600);
+            slow(0.4f, 0.22f);
+            lens.rush(0.05f);
+            for (int i = 0; i < 9; i++) motes.emit(Motes.PLUME, hero.x + rng.range(-50, 40), hero.y + rng.range(10, 100), hero.vx * 0.5f + rng.range(-160, 160), rng.range(200, 760), rng.range(16, 30), 1.6f, i % 2 == 0 ? 0xFFF4F0FF : 0xFFC8B4FF);
+            tune.play(Cue.WHOOSH, 1);
+        } else if (Loot.ride(o.kind) && ride.kind >= 0) { // 正骑着：接着再飞一会儿
+            ride.span += 2.5f;
+            tune.play(Cue.SKILL, 0);
+        } else if (Loot.ride(o.kind)) {
+            hud.name(o.kind);
+            tune.play(Cue.RIDE, o.kind);
+            ride.begin(o.kind);
+        } else if (o.kind == Loot.NIGHT) knack.charge();
+        else {
+            knack.take(o.kind);
+            hud.name(o.kind);
+            tune.play(Cue.SKILL, 0);
+        }
+    }
+
+    float feather;
+
+    static int gearColor(int kind) {
+        return Gear.HUE[kind];
+    }
+
+    // ---------------------------------------------------------------- 撞上了
+
+    private final float[] b = new float[4];
+
+    private void collide() {
+        float l = hero.x - 20, r = hero.x + 20, lo = hero.y + 6, hi = hero.y + hero.tall();
+        boolean riding = hero.state == Runner.RIDE, giant = ride.kind == Loot.GIANT, sweep = riding || giant || feather > 0;
+        if (riding) {
+            l -= 90;
+            r += 130;
+            lo -= 90;
+            hi += 90;
+        }
+        for (Peril p : perils) {
+            if (!p.live || p.back) continue;
+            boolean still = p.still;
+            p.still = false;
+            boolean on = p.box(0, hero.x, road, b);
+            p.still = still;
+            if (!on) continue;
+            if (b[0] < r && b[2] > l && b[1] < hi && b[3] > lo) {
+                if (sweep || still) {
+                    if (p.brittle()) shatter(p, true);
+                    continue;
+                }
+                if (hero.immune()) {
+                    p.passed = true;
+                    continue;
+                }
+                if (hero.state == Runner.DIVE && p.kind == Peril.BOULDER) {
+                    shatter(p, true);
+                    hero.fling(1100, true);
+                    continue;
+                }
+                cause = "peril" + p.kind + (p.kind == Peril.BEAM ? p.low < 20 ? "low" : "high" : "");
+                wounded();
+                if (p.kind == Peril.FIRE || p.kind == Peril.BOULDER) shatter(p, false);
+                return;
+            }
+            // 贴着身子过去的
+            if (!p.passed && (p.kind == Peril.BEAM || b[0] + b[2] < (hero.x - 20) * 2)) {
+                p.passed = true;
+                float near = Math.max(b[1] - hi, lo - b[3]);
+                if (near < 46 && near > -4 && !hero.immune() && !still) grazed(p);
+            }
+        }
+        for (Mob m : mobs) {
+            if (!m.live) continue;
+            float dx = m.x - hero.x, dy = m.midY() - hero.y;
+            if (sweep && Math.abs(dx) < (giant ? 260 : 170) && Math.abs(dy) < 260 && m.hurtAge > 0.25f) {
+                strike(m, 3);
+                continue;
+            }
+            if (knack.still() && Math.abs(dx) < 56 && Math.abs(dy - 55) < 95) {
+                strike(m, 3);
+                continue;
+            }
+            // 从天上踩下来
+            if (!m.elite() && !hero.grounded && hero.vy < -120 && hero.state != Runner.RISEN && Math.abs(dx) < 62 && dy < 26 && dy > -70) {
+                strike(m, 2);
+                hero.fling(hero.state == Runner.DIVE ? 1560 : 1280, true);
+                bonus += 10;
+                tune.play(Cue.SPRING, 1);
+                continue;
+            }
+            if (hero.immune() || !m.box(0, hero, b)) continue;
+            if (b[0] < r && b[2] > l && b[1] < hi && b[3] > lo) {
+                cause = "mob" + m.kind;
+                wounded();
+                return;
+            }
+        }
+        if (titan.live && !sweep && !hero.immune() && titan.box(0, hero, b) && b[0] < r && b[2] > l && b[1] < hi && b[3] > lo) {
+            cause = "dash";
+            wounded();
+        }
+    }
+
+    /** 贴身闪过：时间慢一拍 */
+    private void grazed(Peril p) {
+        if (grazeRest > 0 || phase != PLAY || p.kind == Peril.THORN || p.kind == Peril.GATE) return;
+        grazeRest = 0.8f;
+        bonus += 8;
+        motes.ring(hero.x, hero.y + 60, 150, 0.4f, 6, hero.vx, 0xFFE8DCFF);
+        fx.ghost(body, hero.rig, 0xFFC8A8FF, 0.34f, 0.7f);
+        slow(0.35f, 0.14f);
+        lens.split(5);
+        tune.play(Cue.GRAZE, 0);
+    }
+
+    int deaths, wounds, falls;
+    /** 自检：上一回是被什么伤的 */
+    String cause = "";
+
+    private void wounded() {
+        wounds++;
+        if (phase == TITLE) {
+            hero.guard = 1;
+            return;
+        }
+        if (shell) {
+            shell = false;
+            hero.guard = 1.1f;
+            motes.burst(Motes.CHIP, hero.x, hero.y + 60, 18, 560, hero.vx, 11, 0.7f, 0xFFD8C4FF, 0xFF9A7AF0);
+            motes.ring(hero.x, hero.y + 60, 200, 0.45f, 12, hero.vx, 0xFFD0B8FF);
+            jolt(0.5f, 2);
+            slow(0.4f, 0.16f);
+            tune.play(Cue.SHELL, 1);
+            return;
+        }
+        if (knack.guarded()) {
+            hero.guard = 1.0f;
+            jolt(0.4f, 2);
+            tune.play(Cue.SHELL, 1);
+            return;
+        }
+        hearts--;
+        stop(0.09f);
+        shake = 1;
+        lens.split(9);
+        jolt(1, 3);
+        body.stir = 1;
+        body.burst(hero.x, hero.y + 60, 20, 50, 60, 0.8f);
+        motes.burst(Motes.SPARK, hero.x, hero.y + 60, 18, 640, hero.vx, 4, 0.5f, 0xFFFF6A5A, 0xFFFFD0B0);
+        hud.hurt();
+        if (hearts <= 0) {
+            die();
+            if (phase == DYING) return;
+        }
+        hero.hurt();
+        slow(0.4f, 0.20f);
+        tune.play(Cue.HURT, 0);
+    }
+
+    private void plunge() {
+        if (phase == DYING || phase == OVER) return;
+        falls++;
+        cause = "fall";
+        if (phase == PLAY) {
+            hearts--;
+            hud.hurt();
+            platform.haptic(3);
+            lens.split(8);
+            if (hearts <= 0) {
+                die();
+                if (phase == DYING) {
+                    hero.vy = 0;
+                    return;
+                }
+            }
+            tune.play(Cue.FALL, 0);
+        }
+        lift();
+    }
+
+    /** 从底下被影子托回来 */
+    private void lift() {
+        Road.Slab s = road.next(hero.x + 200, 300);
+        float hx = Math.max(hero.x + 300, s == null ? hero.x + 300 : s.x0 + 130), hy = s == null ? footing : s.at(hx);
+        hero.rise(hx, hy);
+        for (Peril p : perils) if (p.live && p.kind <= Peril.FIRE && p.x > hx - 420 && p.x < hx + 480) p.live = false;
+        shake = 0.7f;
+        surge(1, 0, -500);
+    }
+
+    /** 碎了 */
+    void shatter(Peril p, boolean cheer) {
+        p.live = false;
+        float x = p.x, y = p.y;
+        if (p.kind == Peril.THORN) y += 34;
+        else if (p.kind == Peril.GATE) y += 100;
+        else if (p.kind == Peril.BALL) {
+            x += Peril.CHAIN * M.sin(p.angle(0));
+            y -= Peril.CHAIN * M.cos(p.angle(0));
+        }
+        int n = p.kind == Peril.GATE ? 20 : 11;
+        motes.burst(Motes.CHIP, x, y, n, 700, hero.vx * 0.9f, 15, 0.8f, 0xFF4A3A48, 0xFF241C2C);
+        motes.burst(Motes.SPARK, x, y, n, 820, hero.vx * 0.9f, 4.5f, 0.55f, 0xFFFF7A34, 0xFFFFE0A0);
+        motes.ring(x, y, 130, 0.34f, 9, hero.vx * 0.9f, 0xFFFFB070);
+        jolt(0.22f, 1);
+        if (cheer) {
+            bonus += 5;
+            tune.play(Cue.SMASH, 0);
+        }
+    }
+
+    void strike(Mob m, int hurt) {
+        if (!m.live) return;
+        m.hp -= hurt;
+        m.flash = 1;
+        m.hurtAge = 0;
+        float x = m.x - m.reach() * 0.4f, y = m.midY();
+        fx.pop(x, y, m.elite() ? 120 : 96);
+        motes.burst(Motes.SPARK, x, y, 12, 760, hero.vx, 4, 0.45f, 0xFFFFE6B0, 0xFFFF7A34);
+        stop(0.05f);
+        punch = 1;
+        jolt(0.32f, 1);
+        if (m.hp > 0) {
+            tune.play(Cue.HIT, 0);
+            bonus += 3;
+            return;
+        }
+        m.live = false;
+        felled++;
+        boolean big = m.elite();
+        motes.burst(Motes.CHIP, m.x, y, big ? 46 : 18, big ? 980 : 640, hero.vx, big ? 20 : 13, 1, 0xFF3A3040, 0xFF17121E);
+        motes.burst(Motes.GLOW, m.x, y, big ? 34 : 12, big ? 760 : 480, hero.vx, big ? 12 : 8, 0.9f, 0xFFFF8A3A, 0xFFFFD080);
+        motes.ring(m.x, y, big ? 420 : 170, 0.45f, big ? 20 : 10, hero.vx, 0xFFFFC890);
+        bonus += big ? 80 : 15;
+        tune.play(Cue.KILL, big ? 1 : 0);
+        if (big) {
+            stop(0.14f);
+            slow(0.25f, 0.7f);
+            lens.split(9);
+            lens.wave(m.x, y, 220, 34);
+            scape.flashColor = 0xFFFFE8C8;
+            scape.flash = 0.5f;
+            jolt(1, 3);
+            for (int i = 0; i < 10; i++) loot(Loot.GLINT, m.x + 380 + i * 60, m.y + 60 + 60 * M.sin(i * 0.7f));
+            loot(hearts < HEARTS ? Loot.HEART : Loot.FAN + rng.below(4), m.x + 700, m.y + 112);
+        }
+        gone(m, true);
+    }
+
+    /** 抬手了：声音和身边的记号一起给；to 见 {@link Mob#HIGH} */
+    void warn(int to) {
+        tune.play(Cue.WIND, to);
+        hud.warn(to);
+    }
+
+    @Override
+    public void windup(Mob m, int lane) {
+        warn(lane);
+    }
+
+    @Override
+    public void struck(Mob m) {
+        if (!m.elite()) {
+            tune.play(m.kind == Mob.LAMP ? Cue.FIRE : Cue.WHOOSH, 0);
+            return;
+        }
+        boolean heavy = m.act == Mob.SLAM || m.act == Mob.LEAP || m.act == Mob.BLINK;
+        tune.play(heavy ? Cue.SHOCK : m.act == Mob.BOOMER ? Cue.WHOOSH : Cue.SLASH, heavy ? 0 : 3);
+        jolt(heavy ? 0.8f : 0.25f, 2);
+        if (!heavy) return;
+        fx.ember = true;
+        fx.ring(m.x - 60, m.y + 2, m.act == Mob.LEAP ? 460 : 340);
+        fx.dust(m.x - 60, m.y, 1, 0);
+        fx.ember = false;
+        lens.wave(m.x - 60, m.y + 40, 200, m.act == Mob.LEAP ? 26 : 14);
+    }
+
+    @Override
+    public void gone(Mob m, boolean killed) {
+        if (!m.elite()) return;
+        course.release(false);
+        for (Peril p : perils) if (p.live && p.note == 1 && (p.kind == Peril.BEAM || p.kind == Peril.SHOCK)) p.live = false;
+    }
+
+    // ---------------------------------------------------------------- 主角的动静
+
+    @Override
+    public void jumped() {
+        fx.dust(hero.x - 10, hero.y, 0.25f, -0.3f);
+        surge(0.35f, -60, -260);
+        tune.play(Cue.JUMP, 0);
+    }
+
+    @Override
+    public void flipped() {
+        fx.kickOff(hero.x, hero.y + 20);
+        surge(0.75f, -80, -420);
+        tune.play(Cue.FLIP, 0);
+    }
+
+    @Override
+    public void landed(float power) {
+        fx.dust(hero.x, hero.y, 0.18f + 0.4f * power, -0.3f);
+        shake = Math.max(shake, 0.12f * power);
+        if (power > 0.3f) tune.play(Cue.LAND, 0);
+    }
+
+    @Override
+    public void slammed() {
+        fx.ring(hero.x, hero.y + 2, 190);
+        fx.dust(hero.x, hero.y, 1, 0);
+        shake = Math.max(shake, 0.5f);
+        for (Mob m : mobs) if (m.live && Math.abs(m.x - hero.x - 50) < 190 && Math.abs(m.midY() - hero.y) < 150) strike(m, 1);
+        platform.haptic(2);
+        tune.play(Cue.SLAM, 0);
+    }
+
+    @Override
+    public void dived() {
+        fx.streakFrom(hero.x, hero.y + 90, 40);
+        surge(0.6f, 0, 300);
+        tune.play(Cue.DIVE, 0);
+    }
+
+    @Override
+    public void slid() {
+        fx.dust(hero.x, hero.y, 0.35f, -0.6f);
+        surge(0.4f, -160, 0);
+        tune.play(Cue.SLIDE, 0);
+    }
+
+    @Override
+    public void stepped() {
+        fx.puff(hero.x + 10, hero.y + 5, -120, 26, 7, 1.6f, 0.30f, 0.30f, Fx.DUST);
+    }
+
+    @Override
+    public void vaulted() {
+        tune.play(Cue.LAND, 0);
+    }
+
+    @Override
+    public void sprung(Road.Slab bloom) {
+        float x = (bloom.x0 + bloom.x1) / 2, y = bloom.y[0];
+        int c = scape.look.rgb(Biome.SPARK);
+        motes.burst(Motes.GLOW, x, y, 12, 420, 160, 8, 0.7f, c, 0xFFFFFFFF);
+        motes.ring(x, y + 6, 150, 0.4f, 8, 0, c);
+        shake = Math.max(shake, 0.25f);
+        if (phase == PLAY) platform.haptic(2);
+        tune.play(Cue.SPRING, 0);
+    }
+
+    @Override
+    public void lifted() {
+        surge(1, -40, 500);
+        tune.play(Cue.GUST, 0);
+    }
+
+    @Override
+    public void railed() {
+        motes.burst(Motes.SPARK, hero.x, hero.y, 12, 500, hero.vx * 0.5f, 3.5f, 0.4f, scape.look.rgb(Biome.SPARK), 0xFFFFFFFF);
+        surge(0.7f, -200, 60);
+        tune.play(Cue.RAIL, 0);
+    }
+
+    @Override
+    public void returned() {
+        fx.burst(hero.x, hero.y + 50, 10, 300, 16, 0.6f);
+    }
+
+    void surge(float amount, float gustX, float gustY) {
+        body.stir = Math.max(body.stir, amount);
+        body.robe.gust(gustX, gustY);
+        body.lining.gust(gustX * 0.8f, gustY * 0.8f);
+    }
+
+    void shine(float amount, float x, float y) {
+        lamp = Math.max(lamp, amount);
+        body.soul.lampX = x;
+        body.soul.lampY = y;
+        body.soul.lampZ = 0.6f;
+    }
+
+    private static final float[] CALM = {0.05f, 0.12f, 0.42f, 0.14f, 0.22f, 0.2f, 0.7f, 0.3f, 0.12f, 0.45f, 0.5f, 0.4f, 0.32f, 0.9f, 0.7f, 0.55f};
+
+    /** 大氅、死气、残影跟着动作走 */
+    private void dress(float dt) {
+        int s = hero.state;
+        boolean flip = s == Runner.FLIP || s == Runner.RISEN || s == Runner.TWIRL, glide = s == Runner.GLIDE;
+        spread = M.approach(spread, flip || glide ? 1 : 0, 7, dt);
+        spear = M.approach(spear, s == Runner.DIVE ? 1 : 0, s == Runner.DIVE ? 22 : 14, dt);
+        body.wings = M.approach(body.wings, glide || s == Runner.RIDE ? 1 : 0, 6, dt);
+        float u = s == Runner.FLIP ? M.clamp(hero.t / Hero.FLIP_TIME, 0, 1) : 1;
+        body.swirl = M.approach(body.swirl, 0.75f * M.smooth(0, 0.15f, u) * M.smooth(0.95f, 0.55f, u), 14, dt);
+        body.groundInk = M.approach(body.groundInk, hero.stride() ? 1 : 0, 9, dt);
+        body.stir = M.approach(body.stir, CALM[s], CALM[s] > body.stir ? 14 : 2.6f, dt);
+        body.floor = road.ground(hero.x, hero.y + 6);
+        body.step(hero.rig, Math.min(hero.vx, 1300), hero.grounded ? 0 : M.clamp(hero.vy, -1600, 1400), spread, time, true);
+        fx.track(hero.rig, s == Runner.FLIP && hero.t > 0.06f && hero.t < 0.40f || s == Runner.TWIRL && hero.t < 0.5f ? 0.7f : 0, dt);
+        float faint = hero.guard > 0 && hero.guard < 1.4f && s != Runner.RIDE && ride.kind < 0 ? 0.16f + 0.16f * M.sin(time * 38) : 0;
+        float melting = s == Runner.DEAD ? M.smooth(0.5f, 1.9f, hero.t + phaseAge * 0.5f) : 0;
+        body.soul.melt = Math.max(Math.max(faint, ride.melt()), melting);
+        body.gone = Math.max(ride.gone(), melting);
+        feather = Math.max(0, feather - dt);
+        shellAge += dt;
+        ghostClock -= dt;
+        if (s == Runner.DIVE) {
+            fx.streakTo(hero.x, hero.y + 90);
+            fx.rushing(0.8f, hero.vx, hero.vy);
+        } else if (s == Runner.SLIDE) {
+            if (ghostClock < 0) {
+                ghostClock = 0.024f;
+                fx.puff(hero.x + 40, hero.y + 6, -260, 90, 10, 1.9f, 0.38f, 0.42f, Fx.DUST);
+                motes.emit(Motes.SPARK, hero.x + 34, hero.y + 6, rng.range(-300, 60), rng.range(120, 380), 2.6f, 0.4f, scape.look.rgb(Biome.SPARK));
+            }
+        } else if (s == Runner.GRIND) {
+            if (ghostClock < 0) {
+                ghostClock = 0.012f;
+                motes.emit(Motes.SPARK, hero.x + rng.range(-14, 14), hero.y + 4, rng.range(-260, 160), rng.range(60, 380), 3, 0.42f, rng.next() < 0.5f ? 0xFFFFFFFF : scape.look.rgb(Biome.SPARK));
+            }
+            fx.rushing(0.4f, hero.vx, hero.vy);
+        } else if (feather > 0 || knack.still()) {
+            if (ghostClock < 0) {
+                ghostClock = 0.06f;
+                fx.ghost(body, hero.rig, 0xFFC4A4FF, 0.30f, 0.5f);
+            }
+        } else if (hero.boost > 130) fx.rushing(M.clamp((hero.boost - 130) / 240, 0, 0.7f), hero.vx, 0);
+    }
+
+    // ---------------------------------------------------------------- 镜头
+
+    private float anchor() {
+        float k = phase == TITLE ? 0.54f : titan.live ? 0.23f : 0.27f; // 标题上人在右边跑，不躲到字后面去
+        lean = M.approach(lean, k, lean > 0.3f ? 3.2f : 1.6f, 1 / 120f);
+        return Math.max(330, width * lean);
+    }
+
+    private float lean = 0.54f;
+
+    private void level() {
+        boolean solid = false;
+        for (int i = 0; i < road.size && !solid; i++) {
+            Road.Slab s = road.get(i);
+            solid = s.kind == Road.HILL && s.x0 < hero.x + 100 && s.x1 > hero.x + 700;
+        }
+        chasm = M.approach(chasm, solid ? 0 : 260, 4, 1 / 120f);
+        float g = road.hill(hero.x);
+        if (g > Road.NONE) sole = g;
+    }
+
+    private void camera(float dt) {
+        camHX += Math.min(hero.vx, hero.pace * 1.02f) * dt;
+        camHX = M.approach(camHX, hero.x, 6.5f, dt);
+        camHX = M.clamp(camHX, hero.x - 330, hero.x + 120);
+        if (hero.grounded) footing = hero.y;
+        else {
+            float g = road.ground(hero.x + 120, hero.y + 20);
+            if (g > Road.NONE) footing = M.approach(footing, Math.max(g, footing - 700), 3, dt);
+        }
+        float low = Math.min(footing, sole), high = footing - low;
+        float ahead = road.ground(hero.x + 420, hero.y + 260), ref = ahead > Road.NONE ? M.lerp(footing, M.clamp(ahead, footing - 260, footing + 200), 0.35f) : footing;
+        ref -= Math.min(250, high * 0.62f); // 站在高处，底下那层路也得看得见
+        float want = Math.max(ref, hero.y - 350 / zoom);
+        if (hero.state == Runner.RISEN) want = M.lerp(footing, want, 0.6f);
+        if (hero.y < low - 60) want = Math.max(low - 200, hero.y + 40);
+        camY = M.approach(camY, want, want < camY ? 5.5f : 4.6f, dt);
+        float up = hero.y - low;
+        float z = 0.84f - 0.05f * Math.min(1, course.heat) - 0.10f * M.smooth(200, 620, up) - 0.08f * M.smooth(620, 1200, up) - (titan.live ? 0.08f : 0);
+        if (ride.kind >= 0) z = ride.zoom(z);
+        if (knack.rite >= 0) z = knack.zoom(z);
+        if (phase == DYING || phase == OVER) z = 0.98f;
+        if (phase == TITLE) z += 0.08f;
+        zoom = M.approach(zoom, z, phase == DYING ? 2.4f : ride.kind >= 0 && ride.t < 0.4f ? 9 : 2.8f, dt);
+        if (phase != DYING && phase != OVER) camY = Math.max(camY, hero.y - 392 / zoom); // 飞得再高，人也留在画面里
+        roll = M.approach(roll, hero.state == Runner.DIVE ? 0.012f : ride.tilt(), 6, dt);
+    }
+
+    // ---------------------------------------------------------------- 绘制
+
+    float ox, oy;
+
+    public void render(Gfx g) {
+        float w = width, h = 720;
+        ox = anchor() + (hero.x - camHX) * zoom;
+        float z = zoom * (1 + 0.035f * punch);
+        oy = 566;
+        View v = view;
+        v.base = oy;
+        v.obl = hero.rig.oblX;
+        v.camX = hero.x - ox;
+        v.camY = camY;
+        v.time = worldTime;
+        v.clock = time;
+        float s = shake * shake * 15;
+        v.shakeX = s * M.sin(time * 71) / z;
+        v.shakeY = s * M.sin(time * 83 + 1) / z;
+        double scroll = scape.origin + camHX;
+        body.soul.side = 1;
+        body.soul.warm = scape.here == Biome.GLOW ? 0.45f : scape.here == Biome.FROST ? 0.7f : 1;
+        body.soul.lamp = Math.max(lamp, 0.18f);
+        g.openLayer(0, false);
+        g.save();
+        if (Math.abs(roll) > 0.0005f) {
+            float cs = M.cos(roll), sn = M.sin(roll), mx = w / 2, my = h * 0.62f, k = 1 + Math.abs(sn) * 1.2f;
+            g.affine(cs * k, sn * k, -sn * k, cs * k, mx - k * (cs * mx - sn * my), my - k * (sn * mx + cs * my));
+        }
+        scape.back(g, w, h, scroll, camY - 60);
+        eclipse(g, w, h, z);
+        knack.night(g, w, h);
+        float left = ox - ox / z - 30, right = ox + (w - ox) / z + 30;
+        g.save();
+        g.translate(ox * (1 - z), oy * (1 - z));
+        g.affine(z, 0, 0, z, 0, 0);
+        if (titan.live && titan.buried()) titan.draw(g, v);
+        gear.gusts(g, v, left, right);
+        scape.props(g, v, road, left, right);
+        gear.gates(g, v, left, right);
+        scape.ground(g, v, road, left, right);
+        gear.behind(g, v, left, right);
+        if (titan.live && !titan.buried()) titan.draw(g, v);
+        for (Mob m : mobs) if (m.live) m.draw(g, doll, v, mesh, gear, worldTime);
+        gear.perils(g, v, left, right);
+        if (titan.live) titan.drawNear(g, v);
+        ride.behind(g, v);
+        shadow(g);
+        fx.behind(g, v, body);
+        blades.draw(g, v, false);
+        fx.spear(g, v, hero.rig, hero.vx, hero.vy, spear);
+        body.groundWisp(g, v, hero.x, hero.y);
+        knack.behind(g, v);
+        body.draw(g, v, hero.rig);
+        if (shell) gear.cocoon(g, v);
+        blades.draw(g, v, true);
+        ride.front(g, v);
+        gear.loots(g, v, left, right);
+        knack.front(g, v);
+        fx.front(g, v);
+        motes.draw(g, as, v, mesh);
+        g.restore();
+        scape.motes(g, w, h, scroll, camY - 60);
+        scape.front(g, w, h, scroll, (camY - sole) * 0.9f + chasm + (ride.kind >= 0 ? 200 : 0));
+        fx.screen(g, v, w, h);
+        g.restore();
+        float fy = oy + (v.sy(hero.y + 70, 0) - oy) * z, line = scape.wet() ? oy + (v.sy(Scape.WATER, 0) - oy) * z : 1e6f;
+        g.closeLayer(0, Paints.GRADE, scape.grade(lens, ox, fy, ox + (v.sx(lens.waveX(), 0) - ox) * z, oy + (v.sy(lens.waveY(), 0) - oy) * z, z, line, w, scroll), as.noise);
+        hud.draw(g, mesh, w, h);
+    }
+
+    /** 月蛾把天吃掉的那一阵：日头黑了，只剩一圈边 */
+    private void eclipse(Gfx g, float w, float h, float z) {
+        float k = titan.live ? titan.shade : 0;
+        if (k < 0.01f) return;
+        g.rect(-60, -60, w + 60, h + 60, M.alpha(0xD00A0412, k));
+        float x = ox + (titan.x - hero.x) * z, y = oy + (view.sy(titan.y, 0) - oy) * z, q = 0.7f + 0.3f * k;
+        g.glow(x, y, 460 * q, M.alpha(0xB0FF7A2A, k), false);
+        g.glow(x, y, 290 * q, M.alpha(0xF0FFD890, k), false);
+        g.circle(x, y, 196 * q, M.alpha(0xFF08030C, k));
+    }
+
+    private void shadow(Gfx g) {
+        float ground = road.ground(hero.x, hero.y + 4);
+        if (ground <= Road.NONE || hero.y - ground > 800 || body.gone > 0.9f) return;
+        float k = 1 - M.clamp((hero.y - ground) / 420, 0, 0.75f);
+        mesh.begin(g).haze(view.sx(hero.x, 0) - 6, view.sy(ground, 0) + 3, 66 * k, 10 * k, M.alpha(0x90100A28, k));
+        mesh.end();
+    }
+
+    // ---------------------------------------------------------------- 给外头看的
+
+    public int state() {
+        return phase;
+    }
+
+    /** 测试用：从多难开始、待在哪处、只排哪种路、自己跑 */
+    public void begin(float seconds, int biome, int only, boolean bot) {
+        learned = true;
+        stayBiome = biome;
+        course.only = only;
+        head = seconds;
+        start();
+        lived = seconds;
+        auto = bot;
+    }
+
+    /** 测试用：叫一样东西出来 */
+    public void summon(String what) {
+        if (what == null) return;
+        if (what.startsWith("boss")) {
+            wantTitan = what.length() > 4 ? what.charAt(4) - '0' : -1;
+            course.bossIn = 1;
+            if (course.stage) {
+                titan = titans[nextTitan()];
+                titan.arrive();
+                titan.want = what.length() > 5 ? what.charAt(5) - '0' : -1;
+                titan.angry = what.length() > 6;
+            }
+        } else if (what.startsWith("mob")) {
+            Mob.want = what.length() > 4 ? what.charAt(4) - '0' : -1;
+            mob(wantMob = what.charAt(3) - '0');
+        }
+        else if (what.startsWith("elite")) {
+            wantElite = what.length() > 5 ? what.charAt(5) - '0' : -1;
+            course.eliteIn = 1;
+        }
+        else if (what.startsWith("ride")) ride.begin(Loot.FLOCK + what.charAt(4) - '0');
+        else if (what.startsWith("skill")) {
+            knack.take(Loot.FAN + what.charAt(5) - '0');
+            knack.use();
+        } else if (what.equals("rite")) knack.charge();
+        else if (what.equals("die")) {
+            hearts = 1;
+            shell = false;
+            hero.guard = 0;
+            wounded();
+        }
+    }
+}

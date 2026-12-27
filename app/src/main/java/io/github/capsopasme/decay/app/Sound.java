@@ -22,7 +22,7 @@ final class Sound {
     synchronized void start() {
         if (run) return;
         run = true;
-        thread = new Thread(this::loop, "LifeSound");
+        thread = new Thread(this::loop, "SkimSound");
         thread.start();
     }
 
