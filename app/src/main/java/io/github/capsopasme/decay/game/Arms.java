@@ -4,6 +4,8 @@ package io.github.capsopasme.decay.game;
  * 主角的普攻，和 Decay（perf 分支）同一套：远了是「掷影」三段——一线、千本、悬刃；敌人贴身了换「袖刃」四段——掠喉、回风、穿心、葬月。
  * 按一下出一段，按住一段段接下去。时长、出手点、影刃和刀光的画法都照原样，只是打的换成路上的敌人和头目。
  * 手上的活叠在跑、跳、滑的上头，不耽误脚下。
+ *
+ * 另有一招「返照」：贴身躲过精英、头目的招之后那一小会儿按普攻，人化作一道光掠过去，留下两道交叉的斩痕。
  */
 final class Arms implements Combat.Hooks {
     static final int NONE = -1, MELEE = 0, CUT = 1;
@@ -54,6 +56,8 @@ final class Arms implements Combat.Hooks {
         t = keep = 0;
         fired = queued = held = near = false;
         nameAge = 9;
+        window = 0;
+        cutAge = 9;
         kit.clear();
         java.util.Arrays.fill(stuck, null);
     }
@@ -86,6 +90,10 @@ final class Arms implements Combat.Hooks {
 
     void attack() {
         if (!able()) return;
+        if (window > 0) {
+            counter();
+            return;
+        }
         if (kind != NONE) {
             queued = true;
             return;
@@ -136,6 +144,123 @@ final class Arms implements Combat.Hooks {
     }
 
     // ---------------------------------------------------------------- 更新
+
+    // ---------------------------------------------------------------- 返照
+
+    /** 还能返照多久 */
+    float window;
+    private static final float CUT_HIT = 0.20f, CUT_LIFE = 0.95f, CUT_REACH = 1300;
+    float cutAge = 9;
+    /** 从哪儿掠出去、斩在哪儿（世界坐标） */
+    private float fromX, fromY, cutX, cutY;
+    private boolean cutDone;
+    private final float[] lean = new float[2];
+
+    void opening(float seconds) {
+        window = seconds;
+    }
+
+    private void counter() {
+        window = 0;
+        cancel();
+        Runner h = game.hero;
+        float tx = 0, ty = 0, best = CUT_REACH;
+        Titan b = game.titan;
+        if (game.boss() && b.open() && b.x > h.x && b.x - h.x < CUT_REACH) {
+            tx = b.x - b.girth() * 0.25f;
+            ty = b.y;
+            best = 0;
+        }
+        for (Mob m : game.mobs) if (m.live && m.x > h.x - 40 && m.x - h.x < best) {
+            best = m.x - h.x;
+            tx = m.x;
+            ty = m.midY();
+        }
+        if (best >= CUT_REACH) { // 前头没有人：朝前劈一道大的
+            tx = h.x + 420;
+            ty = h.y + 80;
+        }
+        fromX = h.x;
+        fromY = h.y + 70;
+        cutX = tx;
+        cutY = ty;
+        cutAge = 0;
+        cutDone = false;
+        lean[0] = game.rng.range(0.50f, 0.66f);
+        lean[1] = -game.rng.range(0.50f, 0.66f);
+        game.cine.play(Cine.COUNTER, M.lerp(h.x, tx, 0.62f), M.lerp(h.y + 70, ty, 0.62f));
+        h.art(MELEE, 2);
+        h.guard = Math.max(h.guard, 1.0f);
+        h.boost = Math.max(h.boost, 220);
+        game.fx.ghost(game.body, h.rig, 0xFFB08CFF, 0.7f, 0.9f);
+        game.surge(1, -900, 160);
+        game.shine(1.6f, 0.8f, -0.2f);
+        game.tune.play(Cue.COUNTER, 0);
+        name = "返照";
+        nameAge = 0;
+    }
+
+    /** 走真实时间：慢动作里这两刀照样利落 */
+    void counterStep(float real) {
+        window -= real;
+        if (cutAge >= CUT_LIFE) return;
+        cutAge += real;
+        if (cutDone || cutAge < CUT_HIT) return;
+        cutDone = true;
+        Runner h = game.hero;
+        for (Mob m : game.mobs) if (m.live && Math.abs(m.x - cutX) < 260 && Math.abs(m.midY() - cutY) < 260) game.strike(m, 64);
+        for (Peril p : game.perils) if (p.live && (p.kind == Peril.FIRE || p.brittle()) && p.x > fromX - 40 && p.x < cutX + 260 && Math.abs(p.y - cutY) < 260) game.shatter(p, true);
+        Titan b = game.titan;
+        if (game.boss() && Math.abs(b.x - cutX) < 320) b.hit(90, cutX, cutY);
+        game.knack.gain(0.08f);
+        game.stop(0.05f);
+        game.jolt(0.7f, 3);
+        game.lens.split(10);
+        game.lens.wave(cutX, cutY, 240, 30);
+        game.scape.flashColor = 0xFFC8B0FF;
+        game.scape.flash = 0.18f;
+        for (int i = 0; i < 2; i++) {
+            float dx = M.cos(lean[i]) * 220, dy = M.sin(lean[i]) * 220;
+            for (int j = 0; j < 9; j++) {
+                float u = game.rng.range(-1, 1);
+                game.motes.emit(Motes.SPARK, cutX + dx * u, cutY + dy * u, game.rng.range(-200, 500) + h.vx * 0.5f, game.rng.range(-250, 350), 3.4f, 0.45f, i == 0 ? 0xFFFFF4FF : 0xFFC0A0FF);
+            }
+        }
+    }
+
+    /** 掠过去的光痕和交叉的两道斩痕 */
+    void drawCounter(Gfx g, View v) {
+        if (cutAge >= CUT_LIFE) return;
+        float a = cutAge, fade = M.smooth(CUT_LIFE, 0.45f, a);
+        float x0 = v.sx(fromX, 0), y0 = v.sy(fromY, 0), x1 = v.sx(cutX, 0), y1 = v.sy(cutY, 0);
+        float go = M.smooth(0, 0.09f, a), tail = M.smooth(0.08f, 0.40f, a);
+        g.glow(x1, y1, 240 * (1 - M.smooth(0.2f, 0.7f, a)) + 30, M.alpha(0xA08A4CFF, fade), true);
+        Mesh m = game.mesh.begin(g);
+        m.additive(true);
+        if (tail < 1) { // 掠过去的那一线：头快尾慢
+            float hx = M.lerp(x0, x1, go), hy = M.lerp(y0, y1, go), tx = M.lerp(x0, x1, tail * go), ty = M.lerp(y0, y1, tail * go);
+            m.line(tx, ty, hx, hy, 0.5f, 34 * (1 - tail), 0x008A4CFF, M.alpha(0x908A4CFF, fade));
+            m.line(tx, ty, hx, hy, 0.5f, 9 * (1 - tail) + 1, 0x00FFFFFF, M.alpha(0xF0FFFFFF, fade));
+        }
+        for (int i = 0; i < 2; i++) { // 两道斩痕：一先一后从一头扫到另一头
+            float born = 0.07f + i * 0.07f, k = M.smooth(born, born + 0.07f, a);
+            if (k <= 0) continue;
+            float len = 250 + 30 * i, c = M.cos(lean[i]), s = -M.sin(lean[i]);
+            float ax = x1 - c * len, ay = y1 - s * len, bx = x1 - c * len + 2 * c * len * k, by = y1 - s * len + 2 * s * len * k, mx = (ax + bx) / 2, my = (ay + by) / 2;
+            float thin = M.smooth(born + 0.10f, CUT_LIFE, a), w = 26 * (1 - thin) + 1.2f;
+            float apart = 10 * M.smooth(CUT_HIT, CUT_LIFE, a); // 斩开之后两半错开一点
+            for (int half = -1; half <= 1; half += 2) {
+                float ox = -s * apart * half * 0.5f, oy = c * apart * half * 0.5f;
+                if (half > 0 && apart < 0.4f) break;
+                m.line(ax + ox, ay + oy, mx + ox, my + oy, 0, w * 1.9f, 0x007A40FF, M.alpha(0x807A40FF, fade));
+                m.line(mx + ox, my + oy, bx + ox, by + oy, w * 1.9f, 0, M.alpha(0x807A40FF, fade), 0x007A40FF);
+                m.line(ax + ox, ay + oy, mx + ox, my + oy, 0, w * 0.6f, 0x00FFFFFF, M.alpha(0xFFFFFFFF, fade));
+                m.line(mx + ox, my + oy, bx + ox, by + oy, w * 0.6f, 0, M.alpha(0xFFFFFFFF, fade), 0x00FFFFFF);
+            }
+            if (k < 1) Gem.twinkle(m, bx, by, 30, lean[i], 0xFFFFFFFF);
+        }
+        m.end();
+    }
 
     void step(float dt) {
         Runner h = game.hero;
@@ -365,6 +490,8 @@ final class Arms implements Combat.Hooks {
 
     /** 世界整个往回挪一截 */
     void shift(float dx) {
+        fromX += dx;
+        cutX += dx;
         for (Combat.Blade b : kit.blades) {
             b.x += dx;
             b.fromX += dx;

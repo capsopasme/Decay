@@ -12,6 +12,8 @@ final class Peril {
     /** 先亮多久才要命、要命多久；一条带子离地多高 */
     float wind, last, low, high;
     boolean live, passed, back;
+    /** 是精英或头目放出来的：贴身躲过它才值得给一个镜头 */
+    boolean foe;
     /** 什么时候放出来的（自检用） */
     float born;
     /** 还没落地的震波跟着人走得多快 */
@@ -20,7 +22,7 @@ final class Peril {
     boolean still;
 
     /** 火弹的几种模样（写在 last 里）：火球、余烬蛾、刃波、骨矛、轮刃 */
-    static final float BALLFIRE = 0, EMBERMOTH = 1, CRESCENT = 2, SPEAR = 3, CHAKRAM = 4;
+    static final float BALLFIRE = 0, EMBERMOTH = 1, CRESCENT = 2, SPEAR = 3, CHAKRAM = 4, SHADE = 5;
 
     static final float[] THORN_W = {38, 66, 104, 56, 46}, THORN_H = {76, 98, 108, 150, 312};
     static final float GATE_W = 88, GATE_LOW = 66, GATE_TOP = 360, CHAIN = 330, SWAY = 0.95f, BALL_R = 52, ROCK_R = 56;

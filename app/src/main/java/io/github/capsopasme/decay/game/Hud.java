@@ -6,6 +6,7 @@ final class Hud {
 
     /** 键位：普攻、四个技能格、大招。横坐标从右边往里数 */
     static final int NONE = -1, ATTACK = 0, ULT = 5;
+    final Menu menu;
     private static final float[] KX = {116, 296, 306, 202, 66, 70}, KY = {588, 634, 498, 408, 394, 262}, KR = {74, 54, 46, 46, 46, 54};
     /** 第几个技能格摆在哪个键位上：先斗笠那一格，往上绕，最后是下头那格 */
     private static final int[] SLOT_KEY = {2, 3, 4, 1};
@@ -22,12 +23,14 @@ final class Hud {
 
     Hud(Skim game) {
         this.game = game;
+        menu = new Menu(game);
     }
 
     void begin(boolean learned) {
         teach = !learned;
-        hurt = heal = nameAge = warnAge = 9;
+        hurt = heal = nameAge = warnAge = flyAge = 9;
         shownScore = 0;
+        menu.clear();
     }
 
     private float keyX(int i) {
@@ -55,7 +58,16 @@ final class Hud {
         Arts arts = game.arts;
         arts.keysTick(game.time);
         boolean riding = game.hero.state == Runner.RIDE;
-        arts.button(g, keyX(ATTACK), KY[ATTACK], KR[ATTACK], arms.near ? Arts.EDGE : Arts.KUNAI, riding ? 1 : 0, 0, game.time, arms.held && !riding);
+        float open = M.smooth(0, 0.12f, arms.window); // 返照的空当：普攻键外头收着一圈光
+        if (open > 0) g.glow(keyX(ATTACK), KY[ATTACK], KR[ATTACK] * (1.7f + 0.12f * M.sin(clock * 16)), M.alpha(0xC0E8D8FF, open), true);
+        arts.button(g, keyX(ATTACK), KY[ATTACK], KR[ATTACK], arms.near || open > 0 ? Arts.EDGE : Arts.KUNAI, riding ? 1 : 0, 0, game.time, arms.held && !riding);
+        if (open > 0) {
+            float x = keyX(ATTACK), y = KY[ATTACK], left = M.clamp(arms.window / 1.0f, 0, 1);
+            m.begin(g);
+            m.arc(x, y, KR[ATTACK] + 12, 4.5f, -M.PI / 2, -M.PI / 2 + M.TAU * left, false, M.alpha(0xFFFFF4FF, open));
+            m.end();
+            text(g, "返照", x, y - KR[ATTACK] - 24, 30, M.alpha(0xFFFFFFFF, open), Gfx.CENTER);
+        }
         arts.button(g, keyX(ULT), KY[ULT], KR[ULT], Arts.SUN, 1 - k.energy, 0, game.time, false);
         arts.charge(g, keyX(ULT), KY[ULT], KR[ULT], k.energy);
         for (int i = 0; i < Knack.SLOTS; i++) {
@@ -63,6 +75,7 @@ final class Hud {
             if (kind < 0) continue;
             int key = SLOT_KEY[i], hue = Gear.HUE[kind];
             float x = keyX(key), y = KY[key], r = KR[key], pop = Math.max(1 - M.smooth(0, 0.35f, k.gotAge[i]), 0);
+            if (k.gotAge[i] < 0) continue; // 珠子还在路上
             arts.dish(g, x, y, r, hue, pop, k.usedAge[i] < 0.12f);
             m.begin(g);
             Gear.icon(m, kind, x, y, r * 0.52f, M.mix(hue, 0xFFFFFFFF, 0.6f));
@@ -88,6 +101,8 @@ final class Hud {
         heal += dt;
         nameAge += dt;
         warnAge += dt;
+        flyAge += dt;
+        menu.step(dt);
         shownScore = game.phase == Skim.PLAY ? M.approach(shownScore, game.score(), 9, dt) : game.score();
     }
 
@@ -99,9 +114,74 @@ final class Hud {
         heal = 0;
     }
 
+    private float flyAge = 9, flyX, flyY;
+    private int flyKey, flyKind;
+
+    /** 捡到的技能：珠子拖着光飞到它的键位上 */
+    void fly(float x, float y, int slot, int kind) {
+        flyAge = 0;
+        flyX = x;
+        flyY = y;
+        flyKey = SLOT_KEY[slot];
+        flyKind = kind;
+    }
+
+    private void flight(Gfx g, Mesh m) {
+        if (flyAge > Knack.FLIGHT + 0.35f) return;
+        float tx = keyX(flyKey), ty = KY[flyKey], bx = M.lerp(flyX, tx, 0.35f), by = Math.min(flyY, ty) - 230;
+        int hue = Gear.HUE[flyKind];
+        float u = M.clamp(flyAge / Knack.FLIGHT, 0, 1);
+        if (u < 1) {
+            float e = u * u * (3 - 2 * u), px = 0, py = 0;
+            m.begin(g);
+            m.additive(true);
+            for (int i = 0; i <= 14; i++) { // 身后一道弯弯的彩尾
+                float q = Math.max(0, e - i * 0.028f), x = bezier(flyX, bx, tx, q), y = bezier(flyY, by, ty, q), a = 1 - i / 14f;
+                if (i > 0) m.line(px, py, x, y, 24 * a + 1, 24 * a, M.alpha(hue, 0.85f * a), M.alpha(hue, 0.75f * a));
+                if (i > 0 && i < 9) m.line(px, py, x, y, 7 * a, 6.4f * a, M.alpha(0xFFFFFFFF, a), M.alpha(0xFFFFFFFF, a * 0.9f));
+                px = x;
+                py = y;
+            }
+            for (int i = 0; i < 6; i++) {
+                float q = Math.max(0, e - 0.04f - i * 0.05f);
+                Gem.twinkle(m, bezier(flyX, bx, tx, q) + 26 * M.sin(i * 2.4f + flyAge * 20), bezier(flyY, by, ty, q) + 26 * M.cos(i * 1.7f + flyAge * 17), 14 - i * 1.6f, 0, 0xFFFFFFFF);
+            }
+            m.end();
+            float x = bezier(flyX, bx, tx, e), y = bezier(flyY, by, ty, e), r = M.lerp(36, 30, u) * (1 + 0.25f * M.sin(M.PI * u));
+            g.glow(x, y, r * 2.6f, M.alpha(hue, 0.7f), true);
+            game.gear.orb(g, x, y, r, hue, 1, 0.3f);
+            m.begin(g);
+            Gear.icon(m, flyKind, x, y, r * 0.58f, 0xFFFFFFFF);
+            m.end();
+        } else { // 落进键里：一圈光荡开
+            float q = (flyAge - Knack.FLIGHT) / 0.35f, k = 1 - q, r = KR[flyKey];
+            g.glow(tx, ty, r * (1.6f + q), M.alpha(M.mix(hue, 0xFFFFFFFF, 0.5f), k * k), true);
+            m.begin(g);
+            m.additive(true);
+            m.arc(tx, ty, r * (1 + 0.9f * M.smooth(0, 1, q)), 7 * k, 0, M.TAU, false, M.alpha(0xFFFFFFFF, k));
+            for (int i = 0; i < 6; i++) {
+                float a = i * M.TAU / 6 + 0.5f;
+                Gem.twinkle(m, tx + M.cos(a) * r * (1 + 1.1f * q), ty + M.sin(a) * r * (1 + 1.1f * q), 18 * k, 0, M.alpha(0xFFFFFFFF, k));
+            }
+            m.end();
+        }
+    }
+
+    private static float bezier(float a, float b, float c, float u) {
+        float v = 1 - u;
+        return v * v * a + 2 * v * u * b + u * u * c;
+    }
+
     void name(int kind) {
         name = Loot.NAME[kind];
         nameHue = Gear.HUE[kind];
+        nameAge = 0;
+    }
+
+    /** 风又紧了一档 */
+    void gale(String s) {
+        name = s;
+        nameHue = 0xFF7FD8FF;
         nameAge = 0;
     }
 
@@ -125,7 +205,7 @@ final class Hud {
         return cache[slot];
     }
 
-    private static void text(Gfx g, String s, float x, float y, float size, int c, int align) {
+    static void text(Gfx g, String s, float x, float y, float size, int c, int align) {
         int ink = M.alpha(0x60100818, (c >>> 24) / 255f); // 四面都垫一点暗，白云底下也认得出
         for (int i = 0; i < (size > 60 ? 1 : 4); i++) g.text(s, x + size * (i < 2 ? 0.05f : -0.03f), y + size * (i % 2 == 0 ? 0.06f : -0.03f), size, ink, align);
         g.text(s, x, y, size, c, align);
@@ -135,11 +215,16 @@ final class Hud {
 
     void draw(Gfx g, Mesh m, float w, float h) {
         if (game.phase == Skim.TITLE) {
-            title(g, m, w, h);
+            menu.title(g, m, w, h);
+            return;
+        }
+        if (game.phase == Skim.SELECT) {
+            menu.select(g, m, w, h);
             return;
         }
         if (game.phase == Skim.PLAY || game.phase == Skim.DYING) play(g, m, w, h);
-        if (game.phase == Skim.OVER) over(g, m, w, h);
+        if (game.phase == Skim.WON || game.phase == Skim.OVER && game.bossMode) menu.result(g, m, w, h);
+        else if (game.phase == Skim.OVER) over(g, m, w, h);
         if (game.paused) pause(g, m, w, h);
     }
 
@@ -157,7 +242,8 @@ final class Hud {
         m.begin(g);
         for (int i = 0; i < Skim.HEARTS; i++) heart(m, l + i * 45, 54, i < game.hearts, i == game.hearts && hurt < 0.6f ? hurt / 0.6f : 1, i == game.hearts - 1 && heal < 0.5f ? heal / 0.5f : 1);
         m.end();
-        text(g, num(0, (int) shownScore), l + Skim.HEARTS * 45 + 8, 68, 40, 0xF2FFFFFF, Gfx.LEFT);
+        if (game.bossMode) timer(g, m, l);
+        else text(g, num(0, (int) shownScore), l + Skim.HEARTS * 45 + 8, 68, 40, 0xF2FFFFFF, Gfx.LEFT);
         // 暂停
         float px = game.pauseX();
         m.begin(g);
@@ -167,6 +253,7 @@ final class Hud {
         ride(g, m, l);
         move(g, m, l);
         keys(g, m);
+        flight(g, m);
         titan(g, m, w);
         if (nameAge < 1.7f && nameAge >= 0) {
             float a = M.smooth(0, 0.16f, nameAge) * M.smooth(1.7f, 1.2f, nameAge), y = 214 - 14 * M.smooth(0, 0.3f, nameAge);
@@ -178,8 +265,31 @@ final class Hud {
             m.end();
         }
         warnings(g, m);
-        if (teach) lesson(g, m, w, h);
+        menu.introCard(g, m, w, h);
+        if (teach && !game.bossMode) lesson(g, m, w, h);
     }
+
+    /** 首领模式不计分，只记打了多久；三连战再点三颗晶看打到第几位 */
+    private void timer(Gfx g, Mesh m, float l) {
+        int tenths = Math.round(game.fought * 10);
+        if (tenths != shownTenths) {
+            shownTenths = tenths;
+            clockText = Menu.time(tenths);
+        }
+        text(g, clockText, l + Skim.HEARTS * 45 + 8, 68, 36, 0xF2FFFFFF, Gfx.LEFT);
+        if (game.pick != Skim.RUSH) return;
+        m.begin(g);
+        for (int i = 0; i < 3; i++) {
+            float x = l + i * 30, y = 108;
+            int c = i < game.round ? Menu.ACCENT[i] : i == game.round ? M.alpha(Menu.ACCENT[i], 0.6f + 0.4f * M.sin(clock * 5)) : 0x60FFFFFF;
+            m.tri(x - 8, y, x, y - 11, x + 8, y, c);
+            m.tri(x - 8, y, x, y + 11, x + 8, y, M.mix(c, 0xFF201438, 0.3f));
+        }
+        m.end();
+    }
+
+    private int shownTenths = -1;
+    private String clockText = "";
 
     /** 心火：满的是一枚亮晶，空的只剩个框 */
     private void heart(Mesh m, float x, float y, boolean on, float going, float coming) {
@@ -282,24 +392,6 @@ final class Hud {
 
     // ---------------------------------------------------------------- 标题、结算、暂停
 
-    private void title(Gfx g, Mesh m, float w, float h) {
-        float a = M.smooth(0, 0.8f, game.phaseAge);
-        m.begin(g);
-        m.quad(0, 0, w * 0.62f, 0, w * 0.40f, h, 0, h, 0x90140A24, 0x00140A24, 0x00140A24, 0x90140A24);
-        m.end();
-        float x = game.safeLeft + 96;
-        text(g, "掠影", x - 6, 300, 172, M.alpha(0xFFFFFFFF, a), Gfx.LEFT);
-        m.begin(g);
-        m.line(x, 342, x + 420 * M.smooth(0.2f, 1.1f, game.phaseAge), 342, 3, 0.6f, M.alpha(0xFFFFFFFF, a), 0x00FFFFFF);
-        m.end();
-        float pulse = 0.80f + 0.20f * M.sin(clock * 2.6f);
-        text(g, "点一下，跑起来", x, 402, 34, M.alpha(0xFFFFFFFF, a * pulse), Gfx.LEFT);
-        if (game.best > 0) {
-            text(g, "最好", x, 640, 24, M.alpha(0xB0FFFFFF, a), Gfx.LEFT);
-            text(g, num(1, game.best), x + 62, 642, 34, M.alpha(0xFFFFFFFF, a), Gfx.LEFT);
-        }
-    }
-
     private void over(Gfx g, Mesh m, float w, float h) {
         float a = M.smooth(0, 0.35f, game.phaseAge);
         g.rect(0, 0, w, h, M.alpha(0x9C0C0618, a));
@@ -313,13 +405,20 @@ final class Hud {
         else text(g, "最好 " + game.best, w / 2, y - 168, 28, M.alpha(0xB0FFFFFF, a), Gfx.CENTER);
         text(g, game.metres() + " 米　　击破 " + game.felled + "　　头目 " + game.slain, w / 2, y + 86, 30, M.alpha(0xDCFFFFFF, a), Gfx.CENTER);
         float pulse = 0.80f + 0.20f * M.sin(clock * 2.6f);
-        if (game.phaseAge > 0.55f) text(g, "再跑一回", w / 2, y + 190, 36, M.alpha(0xFFFFFFFF, a * pulse), Gfx.CENTER);
+        if (game.phaseAge > 0.55f) {
+            text(g, "再跑一回", w / 2, y + 190, 36, M.alpha(0xFFFFFFFF, a * pulse), Gfx.CENTER);
+            menu.homeButton(g, m, a);
+        }
+    }
+
+    int buttonAt(float x, float y) {
+        return menu.buttonAt(x, y);
     }
 
     private void pause(Gfx g, Mesh m, float w, float h) {
         g.rect(0, 0, w, h, 0xA00C0618);
         text(g, "停一停", w / 2, 320, 84, 0xFFFFFFFF, Gfx.CENTER);
-        text(g, "点一下接着跑　　返回键回到标题", w / 2, 384, 27, 0xC0FFFFFF, Gfx.CENTER);
+        text(g, game.bossMode ? "点一下接着打　　返回键回去选对手" : "点一下接着跑　　返回键回到标题", w / 2, 384, 27, 0xC0FFFFFF, Gfx.CENTER);
         text(g, game.tune.muted() ? "声音 关" : "声音 开", w / 2, 520, 34, 0xFFFFFFFF, Gfx.CENTER);
         m.begin(g);
         m.line(w / 2 - 80, 538, w / 2 + 80, 538, 2, 0x90FFFFFF);

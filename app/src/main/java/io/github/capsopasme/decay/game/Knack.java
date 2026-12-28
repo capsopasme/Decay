@@ -1,13 +1,13 @@
 package io.github.capsopasme.decay.game;
 
-/** 手上的本事：四样能捡的技能（各占右下角一个键），和大招「蚀日」 */
+/** 手上的本事：七样能捡的技能（手里最多揣四样，各占右下角一个键），和大招「蚀日」。后三样的动静在 {@link Wonders} */
 final class Knack {
     private final Skim game;
 
     static final int SLOTS = 4;
     /** 捡到的技能各占一格：是哪样（-1 空着）、还能用几回 */
     final int[] slot = new int[SLOTS], count = new int[SLOTS];
-    static final int[] USES = {2, 1, 1, 2};
+    static final int[] USES = {2, 1, 1, 2, 1, 2, 1};
     final float[] usedAge = new float[SLOTS], gotAge = new float[SLOTS];
 
     private float stillLeft, twinLeft, twinRest;
@@ -49,16 +49,23 @@ final class Knack {
     }
 
     /** 捡到了：已经有的就添次数，没有的占一个空格 */
-    void take(int kind) {
+    int take(int kind) {
         int use = USES[kind - Loot.FAN], at = -1;
         for (int i = 0; i < SLOTS; i++) if (slot[i] == kind) at = i;
         boolean had = at >= 0;
         for (int i = 0; i < SLOTS && at < 0; i++) if (slot[i] < 0) at = i;
-        if (at < 0) return;
+        if (at < 0) { // 四格都满了：顶掉揣得最久的那一样
+            at = 0;
+            for (int i = 1; i < SLOTS; i++) if (gotAge[i] > gotAge[at]) at = i;
+        }
         count[at] = had ? Math.min(use + 2, count[at] + use) : use;
         slot[at] = kind;
-        gotAge[at] = 0;
+        gotAge[at] = -FLIGHT;
+        return at;
     }
+
+    /** 捡起来的珠子飞进按键里要这么久 */
+    static final float FLIGHT = 0.42f;
 
     boolean still() {
         return stillLeft > 0;
@@ -94,6 +101,7 @@ final class Knack {
         game.shine(0.9f, 0.6f, -0.4f);
         switch (k) {
             case Loot.FAN:
+                game.flair.fan();
                 h.toss();
                 for (int j = 0; j < 11; j++) {
                     Shot s = toss(h.x + 20, h.y + 80, (j - 5) * 0.22f, 6);
@@ -107,6 +115,7 @@ final class Knack {
                 break;
             case Loot.STILL:
                 stillLeft = 3.4f;
+                game.flair.clock(stillLeft);
                 game.lens.wave(h.x, h.y + 70, 420, 46);
                 game.lens.split(9);
                 game.motes.ring(h.x, h.y + 70, 1100, 0.7f, 22, h.vx, 0xFFE0ECFF);
@@ -121,13 +130,25 @@ final class Knack {
                 game.fx.burst(h.x, h.y + 60, 22, 560, 22, 0.8f);
                 game.tune.play(Cue.SKILL, 1);
                 break;
-            default:
+            case Loot.VOID:
+                game.wonders.abyss();
+                break;
+            case Loot.BOW:
+                game.wonders.moonbow();
+                break;
+            case Loot.BLOOM:
+                game.wonders.spring();
+                break;
+            case Loot.RIFT:
                 riftX = h.x + 60;
                 riftEnd = h.x + 1650;
                 riftAge = 0;
                 h.guard = Math.max(h.guard, 0.5f);
                 game.jolt(0.8f, 3);
                 game.tune.play(Cue.RIFT, 0);
+                break;
+            default:
+                break;
         }
     }
 
@@ -140,7 +161,12 @@ final class Knack {
         int hurt;
         boolean live, home, big;
         Peril prey;
+        final float[] tx = new float[TRAIL], ty = new float[TRAIL];
+        int past;
+        float since;
     }
+
+    private static final int TRAIL = 10;
 
     private final Shot[] shots = new Shot[SHOTS];
 
@@ -155,6 +181,8 @@ final class Knack {
             s.hurt = hurt;
             s.home = s.big = false;
             s.prey = null;
+            s.past = 0;
+            s.since = 1;
             float v = 1750;
             if (angle == 0 && game.boss()) angle = (float) Math.atan2(game.titan.y - y, Math.max(120, game.titan.x - x));
             s.vx = M.cos(angle) * v;
@@ -169,6 +197,14 @@ final class Knack {
         for (Shot s : shots) {
             if (!s.live) continue;
             s.age += dt;
+            if ((s.since += dt) > 0.014f) { // 走过的路记下几点，刃后头拖一条弯过来的光
+                s.since = 0;
+                System.arraycopy(s.tx, 0, s.tx, 1, TRAIL - 1);
+                System.arraycopy(s.ty, 0, s.ty, 1, TRAIL - 1);
+                s.tx[0] = s.x;
+                s.ty[0] = s.y;
+                if (s.past < TRAIL) s.past++;
+            }
             if (s.home && s.age > 0.10f) seek(s, dt);
             s.x += (s.vx + h.pace) * dt;
             s.y += s.vy * dt;
@@ -195,7 +231,7 @@ final class Knack {
         }
     }
 
-    private static float center(Peril p) {
+    static float center(Peril p) {
         return p.kind == Peril.THORN ? p.y + 30 : p.kind == Peril.GATE ? p.y + 100 : p.kind == Peril.BALL ? p.y - Peril.CHAIN * M.cos(p.angle(0)) : p.y;
     }
 
@@ -383,7 +419,7 @@ final class Knack {
         if (game.phase == Skim.PLAY) gain(TRICKLE * dt);
         if (rite >= 0) rite(dt);
         dark = rite >= 0 ? Eclipse.dusk(rite) : M.approach(dark, 0, 5, dt);
-        game.scape.gloom = Math.max(dark, game.titan.live ? 0.9f * game.titan.shade : 0);
+        game.scape.gloom = Math.max(Math.max(dark, Math.max(game.flair.gloom(), Math.max(game.wonders.gloom(), game.ride.gloom()))), game.titan.live ? 0.9f * game.titan.shade : 0);
         shots(dt);
         for (int i = 0; i < TEETH; i++) toothAge[i] += dt;
         if (stillLeft > 0 && (stillLeft -= dt) <= 0) {
@@ -432,7 +468,10 @@ final class Knack {
     }
 
     void shift(float dx) {
-        for (Shot s : shots) s.x += dx;
+        for (Shot s : shots) {
+            s.x += dx;
+            for (int i = 0; i < TRAIL; i++) s.tx[i] += dx;
+        }
         for (int i = 0; i < TEETH; i++) toothX[i] += dx;
         if (riftX > Road.NONE) {
             riftX += dx;
@@ -444,67 +483,157 @@ final class Knack {
     // ---------------------------------------------------------------- 绘制
 
     private float twinX(int i) {
-        return game.hero.x + (i == 0 ? -96 : -44) + 10 * M.sin(game.time * 2 + i * 2);
+        return game.hero.x + (i == 0 ? -215 : -110) + 10 * M.sin(game.time * 2 + i * 2);
     }
 
     private float twinY(int i) {
-        return game.hero.y + (i == 0 ? 14 : 92) + 9 * M.sin(game.time * 2.7f + i * 3);
+        return game.hero.y + (i == 0 ? 6 : 158) + 11 * M.sin(game.time * 2.7f + i * 3);
     }
 
     /** 大招那一阵天色往下沉 */
     void night(Gfx g, float w, float h) {
         if (dark > 0.01f) g.rect(-60, -60, w + 60, h + 60, M.alpha(0xFF080414, dark * 0.9f));
+        float deep = game.wonders.gloom(), dusk = game.ride.gloom(), hush = game.flair.gloom();
+        if (hush > 0.01f) g.rect(-60, -60, w + 60, h + 60, M.alpha(0xFF0A1238, hush * 0.8f)); // 时停：天色像浸进了深水
+        if (deep > 0.01f) g.rect(-60, -60, w + 60, h + 60, M.alpha(0xFF0C0A34, deep * 0.42f)); // 归墟、落月弓：连天一起压下去
+        if (dusk > 0.01f) g.rect(-60, -60, w + 60, h + 60, M.alpha(0xFF160C40, dusk)); // 流星划过的那一阵是夜里
     }
 
     void behind(Gfx g, View v) {
         crystals(g, v);
         if (twinLeft > 0) for (int i = 0; i < 2; i++) {
             if (twinLives < 2 && i == 1) continue;
-            float a = Math.min(1, twinLeft * 3) * 0.72f;
-            g.glow(v.sx(twinX(i), 0), v.sy(twinY(i) + 60, 0), 110, M.alpha(0x608A50E0, a), false);
+            clone(g, v, i, Math.min(1, twinLeft * 3) * Math.min(1, (9 - twinLeft) * 3));
+        }
+    }
+
+    /** 一个分身：脚下一圈影阵，身后一道残影，再有一根影丝连回本体 */
+    private void clone(Gfx g, View v, int i, float a) {
+        Runner h = game.hero;
+        float x = twinX(i), y = twinY(i), time = game.time, sx = v.sx(x, 0), sy = v.sy(y, 0);
+        g.glow(sx, sy - 60, 120, M.alpha(0x708A50E0, a), false);
+        Mesh m = game.mesh.begin(g);
+        m.push();
+        m.at(sx, sy + 4, 0, 1, 0.24f);
+        m.additive(true);
+        m.arc(0, 0, 52, 4, 0, M.TAU, false, M.alpha(0xFF8A60E8, a * 0.55f));
+        for (int k = 0; k < 3; k++) {
+            float at = time * (i == 0 ? 2.2f : -2.2f) + k * M.TAU / 3;
+            m.arc(0, 0, 66, 7, at, at + 1.3f, true, M.alpha(0xFFC8A8FF, a * 0.8f));
+        }
+        m.pop();
+        m.end();
+        float cx = v.sx(h.rig.x(Rig.CHEST), 0), cy = v.sy(h.rig.y(Rig.CHEST), 0), ex = cx + (x - h.x), ey = cy - (y - h.y);
+        for (int k = 0; k < THREAD; k++) {
+            float u = k / (THREAD - 1f), wave = M.sin(M.PI * u);
+            thread[k * 4] = M.lerp(cx, ex, u);
+            thread[k * 4 + 1] = M.lerp(cy, ey, u) + wave * (20 * M.sin(u * 7 - time * 6 + i * 2) + 26);
+            thread[k * 4 + 2] = 0.4f + 2.6f * wave;
+            thread[k * 4 + 3] = a * (0.35f + 0.65f * wave);
+        }
+        game.gear.silk(g, thread, THREAD, 0xFFE8D8FF, 0xFF6A30D0);
+        for (int e = 2; e >= 0; e--) { // 影子是靛青的，半透着；越靠后的残影越淡
+            float lag = 30 * e, bob = 5 * M.sin(time * 6 - e * 1.4f + i);
             g.save();
-            g.translate(twinX(i) - game.hero.x, -(twinY(i) - game.hero.y));
-            game.body.mirage(g, v, game.hero.rig, a);
-            game.body.ember(g, v, game.hero.rig, a);
+            g.translate(x - h.x - lag, -(y - h.y) + (e == 0 ? 0 : bob));
+            game.body.mirage(g, v, h.rig, a * (e == 0 ? 0.54f : e == 1 ? 0.22f : 0.10f), 0xFF3848D0, 0xFF6878F8);
+            if (e == 0) game.body.ember(g, v, h.rig, a);
             g.restore();
         }
     }
 
+    private static final int THREAD = 18;
+    private final float[] thread = new float[THREAD * 4];
+
+    /** 地皮底下顶出来的晶簇：一路高低参差，缝里透着光 */
     private void crystals(Gfx g, View v) {
         boolean any = false;
-        for (int i = 0; i < TEETH; i++) any |= toothAge[i] < 0.8f;
+        for (int i = 0; i < TEETH; i++) any |= toothAge[i] < 0.85f;
         if (!any) return;
+        for (int i = 0; i < TEETH; i++) {
+            float t = toothAge[i];
+            if (t >= 0.85f || (i & 1) != 0) continue;
+            float gy = game.road.hill(toothX[i]);
+            if (gy > Road.NONE) g.glow(v.sx(toothX[i], 0), v.sy(gy, 0) - 30, 100, M.alpha(0x608A5CFF, M.smooth(0.85f, 0.2f, t)), true);
+        }
         Mesh m = game.mesh.begin(g);
         for (int i = 0; i < TEETH; i++) {
             float t = toothAge[i];
-            if (t >= 0.8f) continue;
-            float rise = M.smooth(0, 0.07f, t) * M.smooth(0.8f, 0.45f, t), gy = game.road.hill(toothX[i]);
+            if (t >= 0.85f) continue;
+            float gy = game.road.hill(toothX[i]);
             if (gy <= Road.NONE) continue;
-            float x = v.sx(toothX[i], 0), y = v.sy(gy, 0) + 8, h = (96 + 74 * M.hash(i * 3)) * rise, lean = 26 + 14 * M.hash(i * 7);
-            m.haze(x + lean * 0.5f, y - h * 0.4f, 60, 70, M.alpha(0x507A5CFF, rise));
-            for (int k = -1; k <= 1; k++) {
-                float hh = h * (k == 0 ? 1 : 0.6f), bx = x + k * 15, tx = bx + lean * (0.6f + 0.4f * k) + k * 12;
-                m.quad(bx - 9, y, tx, y - hh, tx + 1, y - hh, bx + 2, y, 0xFF5A3CC0, 0xFFF0E8FF, 0xFFF0E8FF, 0xFF8A68F0);
-                m.quad(bx + 2, y, tx + 1, y - hh, tx + 2, y - hh, bx + 11, y, 0xFF3A2590, 0xFFC8B0FF, 0xFFC8B0FF, 0xFF2A1A68);
+            float over = 1 + 0.22f * M.sin(M.PI * M.clamp((t - 0.05f) / 0.16f, 0, 1)); // 顶出来的时候冲过头一点
+            float rise = M.smooth(0, 0.08f, t) * M.smooth(0.85f, 0.46f, t), x = v.sx(toothX[i], 0), y = v.sy(gy, 0) + 10;
+            float tall = toothHeight(i) * rise * over, lean = 16 + 34 * M.hash(i * 7);
+            if (rise < 0.02f) continue;
+            float wide = (i & 1) == 0 ? 11 + 8 * M.hash(i * 11) : 8;
+            spike(m, x - 17, y, x - 30 - lean * 0.2f, y - tall * 0.46f, wide * 0.62f, i + 1);
+            spike(m, x + 15, y, x + 26 + lean, y - tall * 0.60f, wide * 0.72f, i + 2);
+            spike(m, x, y + 2, x + lean, y - tall, wide, i);
+            spike(m, x - 4, y + 8, x + 2 + lean * 0.3f, y - tall * 0.28f, wide * 0.55f, i + 3);
+        }
+        m.additive(true);
+        for (int i = 0; i < TEETH; i++) { // 地缝里的光，和尖上的一点亮
+            float t = toothAge[i];
+            if (t >= 0.85f) continue;
+            float gy = game.road.hill(toothX[i]), l = game.road.hill(toothX[i] - 26), r = game.road.hill(toothX[i] + 26);
+            if (gy <= Road.NONE) continue;
+            float k = M.smooth(0.85f, 0.3f, t), x = v.sx(toothX[i], 0), y = v.sy(gy, 0) + 12;
+            float w = 2 + 4 * M.hash(i * 17);
+            if (l > Road.NONE) m.line(x - 26, v.sy(l, 0) + 12 + 5 * M.hash(i * 19), x, y, w * k, 4 * k, M.alpha(0xFF9A70FF, k * 0.8f), M.alpha(0xFFE0D0FF, k));
+            if (r > Road.NONE) m.line(x, y, x + 26, v.sy(r, 0) + 12 + 5 * M.hash(i * 23), 4 * k, w * k, M.alpha(0xFFE0D0FF, k), M.alpha(0xFF9A70FF, k * 0.8f));
+            if (i % 3 == 0 && t < 0.45f) {
+                Gem.twinkle(m, x + 16 + 34 * M.hash(i * 7), y - 10 - toothHeight(i), 30 * M.sin(M.PI * t / 0.45f), 0.4f, 0xFFFFFFFF);
             }
         }
         m.end();
+        if (riftX > Road.NONE) { // 领头的那一团
+            float gy = game.road.hill(riftX);
+            if (gy > Road.NONE) {
+                g.glow(v.sx(riftX, 0), v.sy(gy, 0) - 20, 150, 0xD09A70FF, true);
+                g.glow(v.sx(riftX, 0), v.sy(gy, 0) - 10, 56, 0xF0F4ECFF, true);
+            }
+        }
+    }
+
+    /** 一高一矮地错开，再掺几根拔尖的 */
+    private static float toothHeight(int i) {
+        return (i & 1) == 0 ? 96 + 130 * M.hash(i * 3) * M.hash(i * 5 + 2) + (i % 6 == 0 ? 46 : 0) : 46 + 34 * M.hash(i * 9);
+    }
+
+    private static void spike(Mesh m, float x0, float y0, float x1, float y1, float w, int seed) {
+        Gem.edge(m, x0, y0, x1, y1, w, false, seed, 0xE0140830, 2.2f);
+        Gem.crystal(m, x0, y0, x1, y1, w, false, seed, Gem.VIOLET);
     }
 
     void front(Gfx g, View v) {
         boolean any = false;
         for (Shot s : shots) any |= s.live;
         if (!any) return;
+        for (Shot s : shots) if (s.live && s.big) g.glow(v.sx(s.x, 0), v.sy(s.y, 0), 42, 0x808A5CFF, true);
         Mesh m = game.mesh.begin(g);
         for (Shot s : shots) {
             if (!s.live) continue;
-            float x = v.sx(s.x, 0), y = v.sy(s.y, 0), d = M.hypot(s.vx, s.vy) + 1, ux = s.vx / d, uy = -s.vy / d, k = s.big ? 1.35f : 1, len = Math.min(150, s.age * 1500 + 20) * k;
-            m.line(x - ux * len, y - uy * len, x, y, 0.5f, 9 * k, 0x008A4CFF, 0xB08A4CFF);
-            m.line(x - ux * len * 0.7f, y - uy * len * 0.7f, x, y, 0.3f, 3 * k, 0x00FFFFFF, 0xE0F0E0FF);
-            // 刃：一枚细长的菱形，上亮下暗
-            float nx = -uy, ny = ux, w = 5.2f * k, f = 24 * k, b = 13 * k;
-            m.tri(x + ux * f, y + uy * f, x - ux * b, y - uy * b, x + nx * -w, y + ny * -w, 0xFFE8DCFF);
-            m.tri(x + ux * f, y + uy * f, x - ux * b, y - uy * b, x + nx * w, y + ny * w, 0xFF4A2E8A);
+            float x = v.sx(s.x, 0), y = v.sy(s.y, 0), d = M.hypot(s.vx, s.vy) + 1, ux = s.vx / d, uy = -s.vy / d, k = s.big ? 1.3f : 0.9f;
+            float px = x, py = y;
+            for (int i = 0; i < s.past; i++) { // 顺着走过的路拖过去
+                float u = (i + 1f) / TRAIL, qx = v.sx(s.tx[i], 0), qy = v.sy(s.ty[i], 0), w0 = 8.4f * k * (1 - u) + 0.4f, w1 = 8.4f * k * (1 - u - 1f / TRAIL) + 0.4f;
+                m.line(px, py, qx, qy, w0, Math.max(0.3f, w1), M.alpha(0xFF9A60FF, 0.72f * (1 - u)), M.alpha(0xFF6A38D0, 0.58f * (1 - u - 1f / TRAIL)));
+                m.line(px, py, qx, qy, w0 * 0.30f, Math.max(0.2f, w1 * 0.30f), M.alpha(0xFFF4E8FF, 0.95f * (1 - u)), M.alpha(0xFFF4E8FF, 0.7f * (1 - u - 1f / TRAIL)));
+                px = qx;
+                py = qy;
+            }
+            // 羽刃：长尖、窄脊、金护手，尾上一点金珠
+            float nx = -uy, ny = ux, tipx = x + ux * 38 * k, tipy = y + uy * 38 * k, tailx = x - ux * 13 * k, taily = y - uy * 13 * k, w = 6.4f * k;
+            float ax = x + ux * 6 * k, ay = y + uy * 6 * k;
+            m.tri(tipx, tipy, ax + nx * w, ay + ny * w, ax, ay, 0xFFFFFFFF);
+            m.tri(tipx, tipy, ax, ay, ax - nx * w, ay - ny * w, 0xFFC8B0FF);
+            m.tri(ax + nx * w, ay + ny * w, ax, ay, tailx, taily, 0xFF9A78E8);
+            m.tri(ax, ay, ax - nx * w, ay - ny * w, tailx, taily, 0xFF4A2E8A);
+            m.line(tipx, tipy, tailx, taily, 0.4f, 1.4f, 0xFFFFFFFF, 0x80FFFFFF);
+            m.line(tailx + nx * 8 * k, taily + ny * 8 * k, tailx - nx * 8 * k, taily - ny * 8 * k, 2.6f, 2.6f, 0xFFFFD678, 0xFFFFD678);
+            m.line(tailx, taily, tailx - ux * 8 * k, taily - uy * 8 * k, 2.2f, 1.6f, 0xFF3A1E70, 0xFF3A1E70);
+            m.disc(tailx - ux * 10 * k, taily - uy * 10 * k, 2.6f * k, 0xFFFFE6A8);
         }
         m.end();
     }

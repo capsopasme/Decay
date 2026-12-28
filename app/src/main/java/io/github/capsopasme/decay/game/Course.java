@@ -38,6 +38,8 @@ final class Course {
     /** 还要隔多久才放精英、头目 */
     float eliteIn = 34, bossIn = 62;
     boolean noFoes;
+    /** 首领模式：只铺一条缓坡长路当场子 */
+    boolean arena;
 
     Course(Road road, Host host, long seed) {
         this.road = road;
@@ -191,6 +193,11 @@ final class Course {
             WEIGHT = {1.1f, 1, 1, 1.0f, 1, 1.1f, 1.2f, 1.1f, 1, 1.2f, 0.8f, 1, 0.8f, 0.8f, 1, 1, 1.1f, 1, 0.9f};
 
     private void segment() {
+        if (arena) {
+            log(-1);
+            roll(1.5f, 26);
+            return;
+        }
         if (stage) {
             log(-1);
             roll(1.5f, 34);

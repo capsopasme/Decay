@@ -47,8 +47,8 @@ public final class SkimSim {
         for (int k = 0; k < who.length; k++) {
             float least = 9, apart = 9;
             Map<String, Integer> why = new TreeMap<>();
-            int hits = 0, wounds = 0;
-            for (float lived : new float[]{5, 60, 240}) for (int seed = 1; seed <= 3; seed++) {
+            int hits = 0, wounds = 0, dodges = 0;
+            for (float lived : new float[]{5, 60, 240, 420}) for (int seed = 1; seed <= 3; seed++) {
                 Skim s = fresh(seed * 17 + k);
                 s.begin(lived, 0, 0, true);
                 s.course.stage = s.course.noFoes = true;
@@ -90,12 +90,68 @@ public final class SkimSim {
                     }
                 }
                 wounds += s.wounds;
+                dodges += s.dodges;
             }
             boolean ok = least >= TELL && apart >= APART && hits > 20;
-            System.out.printf("%s：出手 %d 回，抬手到打着人最短 %.2f 秒，两下最近隔 %.2f 秒，机器人挨了 %d 下 %s%s%n", who[k], hits, least, apart, wounds, why, ok ? "" : "  ← 太急");
+            System.out.printf("%s：出手 %d 回，抬手到打着人最短 %.2f 秒，两下最近隔 %.2f 秒，机器人挨了 %d 下，闪避镜头 %d 回 %s%s%n", who[k], hits, least, apart, wounds, dodges, why, ok ? "" : "  ← 太急");
             if (!ok) bad++;
         }
         return bad;
+    }
+
+    /** 首领模式：单挑三位和三连战，每一样都得打得完 */
+    private static int modes() {
+        int bad = 0;
+        String[] name = {"单挑月蛾", "单挑骸", "单挑天环", "三连战"};
+        for (int k = 0; k < name.length; k++) {
+            Skim s = fresh(500 + k * 13L);
+            s.begin(0, -1, -1, true);
+            s.summon("mode" + k);
+            float t = 0;
+            int casts = 0;
+            for (; t < 600 && s.phase != Skim.WON; t += 1 / 60f) {
+                s.hearts = 3;
+                s.update(1 / 60f);
+                check(s, name[k]);
+                if (s.knack.ready() && t % 4 < 0.02f) s.knack.use();
+                if (s.knack.canEclipse() && s.boss()) {
+                    s.knack.eclipse();
+                    casts++;
+                }
+            }
+            boolean ok = s.phase == Skim.WON;
+            System.out.printf("%s：%s，用时 %.0f 秒，大招 %d 回，闪避镜头 %d 回，掉下去 %d 回%n", name[k], ok ? "打赢了" : "没打完  ← 过不去", t, casts, s.dodges, s.falls);
+            if (!ok) bad++;
+        }
+        return bad;
+    }
+
+    /** 六样坐骑和七样技能轮着来：不许跑飞、不许卡住 */
+    private static void extras() {
+        for (int k = 0; k < Loot.RIDES; k++) {
+            Skim s = fresh(900 + k * 7L);
+            s.begin(90, -1, -1, true);
+            int rides = 0, casts = 0;
+            float still = 0, next = 2;
+            for (float t = 0; t < 120; t += 1 / 60f) {
+                s.hearts = 3;
+                if (s.ride.kind < 0 && t % 13 < 1 / 60f && t > 1) {
+                    s.summon("ride" + k);
+                    rides++;
+                }
+                if (t > next) {
+                    s.summon("skill" + casts % Loot.SKILLS);
+                    casts++;
+                    if (casts % 5 == 0) s.summon("fly");
+                    next += 3.3f;
+                }
+                s.update(1 / 60f);
+                check(s, "坐骑" + k);
+                still = s.hero.vx < 20 && s.hero.state != Runner.RISEN && s.knack.rite < 0 ? still + 1 / 60f : 0;
+                if (still > 3) throw new IllegalStateException("卡住不动了：坐骑" + k + " 在 " + t + " 秒");
+            }
+            System.out.printf("坐骑%d：骑了 %d 回，放技能 %d 回，挨 %d 下，掉 %d 回%n", k, rides, casts, s.wounds, s.falls);
+        }
     }
 
     public static void main(String[] a) {
@@ -104,7 +160,7 @@ public final class SkimSim {
         // 一、每一种路单拎出来，三档难度各跑一分钟
         for (int k = 0; k < 19; k++) {
             StringBuilder line = new StringBuilder(String.format("路%-3d", k));
-            for (float lived : new float[]{5, 90, 240}) {
+            for (float lived : new float[]{5, 90, 240, 420}) { // 420 秒时已经是顶速
                 int hurt = 0, fell = 0;
                 float minutes = 0;
                 for (int seed = 1; seed <= 3; seed++) {
@@ -157,6 +213,8 @@ public final class SkimSim {
         System.out.printf("整局 %d x %.0f 秒：每分钟伤 %.2f 掉 %.2f，每局 %.0f 米、击破 %.1f、头目 %.1f%n", games, seconds, wounds * 60 / spent, falls * 60 / spent, metres / games, felled / (double) games, slain / (double) games);
         why.entrySet().stream().sorted((p, q) -> q.getValue() - p.getValue()).limit(24).forEach(e -> System.out.println("  " + e.getKey() + "  " + e.getValue()));
         bad += tells();
+        bad += modes();
+        extras();
         if (slain == 0) {
             System.out.println("一个头目都没打下来");
             bad++;

@@ -321,6 +321,12 @@ final class GlGfx implements Gfx {
         blurDownMinLoc = GLES30.glGetUniformLocation(pBlurDown.id, "u_minUv");
         blurDownMaxLoc = GLES30.glGetUniformLocation(pBlurDown.id, "u_maxUv");
         pBlurSep = new Prog(GlShaders.VS_QUAD, GlShaders.FS_BLUR_SEP, null);
+        pBright = new Prog(GlShaders.VS_QUAD, GlShaders.FS_BRIGHT, null);
+        pGlowDown = new Prog(GlShaders.VS_QUAD, GlShaders.FS_GLOW_DOWN, null);
+        pGlowUp = new Prog(GlShaders.VS_QUAD, GlShaders.FS_GLOW_UP, null);
+        glowTintLoc = GLES30.glGetUniformLocation(pGlowUp.id, "u_tint");
+        java.util.Arrays.fill(glowPool, null);
+        gradeGlowLoc = -2;
         blurSepDirLoc = GLES30.glGetUniformLocation(pBlurSep.id, "u_dir");
         blurSepMinLoc = GLES30.glGetUniformLocation(pBlurSep.id, "u_minUv");
         blurSepMaxLoc = GLES30.glGetUniformLocation(pBlurSep.id, "u_maxUv");
@@ -690,7 +696,7 @@ final class GlGfx implements Gfx {
         depthTesting = true;
         GLES30.glColorMask(true, true, true, true);
         GLES30.glEnable(GLES30.GL_BLEND);
-        GLES30.glBlendFunc(GLES30.GL_ONE, GLES30.GL_ONE_MINUS_SRC_ALPHA);
+        blend(false);
         GLES30.glDepthMask(false);
         GLES30.glDepthFunc(GLES30.GL_LEQUAL);
         drawZ = 0.5f;
@@ -866,7 +872,7 @@ final class GlGfx implements Gfx {
         uploadBuffers(targetVao, vBase, vBytes, iBase, iBytes);
 
         if (!depthPrepass) {
-            GLES30.glBlendFunc(GLES30.GL_ONE, batchAdd ? GLES30.GL_ONE : GLES30.GL_ONE_MINUS_SRC_ALPHA);
+            blend(batchAdd);
         }
 
         if (batchMode == MODE_SOLID) {
@@ -984,10 +990,11 @@ final class GlGfx implements Gfx {
         if (r <= 0 || (color >>> 24) == 0) return;
         ensureBatch(MODE_PRIM, 0, 0, 0, 0, add, 4, 6);
         int base = batchVerts, pm = premul(color);
-        putPrim(tx(x - r, y - r), ty(x - r, y - r), -1, -1, pm, 0.0f, 0.0f);
-        putPrim(tx(x + r, y - r), ty(x + r, y - r), 1, -1, pm, 0.0f, 0.0f);
-        putPrim(tx(x - r, y + r), ty(x - r, y + r), -1, 1, pm, 0.0f, 0.0f);
-        putPrim(tx(x + r, y + r), ty(x + r, y + r), 1, 1, pm, 0.0f, 0.0f);
+        float kind = add ? -1.0f : 0.0f; // 发光的和当影子用的不是同一条衰减曲线
+        putPrim(tx(x - r, y - r), ty(x - r, y - r), -1, -1, pm, kind, 0.0f);
+        putPrim(tx(x + r, y - r), ty(x + r, y - r), 1, -1, pm, kind, 0.0f);
+        putPrim(tx(x - r, y + r), ty(x - r, y + r), -1, 1, pm, kind, 0.0f);
+        putPrim(tx(x + r, y + r), ty(x + r, y + r), 1, 1, pm, kind, 0.0f);
         putQuadIdx(base);
     }
 
@@ -1214,7 +1221,7 @@ final class GlGfx implements Gfx {
         int vBase = vByteOff, iBase = iByteOff;
         uploadBuffers(vaoStd, vBase, vBytes, iBase, iBytes);
 
-        GLES30.glBlendFunc(GLES30.GL_ONE, add ? GLES30.GL_ONE : GLES30.GL_ONE_MINUS_SRC_ALPHA);
+        blend(add);
         GLES30.glBindVertexArray(vaoStd);
         GLES30.glVertexAttribPointer(0, 2, GLES30.GL_FLOAT, false, STD_STRIDE, vBase);
         GLES30.glVertexAttribPointer(1, 2, GLES30.GL_FLOAT, false, STD_STRIDE, vBase + 8);
@@ -1289,7 +1296,7 @@ final class GlGfx implements Gfx {
         if (baking) {
             GLES30.glDisable(GLES30.GL_SCISSOR_TEST);
             GLES30.glEnable(GLES30.GL_BLEND);
-            GLES30.glBlendFunc(GLES30.GL_ONE, GLES30.GL_ONE_MINUS_SRC_ALPHA);
+            blend(false);
             if (wasDepth) GLES30.glEnable(GLES30.GL_DEPTH_TEST);
             GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, curFbo);
             GLES30.glViewport(0, 0, curW, curH);
@@ -1459,7 +1466,7 @@ final class GlGfx implements Gfx {
             }
         }
         uploadFloats(p, Paints.uniforms(shader), u);
-        GLES30.glBlendFunc(GLES30.GL_ONE, GLES30.GL_ONE_MINUS_SRC_ALPHA);
+        blend(false);
 
         // 对局部坐标着色器（SKY/WATER/CAVE/SMOKE/FILM/VOID），v_uv 是 (l..r, t..b)
         float x0 = tx(l, t), y0 = ty(l, t);
@@ -1502,7 +1509,7 @@ final class GlGfx implements Gfx {
         GLES30.glUniform1f(pVig.uZ, drawZ);
         GLES30.glUniform2f(vigResLoc, resW, resH);
         GLES30.glUniform1f(vigDarkLoc, dark);
-        GLES30.glBlendFunc(GLES30.GL_ONE, GLES30.GL_ONE_MINUS_SRC_ALPHA);
+        blend(false);
 
         int vBytes = 32 * STD_STRIDE;
         int iBytes = 96 * 2;
@@ -1655,6 +1662,77 @@ final class GlGfx implements Gfx {
         openLayer(LAYER_PAD, false);
     }
 
+    /**
+     * 收尾那一层里，alpha 不当覆盖率用，改记“这儿有多少光”：加色画上去的累加，不透明的盖住就抹掉。
+     * 收层时只让这部分泛光，白云雪地不会跟着糊成一片。别的离屏层照旧。
+     */
+    private void blend(boolean add) {
+        int dst = add ? GLES30.GL_ONE : GLES30.GL_ONE_MINUS_SRC_ALPHA;
+        if (lightDepth > 0 && layerDepth == lightDepth) GLES30.glBlendFuncSeparate(GLES30.GL_ONE, dst, add || lumen ? GLES30.GL_ONE : GLES30.GL_ZERO, dst);
+        else GLES30.glBlendFunc(GLES30.GL_ONE, dst);
+    }
+
+    @Override
+    public void openLitLayer() {
+        openLayer(0, false);
+        lightDepth = layerDepth;
+        lumen = false;
+    }
+
+    @Override
+    public void lumen(boolean on) {
+        if (lumen == on) return;
+        flush();
+        lumen = on;
+    }
+
+    // ---------------------------------------------------------------- 泛光：1/4 起逐级缩小，再一级级叠回来，远一级偏冷，光就有了近中远
+
+    private static final int GLOWS = 4;
+    private final Fbo[] glowPool = new Fbo[GLOWS];
+    private int lightDepth;
+    private boolean lumen;
+    private Prog pBright, pGlowDown, pGlowUp;
+    private int gradeGlowLoc = -2, gradeGlowKLoc, glowTintLoc;
+
+    private void bloom(Fbo src) {
+        GLES30.glDisable(GLES30.GL_BLEND);
+        GLES30.glDisable(GLES30.GL_SCISSOR_TEST);
+        int w = Math.max(2, (src.w + 3) / 4), h = Math.max(2, (src.h + 3) / 4);
+        for (int i = 0; i < GLOWS; i++) {
+            ensureFbo(glowPool, i, w, h, false);
+            w = Math.max(2, (w + 1) / 2);
+            h = Math.max(2, (h + 1) / 2);
+        }
+        Fbo from = src;
+        for (int i = 0; i < GLOWS; i++) {
+            pass(i == 0 ? pBright : pGlowDown, from, glowPool[i]);
+            from = glowPool[i];
+        }
+        GLES30.glEnable(GLES30.GL_BLEND);
+        GLES30.glBlendFunc(GLES30.GL_ONE, GLES30.GL_ONE);
+        GLES30.glUseProgram(pGlowUp.id);
+        for (int i = GLOWS - 1; i > 0; i--) {
+            float cool = i / (float) (GLOWS - 1);
+            GLES30.glUniform3f(glowTintLoc, 1.0f - 0.20f * cool, 1.0f - 0.22f * cool, 1.0f + 0.08f * cool);
+            pass(pGlowUp, glowPool[i], glowPool[i - 1]);
+        }
+    }
+
+    private void pass(Prog p, Fbo from, Fbo to) {
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, to.id);
+        GLES30.glViewport(0, 0, to.w, to.h);
+        GLES30.glUseProgram(p.id);
+        GLES30.glUniform4f(p.uOrtho, 2.0f / to.w, 2.0f / to.h, -1.0f, -1.0f);
+        GLES30.glUniform1f(p.uZ, 0.0f);
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE1);
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, from.tex);
+        GLES30.glUniform1i(p.uTex, 1);
+        GLES30.glUniform2f(p.uInvTex, 1.0f / from.w, 1.0f / from.h);
+        drawRawQuad(0, 0, to.w, to.h, 0, 0, 1, 1, 0xFFFFFFFF);
+        statDraws++;
+    }
+
     private void multisample(Fbo f) {
         if (f.ms != 0 || samples == 0) return;
         int[] n = new int[1];
@@ -1744,6 +1822,16 @@ final class GlGfx implements Gfx {
         md = openSavedMat[mo + 3]; me = openSavedMat[mo + 4]; mf = openSavedMat[mo + 5];
         int parentPad = d > 0 ? openPad[d - 1] : 0;
         setOrthoLogical(curW, curH, scale, parentPad, parentPad);
+        boolean lit = lightDepth == d + 1;
+        if (lit) lightDepth = 0;
+        boolean glowing = lit && lens == Paints.GRADE && u != null;
+        if (glowing) {
+            GLES30.glActiveTexture(GLES30.GL_TEXTURE1);
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, f.tex);
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_LINEAR_MIPMAP_LINEAR);
+            GLES30.glGenerateMipmap(GLES30.GL_TEXTURE_2D);
+            bloom(f);
+        }
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, curFbo);
         GLES30.glViewport(0, 0, curW, curH);
 
@@ -1760,13 +1848,26 @@ final class GlGfx implements Gfx {
             GLES30.glActiveTexture(GLES30.GL_TEXTURE1);
             GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, f.tex);
             if (lens == Paints.GRADE) { // 柔光直接取缩小的几级
-                GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_LINEAR_MIPMAP_LINEAR);
-                GLES30.glGenerateMipmap(GLES30.GL_TEXTURE_2D);
+                if (!glowing) {
+                    GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_LINEAR_MIPMAP_LINEAR);
+                    GLES30.glGenerateMipmap(GLES30.GL_TEXTURE_2D);
+                }
+                if (gradeGlowLoc == -2) {
+                    gradeGlowLoc = GLES30.glGetUniformLocation(p.id, "u_glow");
+                    gradeGlowKLoc = GLES30.glGetUniformLocation(p.id, "u_glowK");
+                }
+                if (glowing) {
+                    GLES30.glActiveTexture(GLES30.GL_TEXTURE2);
+                    GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, glowPool[0].tex);
+                    GLES30.glActiveTexture(GLES30.GL_TEXTURE1);
+                }
+                GLES30.glUniform1i(gradeGlowLoc, 2);
+                GLES30.glUniform1f(gradeGlowKLoc, glowing ? 0.54f : 0.0f);
             }
             GLES30.glUniform1i(p.uContent, 1);
             GLES30.glUniform2f(p.uInvContent, 1.0f / f.w, 1.0f / f.h);
             uploadFloats(p, Paints.uniforms(lens), u);
-            GLES30.glBlendFunc(GLES30.GL_ONE, GLES30.GL_ONE_MINUS_SRC_ALPHA);
+            blend(false);
 
             float lx = -pad / scale, ly = -pad / scale;
             float rx = (screenW + pad) / scale, ry = (screenH + pad) / scale;
@@ -1851,7 +1952,7 @@ final class GlGfx implements Gfx {
             // 4. 合成回父层（仅脏矩形，保持父层变换）
             GLES30.glDisable(GLES30.GL_SCISSOR_TEST);
             GLES30.glEnable(GLES30.GL_BLEND);
-            GLES30.glBlendFunc(GLES30.GL_ONE, GLES30.GL_ONE_MINUS_SRC_ALPHA);
+            blend(false);
             GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, curFbo);
             GLES30.glViewport(0, 0, curW, curH);
 
@@ -1887,7 +1988,7 @@ final class GlGfx implements Gfx {
             GLES30.glUniform3f(pTex.uLift, 0, 0, 0);
             GLES30.glActiveTexture(GLES30.GL_TEXTURE1);
             GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, f.tex);
-            GLES30.glBlendFunc(GLES30.GL_ONE, GLES30.GL_ONE_MINUS_SRC_ALPHA);
+            blend(false);
             float lx = -pad / scale, ly = -pad / scale, rx = (f.w - pad) / scale, ry = (f.h - pad) / scale;
             float x0 = tx(lx, ly), y0 = ty(lx, ly);
             float x1 = tx(rx, ly), y1 = ty(rx, ly);

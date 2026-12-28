@@ -216,7 +216,8 @@ final class GlPaint {
             uniform vec2 u_focus, u_smear;
             uniform float u_radial, u_split, u_line, u_sun, u_time, u_scroll;
             uniform mediump vec3 u_sea, u_sunc, u_cold;
-            uniform mediump float u_bloom, u_dark, u_grey;
+            uniform mediump float u_bloom, u_dark, u_grey, u_glowK;
+            uniform sampler2D u_glow;
             uniform mediump vec4 u_flash;
             in vec2 v_uv;
             in mediump vec4 v_col;
@@ -270,6 +271,8 @@ final class GlPaint {
               b = b * 0.25; b2 = b2 * 0.25;
               mediump vec3 hot = max(b - 0.62, 0.0) * 1.1 + max(b2 - 0.55, 0.0) * 1.2;
               col = 1.0 - (1.0 - col) * (1.0 - min(hot * u_bloom, 0.85));
+              mediump vec3 halo = textureLod(u_glow, g, 0.0).rgb * u_glowK;
+              col = 1.0 - (1.0 - col) * (1.0 - min(halo, 0.9));
               col = mix(col, col * col * (3.0 - 2.0 * col), 0.22);
               vec2 v = (v_uv - u_frame.yz) * u_invContent - 0.5;
               col *= 1.0 - u_dark * smoothstep(0.36, 0.86, length(v * vec2(1.0, 1.15)));

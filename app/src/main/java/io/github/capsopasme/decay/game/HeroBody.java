@@ -104,7 +104,7 @@ final class HeroBody {
         soul.lampX = -soul.lampX;
     }
 
-    private float[] eyePos(Rig rig) {
+    float[] eyePos(Rig rig) {
         float[] ax = rig.ax;
         float f = 5f * S, u = 19.5f * S;
         tmp2[0] = rig.x(Rig.NECK) + ax[Rig.HEAD_F * 3] * f + ax[Rig.HEAD_U * 3] * u
@@ -542,8 +542,12 @@ final class HeroBody {
 
     /** 水里的倒影：只要披风和身子，不带气和光 */
     void mirage(Gfx g, View v, Rig rig, float alpha) {
-        robe.draw(g, v, as, soul, M.alpha(0xFF8880AC, alpha));
-        body(g, v, rig, true, 0xFF9A90BC, alpha);
+        mirage(g, v, rig, alpha, 0xFF8880AC, 0xFF9A90BC);
+    }
+
+    void mirage(Gfx g, View v, Rig rig, float alpha, int cloth, int flesh) {
+        robe.draw(g, v, as, soul, M.alpha(cloth, alpha));
+        body(g, v, rig, true, flesh, alpha);
     }
 
     /** 疾步时脚下拖出的一股墨烟（原画里那团），起伏着向后甩 */

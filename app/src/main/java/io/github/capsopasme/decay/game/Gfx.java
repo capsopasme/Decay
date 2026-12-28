@@ -72,6 +72,15 @@ public interface Gfx {
     default void endDepthTest() {
     }
 
+    /** 收尾用的整屏层：后端记下里面哪儿在发光，收层时给它做泛光。不支持的后端就是普通的整屏层 */
+    default void openLitLayer() {
+        openLayer(0, false);
+    }
+
+    /** 在收尾层里：打开以后画的半透明东西也算发光，会跟着泛光（火焰、刀光这种不是加色画的） */
+    default void lumen(boolean on) {
+    }
+
     /**
      * 收尾并落到画面上。
      *

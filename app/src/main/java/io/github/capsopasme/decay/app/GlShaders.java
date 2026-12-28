@@ -80,7 +80,15 @@ final class GlShaders {
                     + "out mediump vec4 outColor;\n"
                     + "void main() {\n"
                     + "  mediump float a;\n"
-                    + "  if (v_param.x < 0.5) {\n" // glow: 精确匹配 Skia RadialGradient(0..r, rgb->0)
+                    + "  if (v_param.x < -0.5) {\n" // 发光的 glow：白热芯 + 彩色身 + 软裙边，三层叠出来，不是一个平的圆盘
+                    + "    mediump float d = length(v_uv), q = max(0.0, 1.0 - d);\n"
+                    + "    mediump float core = exp(-d * d * 24.0) * q;\n"
+                    + "    mediump float body = q * q * (0.55 + 0.45 * q);\n"
+                    + "    a = body * 1.05 + q * q * 0.22 + core * 0.55;\n"
+                    + "    outColor = vec4(mix(v_col.rgb, vec3(v_col.a), min(core * 0.75, 1.0)) * a, v_col.a * min(a, 1.0));\n"
+                    + "    return;\n"
+                    + "  }\n"
+                    + "  if (v_param.x < 0.5) {\n" // glow（不发光的，当影子用）: 精确匹配 Skia RadialGradient(0..r, rgb->0)
                     + "    mediump float d = length(v_uv);\n"
                     + "    a = max(0.0, 1.0 - d);\n"
                     + "  } else if (v_param.x < 1.5) {\n" // circle: 解析抗锯齿圆
@@ -146,6 +154,56 @@ final class GlShaders {
                     + "  c += (texture(u_tex, clamp(v_uv + o1, u_minUv, u_maxUv)) + texture(u_tex, clamp(v_uv - o1, u_minUv, u_maxUv))) * 0.31621622;\n"
                     + "  c += (texture(u_tex, clamp(v_uv + o2, u_minUv, u_maxUv)) + texture(u_tex, clamp(v_uv - o2, u_minUv, u_maxUv))) * 0.07027027;\n"
                     + "  outColor = c;\n"
+                    + "}\n";
+
+    /** 泛光第一步：从整屏里挑出在发光的（alpha 里记着加色画了多少），缩到四分之一 */
+    static final String FS_BRIGHT =
+            "#version 300 es\n"
+                    + "precision highp float;\n"
+                    + "uniform sampler2D u_tex;\n"
+                    + "uniform vec2 u_invTex;\n"
+                    + "in vec2 v_uv;\n"
+                    + "out mediump vec4 outColor;\n"
+                    + "void main() {\n"
+                    + "  vec2 o = u_invTex;\n"
+                    + "  mediump vec4 c = textureLod(u_tex, v_uv + vec2(-o.x, -o.y), 1.0) + textureLod(u_tex, v_uv + vec2(o.x, -o.y), 1.0)\n"
+                    + "      + textureLod(u_tex, v_uv + vec2(-o.x, o.y), 1.0) + textureLod(u_tex, v_uv + vec2(o.x, o.y), 1.0);\n"
+                    + "  c *= 0.25;\n"
+                    + "  mediump float mx = max(c.r, max(c.g, c.b)), mn = min(c.r, min(c.g, c.b));\n"
+                    + "  mediump float sat = (mx - mn) / max(mx, 0.001);\n"
+                    + "  mediump vec3 lit = c.rgb * clamp(c.a * 1.3, 0.0, 1.0) * mix(0.55, 1.15, smoothstep(0.08, 0.60, sat));\n"
+                    + "  mediump vec3 hot = c.rgb * smoothstep(0.80, 1.0, mx) * smoothstep(0.45, 0.85, sat) * 0.32;\n"
+                    + "  outColor = vec4(max(lit, hot), 1.0);\n"
+                    + "}\n";
+
+    static final String FS_GLOW_DOWN =
+            "#version 300 es\n"
+                    + "precision highp float;\n"
+                    + "uniform sampler2D u_tex;\n"
+                    + "uniform vec2 u_invTex;\n"
+                    + "in vec2 v_uv;\n"
+                    + "out mediump vec4 outColor;\n"
+                    + "void main() {\n"
+                    + "  vec2 o = u_invTex;\n"
+                    + "  mediump vec4 s = texture(u_tex, v_uv) * 4.0 + texture(u_tex, v_uv - o) + texture(u_tex, v_uv + o)\n"
+                    + "      + texture(u_tex, v_uv + vec2(o.x, -o.y)) + texture(u_tex, v_uv - vec2(o.x, -o.y));\n"
+                    + "  outColor = s * 0.125;\n"
+                    + "}\n";
+
+    static final String FS_GLOW_UP =
+            "#version 300 es\n"
+                    + "precision highp float;\n"
+                    + "uniform sampler2D u_tex;\n"
+                    + "uniform vec2 u_invTex;\n"
+                    + "uniform mediump vec3 u_tint;\n"
+                    + "in vec2 v_uv;\n"
+                    + "out mediump vec4 outColor;\n"
+                    + "void main() {\n"
+                    + "  vec2 o = u_invTex * 0.5;\n"
+                    + "  mediump vec4 s = texture(u_tex, v_uv + vec2(-2.0 * o.x, 0.0)) + texture(u_tex, v_uv + vec2(2.0 * o.x, 0.0))\n"
+                    + "      + texture(u_tex, v_uv + vec2(0.0, 2.0 * o.y)) + texture(u_tex, v_uv + vec2(0.0, -2.0 * o.y))\n"
+                    + "      + (texture(u_tex, v_uv + o) + texture(u_tex, v_uv - o) + texture(u_tex, v_uv + vec2(o.x, -o.y)) + texture(u_tex, v_uv - vec2(o.x, -o.y))) * 2.0;\n"
+                    + "  outColor = vec4(s.rgb / 12.0 * u_tint, 1.0);\n"
                     + "}\n";
 
     private static final String HEADER =

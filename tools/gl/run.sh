@@ -3,7 +3,8 @@
 #   tools/gl/run.sh 键=值 ...
 #   画面：out=前缀 from=第几秒开始 every=隔几秒 n=几张      录像：rec=几秒 out=前缀（写 前缀.mp4，声音一起录）
 #   局面：lived=假装跑了多少秒 biome=0..3 only=只排哪种路 seed= god=1 nofoes=1 title=1 learned=0 calm=1（不出手）
-#   叫东西出来：call=boss0|boss1|boss2|mob0..4|ride0..3|skill0..3|bag|elite|die callat=第几秒 rite=第几秒放大招
+#   叫东西出来：call=boss0|boss1|boss2|mob0..4|ride0..5|skill0..6|bag|fly|loot编号|elite|die|slay|mode0..3 callat=第几秒 rite=第几秒放大招
+#   点屏幕：tap=时刻:x:y;时刻:x:y…　打倒头目：slay=第几秒
 # 需要 Linux、JDK 17、Mesa 的 EGL（libegl1 libgles2）；头一回会从 Maven 取 LWJGL。录像要 ffmpeg，转素材要 Pillow。
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"

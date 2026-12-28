@@ -35,7 +35,8 @@ check "标题"
 # 自己动手：跳、翻、滑、出手
 read -r W H < <(adb exec-out screencap -p | python3 -c 'import sys,struct; d=sys.stdin.buffer.read(24); print(*struct.unpack(">II", d[16:24]))')
 echo "屏幕 ${W}x${H}"
-tap() { adb shell input tap $((W * 6 / 10)) $((H * 6 / 10)); }
+at() { adb shell input tap $(($1 * H / 720)) $(($2 * H / 720)); } # 逻辑坐标（画面高记作 720）
+tap() { at 216 478; }                                             # 标题上的「跑酷」
 jump() { adb shell input swipe $((W * 4 / 10)) $((H * 7 / 10)) $((W * 4 / 10)) $((H * 4 / 10)) 90; }
 slash() { adb shell input tap $((W - H * 142 / 720)) $((H * 588 / 720)); } # 右下角的普攻键
 slide() { adb shell input swipe $((W / 4)) $((H * 4 / 10)) $((W / 4)) $((H * 7 / 10)) 90; }
@@ -44,6 +45,14 @@ jump; jump; sleep 1; shot 03-flip
 slide; sleep 1; shot 04-slide
 slash; sleep 1; shot 05-slash
 check "手势"
+
+# 首领模式：标题 → 择敌 → 挑第一张牌
+adb shell am force-stop "$PKG"
+adb shell am start -W -n "$ACT" > /dev/null
+sleep 12
+at 498 478; sleep 3; shot 06-select
+at $(((W * 720 / H - 1216) / 2 + 143)) 380; sleep 8; shot 07-boss
+check "首领模式"
 
 # 从第 60 秒的难度开始，待在哪处、叫什么出来，机器人跑
 from() { # 名字 哪处 叫什么 等几秒 拍几张
@@ -57,5 +66,8 @@ from 11-sea 1 ride1 8 2
 from 12-moth 2 boss0 14 3
 from 13-wyrm 3 boss1 14 3
 from 14-ring 1 boss2 14 3
-from 15-over 0 die 6 1
+from 15-glass 0 ride4 4 1
+from 16-comet 1 ride5 4 1
+from 17-rush 0 mode3 12 2
+from 18-over 0 die 6 1
 adb logcat -d -s Decay:I | grep PERF | tail -12 || true

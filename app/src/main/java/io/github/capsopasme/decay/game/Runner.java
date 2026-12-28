@@ -662,7 +662,7 @@ final class Runner {
     }
 
     private float cadence() {
-        return CADENCE * M.clamp(vx / Hero.SPEED, 0.70f, 1.32f);
+        return CADENCE * M.clamp(vx / Hero.SPEED, 0.70f, 1.72f);
     }
 
     private void walk(float[] out) {
@@ -843,7 +843,7 @@ final class Runner {
     /** 着地时让最低的那只脚踩在地上 */
     private void settle(float dt) {
         float want = 0;
-        if (grounded || state == RIDE && Math.abs(pitch) < 30) {
+        if (grounded || state == RIDE && Math.abs(pitch) < 30 && Math.abs(roll) < 30) {
             float s = Rig.S;
             float low = Math.min(Math.min(rig.y(Rig.AN_N), rig.y(Rig.AN_F)) - 14 * s, Math.min(rig.y(Rig.TOE_N), rig.y(Rig.TOE_F)) - 7 * s);
             if (state == DEAD || state == REEL) for (int i = 0; i < Rig.COUNT; i++) low = Math.min(low, rig.y(i) - 8 * s);

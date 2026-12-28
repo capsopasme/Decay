@@ -304,13 +304,14 @@ public final class Tune {
     // ---------------------------------------------------------------- 谱子
 
     /** 每处天地：主音、快慢、四小节的和弦（根音和三个和弦音，相对主音的半音数）、旋律（相对主音，-99 不响） */
-    private static final int[] HOME = {62, 58, 66, 64};
-    private static final float[] PACE = {118, 104, 112, 108};
+    private static final int[] HOME = {62, 58, 66, 64, 67};
+    private static final float[] PACE = {118, 104, 112, 108, 114};
     private static final int[][][] CHORD = {
             {{0, 4, 7, 14}, {-5, 2, 7, 11}, {-3, 4, 9, 12}, {-7, 0, 5, 9}},
             {{0, 7, 11, 16}, {-3, 4, 7, 12}, {-7, 0, 4, 9}, {-5, 2, 5, 9}},
             {{0, 3, 7, 10}, {-4, 3, 8, 12}, {3, 7, 10, 15}, {-2, 5, 10, 14}},
-            {{0, 3, 7, 14}, {-4, 3, 7, 12}, {-7, 0, 5, 8}, {-2, 2, 5, 10}}};
+            {{0, 3, 7, 14}, {-4, 3, 7, 12}, {-7, 0, 5, 8}, {-2, 2, 5, 10}},
+            {{0, 4, 7, 9}, {-3, 4, 7, 12}, {2, 7, 9, 14}, {-5, 2, 7, 9}}};
     private static final int[][] TUNE = {
             {16, -99, -99, 14, -99, 12, -99, 14, 16, -99, 19, -99, -99, -99, 14, -99, 12, -99, -99, 9, -99, 12, -99, 14, 16, -99, -99, 14, 12, -99, -99, -99,
                     16, -99, -99, 14, -99, 12, -99, 16, 19, -99, 21, -99, -99, -99, 19, -99, 17, -99, -99, 16, -99, 14, -99, 12, 14, -99, -99, -99, -99, -99, -99, -99},
@@ -319,8 +320,11 @@ public final class Tune {
             {12, -99, 15, -99, -99, 17, -99, 15, -99, 12, -99, -99, 10, -99, -99, -99, 12, -99, 15, -99, -99, 19, -99, 17, -99, 15, -99, -99, 12, -99, -99, -99,
                     22, -99, 19, -99, -99, 17, -99, 19, -99, 15, -99, -99, 17, -99, -99, -99, 14, -99, 17, -99, -99, 15, -99, 12, -99, 10, -99, -99, 12, -99, -99, -99},
             {19, -99, -99, 15, -99, -99, 14, -99, 15, -99, -99, -99, -99, -99, -99, -99, 19, -99, -99, 20, -99, -99, 19, -99, 15, -99, -99, -99, -99, -99, -99, -99,
-                    17, -99, -99, 15, -99, -99, 12, -99, 14, -99, -99, 15, -99, -99, -99, -99, 14, -99, -99, 10, -99, -99, 14, -99, 12, -99, -99, -99, -99, -99, -99, -99}};
-    private static final int[][] FIGURE = {{0, 2, 3, 2, 1, 2, 3, 2}, {0, 1, 2, 3, 2, 1, 2, 1}, {0, 3, 1, 2, 0, 3, 2, 1}, {3, 2, 1, 2, 3, 1, 2, 0}};
+                    17, -99, -99, 15, -99, -99, 12, -99, 14, -99, -99, 15, -99, -99, -99, -99, 14, -99, -99, 10, -99, -99, 14, -99, 12, -99, -99, -99, -99, -99, -99, -99},
+            // 灯城：宫商角徵羽
+            {12, -99, -99, 14, 16, -99, 19, -99, 16, -99, 14, -99, 12, -99, 9, -99, 7, -99, -99, 9, 12, -99, 14, -99, 12, -99, -99, -99, -99, -99, -99, -99,
+                    16, -99, -99, 19, 21, -99, 19, -99, 16, -99, 19, -99, 14, -99, -99, -99, 12, -99, 14, 16, 14, -99, 12, -99, 9, -99, 12, -99, -99, -99, -99, -99}};
+    private static final int[][] FIGURE = {{0, 2, 3, 2, 1, 2, 3, 2}, {0, 1, 2, 3, 2, 1, 2, 1}, {0, 3, 1, 2, 0, 3, 2, 1}, {3, 2, 1, 2, 3, 1, 2, 0}, {0, 2, 1, 3, 2, 3, 1, 2}};
     /** 头目的低音 */
     private static final int[] RIFF = {0, 0, 12, 0, 0, 10, 0, 7, 0, 0, 12, 0, 13, 12, 7, 6};
     private static final int[] DOOM = {0, 0, -4, -2};
@@ -336,13 +340,13 @@ public final class Tune {
     }
 
     private float[][] bank() {
-        return place == Biome.GLOW ? plucks : place == Biome.FROST ? bells : keys;
+        return place == Biome.GLOW || place == Biome.CITY ? plucks : place == Biome.FROST ? bells : keys;
     }
 
     private void beat() {
         int s = sixteenth & 15, bar = sixteenth >> 4;
         if (s == 0) {
-            place = wantPlace & 3;
+            place = Math.floorMod(wantPlace, HOME.length);
             fighting = wantFight > 1;
         }
         scoring = true;
@@ -581,7 +585,63 @@ public final class Tune {
                 break;
             case Cue.TRAVEL:
                 voice(swell, 0.8f, 0.28f, 0, 0.6f, 0);
-                for (int i = 0; i < 4; i++) note(bells, HOME[a & 3] + CHORD[a & 3][0][i] + 12, 0.22f, -0.3f + i * 0.2f, 0.7f, 0.9f + i * 0.14f);
+                for (int i = 0; i < 4; i++) note(bells, HOME[a % HOME.length] + CHORD[a % HOME.length][0][i] + 12, 0.22f, -0.3f + i * 0.2f, 0.7f, 0.9f + i * 0.14f);
+                break;
+            case Cue.CINE: // 躲过一招：心口咚的一下，气流倒灌
+                voice(boom, 1.7f, 0.42f, 0, 0.5f, 0);
+                voice(swell, 2.4f, 0.22f, 0, 0.6f, 0);
+                note(bells, chordNote(bar, 9), 0.16f, 0.3f, 0.8f, 0.06f);
+                break;
+            case Cue.COUNTER: // 返照：两刀一前一后，余音一串
+                voice(slash, 0.8f, 0.55f, -0.3f, 0.35f, 0);
+                voice(slash, 1.15f, 0.55f, 0.35f, 0.35f, 0.09f);
+                voice(boom, 1.4f, 0.55f, 0, 0.4f, 0.16f);
+                for (int i = 0; i < 4; i++) note(bells, chordNote(bar, 6 + i), 0.22f, -0.3f + i * 0.2f, 0.7f, 0.2f + i * 0.05f);
+                break;
+            case Cue.VOID: // 归墟：先往里吸（倒着涨的风），最后闷闷一炸
+                if (a == 0) {
+                    voice(swell, 0.7f, 0.5f, 0, 0.5f, 0);
+                    voice(growl, 1.9f, 0.22f, 0, 0.6f, 0);
+                } else {
+                    voice(boom, 0.75f, 0.85f, 0, 0.6f, 0);
+                    voice(glassy, 0.55f, 0.35f, 0, 0.7f, 0);
+                }
+                break;
+            case Cue.BOW: // 落月弓：拉弦，松手
+                if (a == 0) {
+                    voice(swell, 2.2f, 0.34f, 0, 0.4f, 0);
+                    for (int i = 0; i < 3; i++) note(plucks, chordNote(bar, 3 + i * 2), 0.18f, -0.2f + 0.2f * i, 0.4f, i * 0.09f);
+                } else {
+                    voice(slash, 0.55f, 0.6f, 0.2f, 0.45f, 0);
+                    voice(boom, 1.3f, 0.5f, 0, 0.45f, 0);
+                    note(bells, chordNote(bar, 10), 0.34f, 0.2f, 0.8f, 0);
+                    note(bells, chordNote(bar, 12), 0.26f, 0.3f, 0.8f, 0.08f);
+                }
+                break;
+            case Cue.BLOOM: // 繁花：一层层铃音开出去
+                for (int i = 0; i < 9; i++) note(bells, chordNote(bar, 3 + i), 0.18f, -0.6f + i * 0.15f, 0.8f, i * 0.045f);
+                voice(swell, 1.9f, 0.18f, 0, 0.6f, 0);
+                break;
+            case Cue.FIREFLY:
+                for (int i = 0; i < 5; i++) note(plucks, chordNote(bar, 8 + (i * 3) % 7), 0.16f, rng.range(-0.6f, 0.6f), 0.7f, i * 0.07f);
+                break;
+            case Cue.MIRROR: // 镜天：天地一翻
+                voice(glassy, 0.5f, 0.4f, 0, 0.8f, 0);
+                voice(swell, 1.1f, 0.35f, 0, 0.6f, 0);
+                for (int i = 0; i < 6; i++) note(bells, chordNote(bar, 11 - i), 0.22f, 0.4f - i * 0.15f, 0.8f, i * 0.06f);
+                break;
+            case Cue.COMET:
+                voice(whoosh, 0.45f, 0.6f, 0, 0.5f, 0);
+                voice(boom, 1.2f, 0.45f, 0, 0.4f, 0);
+                break;
+            case Cue.UI:
+                note(plucks, a > 0 ? 79 : 72, 0.30f, 0, 0.35f, 0);
+                note(plucks, a > 0 ? 86 : 76, 0.20f, 0, 0.35f, 0.05f);
+                break;
+            case Cue.WIN:
+                voice(boom, 0.9f, 0.6f, 0, 0.6f, 0);
+                for (int i = 0; i < 8; i++) note(keys, HOME[place] + new int[]{0, 4, 7, 12, 16, 19, 24, 28}[i], 0.30f, -0.5f + i * 0.14f, 0.7f, i * 0.09f);
+                for (int i = 0; i < 4; i++) note(bells, HOME[place] + 24 + new int[]{0, 7, 12, 16}[i], 0.24f, 0, 0.8f, 0.75f + i * 0.12f);
                 break;
             default:
                 break;
@@ -621,7 +681,7 @@ public final class Tune {
             handle(id, a);
         }
         boolean still = wantStill;
-        double pace = RATE * 60.0 / (fighting ? 138 : PACE[place] * (1 + 0.08f * Math.min(1.2f, wantHeat))) / 4 * (still ? 2.2 : 1);
+        double pace = RATE * 60.0 / (fighting ? 138 : PACE[place] * (1 + 0.12f * Math.min(1.2f, wantHeat))) / 4 * (still ? 2.2 : 1);
         float aim = wantPlay < 0 ? 0 : wantPlay == 0 ? 0.8f : 1, volume = mute ? 0 : low ? 0.25f : 1;
         for (int i = 0; i < frames; i++) {
             if (--beatAt <= 0) {

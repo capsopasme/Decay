@@ -97,6 +97,9 @@ final class Mantle {
         }
     }
 
+    /** 重力朝哪边：镜天里倒着跑的时候是 -1 */
+    float pull = 1;
+
     void reset(float x, float y, float dx) {
         for (int i = 0; i < N; i++) {
             for (int r = 0; r < ROWS; r++) {
@@ -132,7 +135,7 @@ final class Mantle {
                 int k = i * ROWS + r;
                 float ty = amp * (w1 + (0.25f + 0.55f * stir) * w2);
                 float tz = amp * 0.5f * M.sin(i * 0.3f - slow * 0.8f + phase + r * 0.8f);
-                float wx = airX + amp * 0.25f * stir * w2, wy = airY + ty, drag = 3.9f + 1.6f * calm, grav = -200;
+                float wx = airX + amp * 0.25f * stir * w2, wy = airY + ty, drag = 3.9f + 1.6f * calm, grav = -200 * pull;
                 if (swirl > 0.01f) { // 翻身时气流绕身成环，把大氅裹起来
                     float dx = v.p[k * 3] - cx, dy = v.p[k * 3 + 1] - cy;
                     float rad = M.hypot(dx, dy) + 1;

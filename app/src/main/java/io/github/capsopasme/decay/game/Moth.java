@@ -121,7 +121,10 @@ final class Moth extends Titan {
             game.tune.play(Cue.WHOOSH, 0);
         } else if (act == MOON) {
             Peril p = game.peril(Peril.MOON, x - 80, base + Peril.MOON_R);
-            if (p != null) p.vx = -40;
+            if (p != null) {
+                p.vx = -40;
+                p.foe = true;
+            }
             game.jolt(0.8f, 3);
             game.tune.play(Cue.SHOCK, 0);
         } else if (act == DIVE) game.tune.play(Cue.WHOOSH, 1);

@@ -11,7 +11,7 @@ final class Scape {
     private final Tex[] sheets;
     private final Tex[][] tiles = new Tex[Biome.COUNT][5];
     private static final int FAR = 0, MIDS = 1, HILL = 2, ROCK = 3, EDGE = 4;
-    private static final String[] SET = {"moor", "sea", "glow", "frost"}, PART = {"_far_t", "_mid_t", "_hill_t", "_rock_t", "_edge_t"};
+    private static final String[] SET = {"moor", "sea", "glow", "frost", "city"}, PART = {"_far_t", "_mid_t", "_hill_t", "_rock_t", "_edge_t"};
 
     /** 眼下在哪儿、要去哪儿；turn 从 0 走到 1，走完就到了 */
     int here, next;
@@ -20,6 +20,8 @@ final class Scape {
     private float veiled;
     double origin;
     float time;
+    /** 孔明灯 */
+    private final Tex lamp;
     /** 近水的水面（世界高度）；没有水的地方是负得很多 */
     static final float WATER = -46;
     /** 荆棘尖上的火一明一暗 */
@@ -28,10 +30,11 @@ final class Scape {
     Scape(Assets as, Assets.Loader l) {
         this.as = as;
         rel = new Relief(as.noise);
-        sheets = new Tex[Cut.SHEETS.length];
-        for (int i = 0; i < sheets.length; i++) sheets[i] = l.load(Cut.SHEETS[i]);
+        sheets = new Tex[Cut.SHEETS.length + CityCut.SHEETS.length];
+        for (int i = 0; i < sheets.length; i++) sheets[i] = l.load(i < Cut.SHEETS.length ? Cut.SHEETS[i] : CityCut.SHEETS[i - Cut.SHEETS.length]);
+        lamp = l.load("p_skylamp");
         for (int b = 0; b < Biome.COUNT; b++) for (int i = 0; i < 5; i++) {
-            if (i == HILL && b != Biome.MOOR) continue;
+            if (i == HILL && b != Biome.MOOR && b != Biome.CITY) continue;
             tiles[b][i] = b == Biome.MIRROR && i == ROCK ? tiles[Biome.MOOR][ROCK] : l.load(SET[b] + PART[i]);
         }
         settle(Biome.MOOR);
@@ -102,6 +105,9 @@ final class Scape {
                 break;
             case Biome.FROST:
                 frost(g, w, ht, scroll, lift);
+                break;
+            case Biome.CITY:
+                city(g, w, ht, scroll, lift);
                 break;
             default:
                 moor(g, w, ht, scroll, lift);
@@ -176,6 +182,28 @@ final class Scape {
             if (flat) rel.put(sheets, cuts[q], x, y, k, -k * 0.8f, flip, 0, Relief.code(Math.min(1, fog1 + 0.35f), 1, 0, 0), Relief.code(fog0, 0.9f, 0, 0.42f));
             rel.put(sheets, cuts[q], x, y, k, flip, Relief.code(fog0, 1, 0, 1), Relief.code(fog1, 1, 0, 1));
         }
+    }
+
+    /** 镜天：远山照在头顶的镜面里，倒挂下来。line 是镜面在画面上的高度 */
+    void overhead(Gfx g, float w, double scroll, float line, float k, float lift) {
+        if (k < 0.02f) return;
+        Tex[] t = tiles[shown()];
+        g.save();
+        g.translate(0, line);
+        g.affine(1, 0, 0, -1, 0, 0);
+        g.translate(0, -line);
+        stone(g, 0);
+        upended(t[FAR], scroll, 0.05f, 556 + lift * 0.08f, 1.0f, w, 640, 0.56f, 0.90f, 0.80f * k);
+        upended(t[MIDS], scroll, 0.11f, 644 + lift * 0.14f, 0.92f, w, 1500, 0.26f, 0.80f, 0.92f * k);
+        rel.end();
+        g.restore();
+    }
+
+    private void upended(Tex t, double scroll, float par, float y, float k, float w, float shift, float fog0, float fog1, float alpha) {
+        rel.use(t);
+        double px = scroll * par / k + shift;
+        px -= Math.floor(px / t.w) * t.w;
+        rel.quad(0, y - t.h * k, w, y, (float) px, 0.5f, (float) (px + w / k), t.h - 0.5f, Relief.code(fog0, 1, 0, alpha), Relief.code(fog1, 1, 0, alpha * 0.7f));
     }
 
     private static final int[] MOOR_BIG = {Cut.MOOR_ARCH, Cut.MOOR_RING}, SEA_BIG = {Cut.SEA_AQUA, Cut.SEA_HAND, Cut.SEA_SPIRE, Cut.MOOR_RING}, GLOW_BIG = {Cut.GLOW_SHROOM}, FROST_BIG = {Cut.FROST_WAVE, Cut.FROST_CRYSTAL};
@@ -271,6 +299,78 @@ final class Scape {
         mist(g, w, ht, scroll, 600 + lift * 0.3f, 800, 0.40f);
     }
 
+    // ---------------------------------------------------------------- 灯城
+
+    private static final int[] CITY_BIG = {CityCut.PAIFANG, CityCut.BRIDGE, CityCut.PAGODA, CityCut.BRIDGE};
+    private static final float[] CITY_K = {0.62f, 0.72f, 0.66f, 0.66f};
+
+    /** 掌灯时分的古城：大月亮底下塔影、远山、一层层亮着窗的屋顶，满天孔明灯 */
+    private void city(Gfx g, float w, float ht, double scroll, float lift) {
+        Tex[] t = tiles[Biome.CITY];
+        clouds(g, w, scroll, 0.012f, 244 + lift * 0.05f, 1500, 0.85f, 91, 0.58f, 0.36f); // 薄云从月亮跟前过
+        stone(g, 0.20f);
+        range(t[FAR], scroll, 0.045f, 584 + lift * 0.08f, 1.0f, w, 300, 0.42f, 0.86f, 1);
+        rel.end();
+        skyLamps(g, w, scroll, lift, 0);
+        stone(g, 0.52f);
+        range(t[MIDS], scroll, 0.11f, 668 + lift * 0.15f, 0.96f, w, 800, 0.16f, 0.62f, 1);
+        rel.end();
+        mist(g, w, ht, scroll * 0.6, 500 + lift * 0.2f, 720, 0.46f);
+        skyLamps(g, w, scroll, lift, 1);
+        stone(g, 0.40f);
+        marks(CITY_BIG, CITY_K, scroll, 0.21f, 662 + lift * 0.24f, 1500, w, 0.34f, 0.68f, 3, 0.8f, false);
+        range(t[HILL], scroll, 0.30f, 732 + lift * 0.30f, 1.0f, w, 0, 0.20f, 0.56f, 1);
+        rel.end();
+        skyLamps(g, w, scroll, lift, 2);
+        mist(g, w, ht, scroll, 590 + lift * 0.3f, 800, 0.34f);
+    }
+
+    private final float[] lxy = new float[8], luv = new float[8];
+    private final int[] lc = new int[4];
+    private static final int[] LAMPS = {24, 11, 5};
+
+    /** 孔明灯分三层：远的又小又密，近的大而稀，都慢慢往上飘 */
+    private void skyLamps(Gfx g, float w, double scroll, float lift, int layer) {
+        float par = layer == 0 ? 0.030f : layer == 1 ? 0.085f : 0.19f, rise = layer == 0 ? 5 : layer == 1 ? 9 : 15;
+        float size = layer == 0 ? 14 : layer == 1 ? 29 : 52, fade = layer == 0 ? 0.80f : layer == 1 ? 0.92f : 1;
+        double span = w + 240;
+        for (int i = 0; i < LAMPS[layer]; i++) {
+            int n = layer * 997 + i * 13;
+            double x = h(n) * span * 5 - scroll * par - time * (2 + 3 * h(n + 1)) * (layer + 1);
+            x -= span * Math.floor(x / span);
+            // 从屋顶后头升起来，飘出画面顶上再回来
+            float tall = 700, up = (float) ((h(n + 2) * tall + time * rise * (0.7f + 0.6f * h(n + 3))) % tall);
+            float y = 560 - up + lift * (0.05f + 0.1f * layer) + 6 * M.sin(time * 0.7f + n);
+            float s = size * (0.65f + 0.7f * h(n + 4)), a = fade * M.smooth(0, 90, up);
+            float cx = (float) x - 120 + 5 * M.sin(time * 0.5f + i * 2.1f), hw = s * 0.375f, hh = s * 0.5f;
+            float flick = 0.86f + 0.14f * M.sin(time * (5 + 3 * h(n + 5)) + n);
+            if (y < -s || a < 0.02f) continue;
+            g.glow(cx, y, s * 1.7f, M.alpha(0xFFFF9A48, 0.15f * a * flick), true);
+            float tilt = 0.10f * M.sin(time * 0.8f + n), sx = tilt * hh;
+            lxy[0] = cx - hw + sx;
+            lxy[1] = y - hh;
+            lxy[2] = cx + hw + sx;
+            lxy[3] = y - hh;
+            lxy[4] = cx - hw - sx;
+            lxy[5] = y + hh;
+            lxy[6] = cx + hw - sx;
+            lxy[7] = y + hh;
+            luv[0] = 0;
+            luv[1] = 0;
+            luv[2] = lamp.w;
+            luv[3] = 0;
+            luv[4] = 0;
+            luv[5] = lamp.h;
+            luv[6] = lamp.w;
+            luv[7] = lamp.h;
+            for (int k = 0; k < 4; k++) lc[k] = M.alpha(0xFFFFFFFF, a);
+            g.lumen(layer > 0);
+            g.tris(lamp, lxy, luv, lc, 4, QUAD, 6, 0, false);
+            g.lumen(false);
+            g.glow(cx, y + hh * 0.62f, s * 0.40f, M.alpha(0xFFFFD890, 0.50f * a * flick), true);
+        }
+    }
+
     private final float[] qx = new float[8];
     private final int[] qc = new int[4];
     private static final short[] QUAD = {0, 1, 2, 2, 1, 3};
@@ -330,7 +430,7 @@ final class Scape {
 
     /** 路边立着的树、石头：在路的后头。画面上看得见的横坐标从 left 到 right */
     void props(Gfx g, View v, Road road, float left, float right) {
-        stone(g, shown() == Biome.GLOW ? 0.7f : 0);
+        stone(g, shown() == Biome.GLOW ? 0.7f : shown() == Biome.CITY ? 0.40f : 0);
         aside = 0.44f; // 路边的景隔着雾往后退，别和路上的东西抢
         for (int i = 0; i < road.size; i++) {
             Road.Slab s = road.get(i);
@@ -342,7 +442,7 @@ final class Scape {
     }
 
     void ground(Gfx g, View v, Road road, float left, float right) {
-        near(g, shown() == Biome.GLOW ? 0.4f : 0.10f);
+        near(g, shown() == Biome.GLOW || shown() == Biome.CITY ? 0.4f : 0.10f);
         for (int i = 0; i < road.size; i++) {
             Road.Slab s = road.get(i);
             float x0 = v.sx(s.x0, 0), x1 = v.sx(s.x1, 0);
@@ -357,10 +457,31 @@ final class Scape {
             hill(v, s, left, right);
         }
         rel.end();
+        if (shown() == Biome.CITY) eaveLamps(g, v, road, left, right);
     }
 
-    private static final int[][] PROPS = {{Cut.MOOR_TREE, Cut.MOOR_MONO, Cut.MOOR_TREE}, {Cut.SEA_SPIRE, Cut.MOOR_MONO, Cut.SEA_SPIRE}, {Cut.GLOW_SHROOM, Cut.GLOW_TUFT, Cut.GLOW_FERN, Cut.GLOW_SHROOM}, {Cut.FROST_PINE, Cut.FROST_CRYSTAL, Cut.FROST_PINE, Cut.FROST_SHARD}};
-    private static final float[][] PROP_K = {{0.86f, 0.80f, 0.62f}, {0.46f, 0.62f, 0.34f}, {0.92f, 0.72f, 0.80f, 0.58f}, {0.86f, 0.72f, 0.62f, 0.7f}};
+    /** 灯城的路是城墙：檐下每隔一段挂一盏灯，把墙面照出一小团暖色 */
+    private void eaveLamps(Gfx g, View v, Road road, float left, float right) {
+        float gap = 430;
+        for (int i = 0; i < road.size; i++) {
+            Road.Slab s = road.get(i);
+            if (s.kind != Road.HILL) continue;
+            long k0 = (long) Math.floor((origin + Math.max(s.x0, v.camX + left - 100)) / gap);
+            for (long k = k0; (float) (k * gap - origin) < Math.min(s.x1, v.camX + right + 100); k++) {
+                float x = (float) (k * gap - origin) + h((int) k * 7 + 3) * 120;
+                if (x < s.x0 + (s.joined ? 0 : 150) || x > s.x1 - (s.joins ? 0 : 150)) continue;
+                float sx = v.sx(x, 0), sy = v.sy(s.at(x) - 32, 0), flick = 0.90f + 0.10f * M.sin(time * 6 + k * 1.7f), dim = 1 - 0.6f * gloom;
+                g.glow(sx, sy + 42, 96, M.alpha(0xFFFF8A3C, 0.20f * flick * dim), true);
+                stone(g, 0.55f);
+                rel.spin(sheets, CityCut.DROP, sx, sy, 1, 1, 0.07f * M.sin(time * 1.9f + k * 2.3f), Relief.code(0.04f, 1, 0, 1));
+                rel.end();
+                g.glow(sx, sy + 36, 26, M.alpha(0xFFFFC070, 0.42f * flick * dim), true);
+            }
+        }
+    }
+
+    private static final int[][] PROPS = {{Cut.MOOR_TREE, Cut.MOOR_MONO, Cut.MOOR_TREE}, {Cut.SEA_SPIRE, Cut.MOOR_MONO, Cut.SEA_SPIRE}, {Cut.GLOW_SHROOM, Cut.GLOW_TUFT, Cut.GLOW_FERN, Cut.GLOW_SHROOM}, {Cut.FROST_PINE, Cut.FROST_CRYSTAL, Cut.FROST_PINE, Cut.FROST_SHARD}, {CityCut.STONE, CityCut.PLUM, CityCut.POLE, CityCut.PLUM}};
+    private static final float[][] PROP_K = {{0.86f, 0.80f, 0.62f}, {0.46f, 0.62f, 0.34f}, {0.92f, 0.72f, 0.80f, 0.58f}, {0.86f, 0.72f, 0.62f, 0.7f}, {0.70f, 0.66f, 0.74f, 0.54f}};
 
     private void props(View v, Road.Slab s, float left, float right) {
         float gap = 520;
@@ -406,7 +527,7 @@ final class Scape {
         }
         rel.use(fringe);
         base = origin % fringe.w;
-        float sway = b == Biome.FROST ? 0 : 1;
+        float sway = b == Biome.FROST || b == Biome.CITY ? 0 : 1;
         for (int k = 0; k < 2; k++) { // 地面以上的草会摆，以下的不动；到了崖边顺势弯下去
             float up = k == 0 ? 126 : 0, down = k == 0 ? 0 : -72;
             int hi = Relief.code(0, 1, k == 0 ? sway : 0, 1), lo = Relief.code(0, 1, 0, 1);
@@ -426,12 +547,12 @@ final class Scape {
         rel.pair(v.sx(cx + sn * up * k, 0), v.sy(cy + cs * up * k, 0), s, 126 - up, hi, v.sx(cx + sn * down * k, 0), v.sy(cy + cs * down * k, 0), s, 126 - down, lo);
     }
 
-    private static final int[][] ISLES = {{Cut.MOOR_ISLE0, Cut.MOOR_ISLE1, Cut.MOOR_ISLE2}, {Cut.SEA_ISLE0, Cut.SEA_ISLE1, Cut.SEA_ISLE2}, {Cut.GLOW_ISLE0, Cut.GLOW_ISLE1, Cut.GLOW_ISLE2}, {Cut.FROST_ISLE0, Cut.FROST_ISLE1, Cut.FROST_ISLE2}};
+    private static final int[][] ISLES = {{Cut.MOOR_ISLE0, Cut.MOOR_ISLE1, Cut.MOOR_ISLE2}, {Cut.SEA_ISLE0, Cut.SEA_ISLE1, Cut.SEA_ISLE2}, {Cut.GLOW_ISLE0, Cut.GLOW_ISLE1, Cut.GLOW_ISLE2}, {Cut.FROST_ISLE0, Cut.FROST_ISLE1, Cut.FROST_ISLE2}, {CityCut.ISLE0, CityCut.ISLE1, CityCut.ISLE2}};
 
     private void isle(View v, Road.Slab s) {
         float wide = s.x1 - s.x0, cx = v.sx((s.x0 + s.x1) / 2, 0), y = v.sy(s.y[0] + s.press - s.drop, 0);
         int cut = ISLES[shown()][wide < 380 ? 0 : wide < 700 ? 1 : 2];
-        float k = (wide + 26) / Cut.AT[cut][3];
+        float k = (wide + 26) / Relief.AT[cut][3];
         rel.put(sheets, cut, cx, y, k, M.clamp(k, 0.75f, 1.1f), s.seed < 0.5f, 0, Relief.code(0, 1, 0, 1), Relief.code(0.10f, 0.95f, 0, 1));
     }
 
@@ -449,17 +570,18 @@ final class Scape {
 
     /** 风里飘着的：飞絮、芦花、孢子、雪 */
     void motes(Gfx g, float w, float ht, double scroll, float lift) {
-        int b = shown(), n = b == Biome.FROST ? 54 : b == Biome.GLOW ? 40 : 22;
+        int b = shown(), n = b == Biome.FROST ? 54 : b == Biome.GLOW ? 40 : b == Biome.CITY ? 30 : 22;
+        boolean sparks = b == Biome.GLOW || b == Biome.CITY;
         for (int i = 0; i < n; i++) {
-            float par = 0.35f + 0.95f * h(i * 5 + 1), fall = b == Biome.FROST ? 64 : b == Biome.GLOW ? -16 : 14;
+            float par = 0.35f + 0.95f * h(i * 5 + 1), fall = b == Biome.FROST ? 64 : b == Biome.GLOW ? -16 : b == Biome.CITY ? -30 : 14;
             double span = w + 160, x = h(i * 3) * span * 7 - scroll * par * 0.62 - time * (b == Biome.GLOW ? 6 : 34) * par + 26 * Math.sin(time * 1.2 + i);
             x -= span * Math.floor(x / span);
             double y = h(i * 7 + 3) * (ht + 80) * 5 + time * fall * (0.6 + par) + lift * par;
             y -= (ht + 80) * Math.floor(y / (ht + 80));
-            float r = (2.2f + 3.2f * h(i + 40)) * par, a = b == Biome.GLOW ? 0.45f + 0.55f * M.sin(time * (1 + 2 * h(i)) + i * 1.9f) : 0.8f;
+            float r = (2.2f + 3.2f * h(i + 40)) * par * (b == Biome.CITY ? 0.7f : 1), a = sparks ? 0.45f + 0.55f * M.sin(time * (1 + 2 * h(i)) + i * 1.9f) : 0.8f;
             if (a <= 0.02f) continue;
             int col = look.rgb(Biome.SPARK);
-            if (b == Biome.GLOW) g.glow((float) x - 80, (float) y - 40, r * 6, M.alpha(col, 0.5f * a), true);
+            if (sparks) g.glow((float) x - 80, (float) y - 40, r * 6, M.alpha(col, 0.5f * a), true);
             g.glow((float) x - 80, (float) y - 40, r * 1.9f, M.alpha(col, a), false);
         }
     }
@@ -468,6 +590,10 @@ final class Scape {
     void front(Gfx g, float w, float ht, double scroll, float drop) {
         int b = shown();
         if (drop > 250 || b == Biome.MIRROR || b == Biome.FROST) return;
+        if (b == Biome.CITY) {
+            hanging(g, w, scroll, drop);
+            return;
+        }
         float[] c = look.c[Biome.NEAR], none = {0, 0, 0};
         rel.look(g, c, none, c, none, c, time, 0);
         Tex t = tiles[b][EDGE];
@@ -477,6 +603,23 @@ final class Scape {
         px -= Math.floor(px / t.w) * t.w;
         float y = ht + 46 + drop;
         rel.quad(0, y - 126 * 1.7f, w, y, (float) px, 0, (float) (px + w / k), 126, Relief.code(1, 1, 1, 0.66f), Relief.code(1, 1, 0, 0.92f));
+        rel.end();
+    }
+
+    /** 灯城的前景是从画面顶上掠过去的几串红灯笼，不挡脚下 */
+    private void hanging(Gfx g, float w, double scroll, float drop) {
+        stone(g, 0.45f);
+        double px = scroll * 1.35;
+        float gap = 1900;
+        long i0 = (long) Math.floor(px / gap) - 1;
+        for (long i = i0; i < i0 + (int) (w / gap) + 3; i++) {
+            int n = (int) (i * 29 + 5);
+            if (h(n) > 0.6f) continue;
+            float x = (float) (i * gap - px) + h(n + 1) * 700, k = 0.62f + 0.24f * h(n + 2);
+            float clear = M.smooth(300, 560, x) * M.smooth(w - 90, w - 300, x); // 让开两角的生命、里程和暂停键
+            if (clear < 0.02f) continue;
+            rel.spin(sheets, CityCut.HANG, x, -22 - drop, h(n + 3) < 0.5f ? -k : k, k, 0.035f * M.sin(time * 1.6f + n), Relief.code(0, 0.9f, 0, 0.94f * clear));
+        }
         rel.end();
     }
 
@@ -505,7 +648,7 @@ final class Scape {
         u[21] = w * look.sunX;
         u[22] = time;
         u[23] = (float) (scroll % 100000);
-        u[24] = shown() == Biome.GLOW ? 1.0f : 0.55f;
+        u[24] = shown() == Biome.GLOW ? 0.6f : shown() == Biome.CITY ? 0.40f : 0.30f; // 整屏那层粗柔光收着点，层次交给只照发光物的那套
         u[25] = 0.34f + 0.20f * grey;
         u[26] = grey;
         System.arraycopy(u, 29, tmp, 0, 7);

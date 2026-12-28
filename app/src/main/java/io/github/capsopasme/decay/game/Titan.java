@@ -278,6 +278,7 @@ abstract class Titan {
     void ray(float after, int to, float lasts) {
         Peril p = game.peril(Peril.BEAM, x, base);
         if (p == null) return;
+        p.foe = true;
         p.wind = after;
         p.last = lasts;
         p.low = to == LOW ? -60 : 58;
@@ -288,6 +289,7 @@ abstract class Titan {
     void swing(float after, int to) {
         Peril p = game.peril(Peril.BEAM, x, base);
         if (p == null) return;
+        p.foe = true;
         p.note = 1;
         p.wind = after;
         p.last = 0.13f;
@@ -298,9 +300,10 @@ abstract class Titan {
     void quake(float after, float ahead, boolean tall) {
         Peril p = game.peril(Peril.SHOCK, game.hero.x + ahead, base);
         if (p == null) return;
+        p.foe = true;
         p.wind = after;
         p.note = 1;
-        p.seed = ahead;
+        p.seed = ahead * Math.max(1, game.hero.pace / 940); // 跑得越快起得越远，留给人反应的工夫不缩水
         p.k = tall ? 4.3f : 1.1f;
     }
 
@@ -310,6 +313,7 @@ abstract class Titan {
         for (int i = 0; i < n; i++) {
             Peril p = game.peril(Peril.PILLAR, h.x + h.pace * (after + 0.44f + i * step), base);
             if (p == null) return;
+            p.foe = true;
             p.wind = after + i * step;
             p.last = 1.5f;
             p.note = look;
@@ -319,12 +323,13 @@ abstract class Titan {
     void shoot(float style, int to, float k) {
         Peril p = game.peril(Peril.FIRE, x + muzzleX(), y + muzzleY());
         if (p == null) return;
+        p.foe = true;
         p.note = 1;
         p.k = k;
         p.last = style;
         p.low = to == LOW ? 32 : 104;
         p.high = Math.max(p.low, y + muzzleY() - base);
-        p.vx = game.hero.pace * 0.12f;
+        p.vx = game.hero.pace - 0.88f * Math.min(game.hero.pace, 940); // 迎面撞过来的快慢封顶：跑得再快，弹幕也不催命
         game.jolt(0.2f, 0);
         game.tune.play(Cue.FIRE, 1);
     }
@@ -398,7 +403,8 @@ abstract class Titan {
         queued = 0;
         for (Peril p : game.perils) if (p.live && p.kind >= Peril.FIRE) game.shatter(p, false);
         game.stop(0.16f);
-        game.slow(0.22f, 1.1f);
+        if (game.phase == Skim.PLAY) game.cine.play(Cine.BOSS, x, y);
+        else game.slow(0.22f, 1.1f);
         game.lens.split(12);
         game.lens.wave(x, y, 320, 50);
         game.scape.flashColor = 0xFFFFF4E0;
@@ -428,8 +434,10 @@ abstract class Titan {
         game.motes.burst(Motes.GLOW, x, y, 46, 900, game.hero.vx, 12, 1.2f, 0xFFFFC060, 0xFFFFFFFF);
         game.motes.ring(x, y, 700, 0.7f, 30, game.hero.vx, 0xFFFFE8C0);
         for (int i = 0; i < 26; i++) game.loot(Loot.GLINT, game.hero.x + 620 + i * 46, game.footing + 100 + 150 * (0.5f + 0.5f * M.sin(i * 0.5f)));
-        game.loot(Loot.HEART, game.hero.x + 1250, game.footing + 150);
-        game.loot(Loot.FLOCK + game.rng.below(4), game.hero.x + 2100, game.footing + 160);
+        if (!game.bossMode) { // 首领模式里打完就收场，不再发坐骑
+            game.loot(Loot.HEART, game.hero.x + 1250, game.footing + 150);
+            game.loot(Loot.FLOCK + game.rng.below(4), game.hero.x + 2100, game.footing + 160);
+        }
         game.course.release(true);
         game.course.bossIn = 72;
     }

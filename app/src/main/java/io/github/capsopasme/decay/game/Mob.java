@@ -2,7 +2,7 @@ package io.github.capsopasme.decay.game;
 
 /**
  * 路上的敌人。位置按“在主角前头多远”来算，跟着他一起往右退，所以每一下出手之前都有足够长的抬手给人看。
- * 模样是一件件雕好的零件拼的，见 {@link Doll}。
+ * 模样是画好的部件拼起来再拧一拧，见 {@link Puppet} 和 {@link MobArt}。
  */
 final class Mob {
     interface Host {
@@ -17,7 +17,7 @@ final class Mob {
         void gone(Mob m, boolean killed);
     }
 
-    /** 浮灯：吐火；甲团：团起来滚；掠：俯冲；戟卫、镰：精英 */
+    /** 幽影：掷蚀球；猪魔：团起来滚；幽鱼：俯冲；戟卫、镰：精英 */
     static final int LAMP = 0, ROLL = 1, KITE = 2, WARDEN = 3, REAPER = 4;
     static final int COME = 0, WIND = 1, GO = 2, REST = 3, LEAVE = 4;
     /** 冲着头来（滑）；冲着脚来（跳）；一跳过不去（翻） */
@@ -160,6 +160,7 @@ final class Mob {
                         Peril p = host.peril(Peril.FIRE, x - 30, y);
                         if (p != null) {
                             p.note = 1;
+                            p.last = Peril.SHADE;
                             p.low = move == LOW ? AT_LOW : AT_HIGH;
                             p.vx = h.pace * M.lerp(0.24f, 0.08f, heat);
                         }
@@ -237,6 +238,7 @@ final class Mob {
     private void lane(float at, int lane, Runner h) {
         Peril p = host.peril(Peril.BEAM, x, y);
         if (p == null) return;
+        p.foe = true;
         p.note = 1; // 看不见的：画的是兵器
         p.wind = at;
         p.last = 0.12f;
@@ -247,6 +249,7 @@ final class Mob {
     private void quake(float at, boolean tall, Runner h) {
         Peril p = host.peril(Peril.SHOCK, h.x + 265, y);
         if (p == null) return;
+        p.foe = true;
         p.wind = at;
         p.vx = 0;
         p.seed = 265;
@@ -495,6 +498,7 @@ final class Mob {
     private void wave(Runner h) {
         Peril p = host.peril(Peril.FIRE, x - 60, y + 90);
         if (p == null) return;
+        p.foe = true;
         p.note = 1;
         p.last = Peril.CRESCENT;
         p.k = 1.8f;
@@ -537,25 +541,26 @@ final class Mob {
 
     // ---------------------------------------------------------------- 模样
 
-    static final float[] IRON = Doll.skin(0x16121E, 0x5E5468, 0x46240E, 0xFFBE5A, 0x2E070D, 0xA8242A, 0xA296E0, 0xFF6A22),
-            FEATHER = Doll.skin(0x120F1A, 0x4A4258, 0x46240E, 0xF0B050, 0x4A3E44, 0xF0E4D2, 0xA49AE6, 0xFF6A22),
-            SHELL = Doll.skin(0x1C1622, 0x6A5C70, 0x4A240C, 0xFFB850, 0x3A1016, 0xB03A30, 0xB0A2EC, 0xFF6A22);
     private float phase;
 
-    void draw(Gfx g, Doll d, Puppet q, View v, Mesh m, Gear gear, float time) {
+    void draw(Gfx g, Puppet q, View v, Mesh m, Gear gear, float time) {
         if (!live) return;
         float sx = v.sx(x, 0), sy = v.sy(y, 0), c = glow;
-        phase = frozen ? 0 : age;
-        if (!elite()) g.glow(sx, v.sy(midY(), 0), 80 + 70 * c, M.alpha(0x80FF6A24, 0.25f + 0.75f * c), false);
+        phase = frozen ? 0 : age + seed * 7;
+        if (!elite()) { // 身后垫一团暗紫，深色的身子在夜里也认得出；要出手了转成暖色
+            float my = v.sy(midY(), 0);
+            g.glow(sx, my, 118 + 56 * c, M.alpha(0xFF2A0E52, 0.50f), false);
+            g.glow(sx, my, 92 + 70 * c, M.alpha(M.mix(0xFF7A48D8, 0xFFFF6A30, c), 0.16f + 0.46f * c), true);
+        }
         switch (kind) {
             case LAMP:
-                lamp(g, d, sx, sy, c, time);
+                wraith(g, q, sx, sy, c);
                 break;
             case ROLL:
-                roller(g, d, sx, sy, c, time);
+                pig(g, q, sx, sy, c);
                 break;
             case KITE:
-                kite(g, d, sx, sy, c, time);
+                fish(g, q, sx, sy, c);
                 break;
             case WARDEN:
                 if (state == GO) trail(g, gear, v);
@@ -582,107 +587,157 @@ final class Mob {
         m.end();
     }
 
-    // ---- 浮灯
+    // ---- 幽影：飘着的黑袍人，掷一颗蚀球
 
-    private void lamp(Gfx g, Doll d, float sx, float sy, float c, float time) {
-        float sway = 0.10f * M.sin(phase * 2.3f), k = 38;
-        d.begin(g, sx, sy + 4, k, time, IRON);
-        d.charge = c;
-        d.flash = flash * 0.6f;
-        d.at(0, 0, sway - 0.16f * c);
-        for (int i = 0; i < 3; i++) d.rag(0.12f * (i - 1), -0.72f, -0.35f + 0.30f * i, 0.30f + 0.05f * i, 0.24f, phase * 4 + i * 1.7f, 0.45f, -0.5f, 0.7f);
-        d.end();
-        // 笼里一团火，睁着两只眼
-        float x = d.sx(0, -0.05f), y = d.sy(0, -0.05f), r = (15 + 8 * c) * (1 + 0.08f * M.sin(phase * 19));
-        g.glow(x, y, r * 3.2f, 0xA0FF5A18, false);
-        g.glow(x, y, r * 1.7f, 0xF0FF9A3A, false);
-        g.glow(x, y, r, 0xFFFFF0C0, false);
-        d.push();
-        for (int i = -1; i <= 1; i += 2) { // 两只枯手垂在两边；吐火的时候往前一推
-            float up = move == HIGH ? 1 : -0.35f, hx = i * (0.95f - 0.25f * c) - 0.75f * c, hy = -0.35f + 0.10f * M.sin(phase * 3 + i) + 0.7f * c * up;
-            d.push();
-            d.at(hx, hy, -0.35f * i - 1.25f * c, i * 0.62f, 0.62f);
-            d.put(Limb.R_CLAW, i > 0 ? 1 : 0.7f);
-            d.pop();
+    /** 衣摆：越往下摆得越开 */
+    private final Puppet.Warp cloak = q -> {
+        float down = Math.max(0, 0.08f - q[1]);
+        q[0] += 0.11f * down * M.sin(phase * 5.2f + q[1] * 7) + 0.07f * down * down;
+        q[1] += 0.03f * down * M.sin(phase * 7.1f + q[0] * 9);
+    };
+
+    private void wraith(Gfx g, Puppet p, float sx, float sy, float c) {
+        float u = state == WIND ? M.smooth(0.02f, 0.26f, charge()) : state == REST ? M.smooth(0.22f, 0, t) : 0, k = 170, lean = 0.05f * M.sin(phase * 2.3f) - 0.10f * u;
+        p.begin(g, Puppet.WRAITH, sx, sy, k);
+        p.charge = c;
+        p.flash = flash * 0.55f;
+        if (u < 0.99f) {
+            p.push();
+            p.at(0, 0, lean + (state == LEAVE ? 0.22f : 0));
+            p.alpha = 1 - u * u;
+            p.grid(MobArt.W_FLOAT, 6, 12, cloak);
+            p.pop();
         }
-        d.put(Limb.L_LAMP);
-        d.pop();
-        d.end();
-        eyeX = x - 8;
-        eyeY = y;
+        if (u > 0.01f) {
+            p.push();
+            p.at(0.04f, 0, lean * 0.6f, 1.36f, 1.36f);
+            p.alpha = 1 - (1 - u) * (1 - u);
+            p.grid(MobArt.W_CAST, 8, 7, cloak);
+            p.pop();
+        }
+        p.alpha = 1;
+        p.end();
+        eyeX = sx + k * M.lerp(-0.20f, -0.28f, u);
+        eyeY = sy - k * M.lerp(0.34f, 0.14f, u);
+        g.glow(eyeX, eyeY, 17, M.alpha(0xFFB48CFF, 0.85f + 0.15f * M.sin(phase * 9)), true);
+        if (u > 0.3f) { // 手上那颗蚀球越攒越大
+            float ox = sx - k * 0.45f, oy = sy - k * 0.01f, r = 12 + 26 * charge();
+            g.glow(ox, oy, r * 2.6f, M.alpha(0xFF8A4CFF, 0.5f * u), true);
+            g.lumen(true);
+            g.glow(ox, oy, r * 1.25f, M.alpha(0xFF10041C, u), false);
+            g.circle(ox, oy, r * 0.62f, M.alpha(0xFF12061E, u));
+            g.lumen(false);
+            g.glow(ox - r * 0.3f, oy - r * 0.3f, r * 0.5f, M.alpha(0xFFE8D8FF, 0.8f * u), true);
+        }
     }
 
-    // ---- 甲团
+    // ---- 猪魔：扑扇着破翅膀小跑过来，团成一个肉球滚你
 
-    private void roller(Gfx g, Doll d, float sx, float sy, float c, float time) {
-        float curl = state == GO ? 1 : M.smooth(0.08f, 0.60f, state == WIND ? charge() : 0), k = 36;
-        float total = M.lerp(1.55f, M.TAU * 0.88f, curl), rad = 5.0f / total, cy = M.lerp(1.0f - rad, 1.04f, curl);
-        if (curl > 0.2f) {
-            float r = rad * k * 0.85f;
-            g.glow(sx, sy - cy * k, r * 2.0f, M.alpha(0xB0FF5A18, curl), false);
-        }
-        d.begin(g, sx, sy, k, time, SHELL);
-        d.charge = 0.25f + 0.75f * c;
-        d.flash = flash * 0.6f;
-        d.at(0, cy, curl > 0.5f ? spin : 0);
-        int n = 8;
-        for (int i = n - 1; i >= 0; i--) {
-            float u = i / (n - 1f), a = M.PI / 2 + total * (0.5f - u), big = 0.62f + 0.42f * M.sin(M.PI * M.clamp(0.20f + 0.62f * (1 - u), 0, 1));
-            d.push();
-            d.at(rad * M.cos(a), rad * M.sin(a), a - M.PI / 2);
-            if (i == 0) {
-                d.at(-0.20f - 0.12f * (1 - curl), -0.12f, 0.30f * (1 - curl) + 0.06f * M.sin(phase * 11), 0.92f, 0.92f);
-                d.put(Limb.B_HEAD);
-                eyeX = d.sx(-0.5f, 0.1f);
-                eyeY = d.sy(-0.5f, 0.1f);
-            } else {
-                if (curl < 0.6f) for (int s = 0; s < 2; s++) { // 底下飞快倒着的爪子
-                    float w = M.sin(phase * 24 + i * 1.4f + s * 2.4f);
-                    d.push();
-                    d.at(0.08f - 0.2f * s, -0.25f + 0.10f * Math.max(0, w), 0.5f * w, 0.55f * (1 - curl), 0.55f * (1 - curl));
-                    d.put(Limb.R_CLAW, 0.8f);
-                    d.pop();
-                }
-                d.at(0, -0.05f, 0, big, big);
-                d.put(Limb.B_PLATE);
+    private final Puppet.Warp drape = q -> {
+        float down = Math.max(0, -q[1]);
+        q[0] += 0.14f * down * M.sin(phase * 8 + q[1] * 6) + 0.20f * down * down;
+    };
+
+    private void pig(Gfx g, Puppet p, float sx, float sy, float c) {
+        float curl = state == GO ? 1 : state == WIND ? M.smooth(0.10f, 0.66f, charge()) : 0, k = 92;
+        boolean trot = state == COME || state == REST;
+        float bob = trot ? Math.abs(M.sin(phase * 7)) * 5 : 0, flap = M.sin(phase * (state == LEAVE ? 16 : 10));
+        float cy = sy - M.lerp(90, 50, curl) - bob;
+        if (curl > 0.3f) { // 滚起来以后脚下一摊劲风
+            g.glow(sx + 8, sy - 6, 62, M.alpha(0xFF6A3CA8, 0.45f * curl), false);
+            if (state == GO) for (int i = 0; i < 3; i++) {
+                float yy = sy - 14 - i * 24, a = 0.55f - 0.12f * i;
+                g.line(sx + 34, yy, sx + 104 + 26 * M.sin(phase * 31 + i * 2), yy, 3.2f - i * 0.6f, M.alpha(0xFFD8C4FF, a));
             }
-            d.pop();
         }
-        d.end();
-        if (state == GO) g.glow(sx + 30, sy - 40, 60, 0x60FF7A2A, false);
+        float squish = 1 + 0.06f * M.sin(spin * 2) * curl, ball = 1 + 0.22f * curl; // 团起来的时候整个鼓一圈
+        p.begin(g, Puppet.PIG, sx, cy, k);
+        p.charge = c;
+        p.flash = flash * 0.55f;
+        p.at(0, 0, curl > 0.5f ? spin : -0.14f * c + (trot ? 0.05f * M.sin(phase * 7) : 0), squish * ball, (2 - squish) * ball);
+        float in = 1 - curl * 0.62f;
+        p.push(); // 远翅、远手、斗篷垫在后头
+        p.at(M.lerp(0.34f, 0.10f, curl), M.lerp(0.30f, 0.16f, curl), M.lerp(0.22f + 0.42f * flap, -1.25f, curl), M.lerp(1.12f, 0.72f, curl), 1.08f);
+        p.put(MobArt.P_WING_R, 0.86f);
+        p.pop();
+        p.push();
+        p.at(M.lerp(-0.34f, -0.12f, curl), M.lerp(0.32f, 0.18f, curl), M.lerp(-0.22f - 0.42f * flap, 1.35f, curl), M.lerp(0.98f, 0.66f, curl), 1.0f);
+        p.put(MobArt.P_WING_L, 0.78f);
+        p.pop();
+        p.push();
+        p.at(0.16f, 0.36f, 0, in, in);
+        p.grid(MobArt.P_CAPE, 8, 7, drape);
+        p.pop();
+        p.push();
+        p.at(0.40f * in, 0.20f * in, 0.30f + 0.20f * (trot ? M.sin(phase * 7 + 2) : 0) - 0.9f * curl, in, in);
+        p.put(MobArt.P_ARM_FAR, 0.80f);
+        p.pop();
+        p.push(); // 腿：小跑时一颠一颠
+        p.at(0.03f, M.lerp(-0.33f, -0.10f, curl), (trot ? 0.09f * M.sin(phase * 14) : 0) + 0.5f * curl, in, in * (1 - (trot ? 0.06f * Math.abs(M.sin(phase * 7)) : 0)));
+        p.put(MobArt.P_LEGS, 0.95f);
+        p.pop();
+        p.put(MobArt.P_TORSO);
+        p.push(); // 脑袋：抬手时一低，滚起来缩进肚子
+        p.at(M.lerp(-0.05f, -0.16f, curl), M.lerp(0.36f, 0.14f, curl), 0.05f * M.sin(phase * 3.4f) + 0.5f * curl, M.lerp(1.12f, 0.9f, curl), M.lerp(1.12f, 0.9f, curl));
+        p.put(MobArt.P_HEAD);
+        p.pop();
+        p.push();
+        p.at(-0.38f * in, 0.14f * in, -0.18f - 0.55f * c * (1 - curl) + 0.16f * (trot ? M.sin(phase * 7) : 0) + 1.0f * curl, in, in);
+        p.put(MobArt.P_ARM);
+        p.pop();
+        p.end();
+        eyeX = sx - k * M.lerp(0.34f, 0.2f, curl);
+        eyeY = cy - k * M.lerp(0.66f, 0.2f, curl);
+        g.glow(eyeX, eyeY, 10, M.alpha(0xFFFF5060, 0.9f * (1 - curl)), true);
     }
 
-    // ---- 掠
+    // ---- 幽鱼：在半空游，缩成一团攒劲，再拖着一道紫水扑下来
 
-    private void kite(Gfx g, Doll d, float sx, float sy, float c, float time) {
-        boolean go = state == GO;
-        float dive = go ? M.smooth(0, 0.2f, t) * M.smooth(-420, -60, off) : 0, beat = M.sin(phase * 8.5f);
-        float flap = go ? M.lerp(0.95f, 0.20f + 0.10f * M.sin(phase * 34), M.smooth(0, 0.25f, t)) : state == WIND ? M.lerp(beat, 1.0f, M.smooth(0, 0.4f, charge())) : beat;
-        float k = 35, tilt = go ? 0.34f * (1 - M.smooth(0.05f, 0.36f, t)) - 0.05f * dive : -0.32f * charge() + 0.05f * beat;
-        d.begin(g, sx, sy - 6 * beat, k, time, FEATHER);
-        d.charge = c;
-        d.flash = flash * 0.6f;
-        d.at(0, 0, tilt);
-        float back = 0.35f * dive + 0.28f; // 冲下来的时候翅膀往后掠
-        d.push(); // 远处那只翅膀
-        d.at(0.45f, 0.15f, -back - 0.15f, 0.62f, 0.74f * M.lerp(-0.42f, 0.95f, 0.5f + 0.5f * flap));
-        d.put(Limb.K_WING, 0.42f);
-        d.pop();
-        d.push();
-        d.at(1.72f, 0.05f, -0.10f + 0.10f * M.sin(phase * 5), 0.80f, 0.62f + 0.25f * c);
-        d.put(Limb.K_TAIL, 0.8f);
-        d.pop();
-        d.push();
-        d.at(-0.05f, 0, -0.10f * tilt);
-        d.put(Limb.K_BODY);
-        d.pop();
-        d.push();
-        d.at(0.55f, 0.10f, -back, 0.74f, 0.86f * M.lerp(-0.46f, 1.0f, 0.5f + 0.5f * flap));
-        d.put(Limb.K_WING);
-        d.pop();
-        eyeX = d.sx(-0.8f, 0.3f);
-        eyeY = d.sy(-0.8f, 0.3f);
-        d.end();
+    /** 鱼尾：越往后甩得越开 */
+    private final Puppet.Warp wag = q -> {
+        float back = M.smooth(0.05f, 1.05f, q[0]);
+        q[1] += 0.13f * back * M.sin(phase * 9 - q[0] * 3.6f) + 0.03f * Math.max(0, -q[1]) * M.sin(phase * 6 + q[0] * 6);
+        q[0] += 0.03f * back * M.sin(phase * 9);
+    };
+
+    private void fish(Gfx g, Puppet p, float sx, float sy, float c) {
+        float k = 126, go = state == GO ? M.smooth(0, 0.12f, t) : 0, coil = state == WIND ? M.smooth(0.04f, 0.34f, charge()) : state == GO ? 1 - go : 0;
+        float dive = state == GO ? M.smooth(0, 0.34f, t) * M.smooth(-420, -60, off) : 0;
+        float tilt = state == GO ? 0.42f * (1 - dive) - 0.30f * M.smooth(-60, -420, off) : 0.05f * M.sin(phase * 2.1f) - 0.28f * coil;
+        p.begin(g, Puppet.FISH, sx, sy, k);
+        p.charge = c;
+        p.flash = flash * 0.55f;
+        p.at(0, 0, tilt);
+        float swim = Math.max(0, 1 - coil - go);
+        if (swim > 0.01f) {
+            p.alpha = M.smooth(0, 0.6f, swim);
+            p.grid(MobArt.F_SWIM, 14, 6, wag);
+        }
+        if (coil > 0.01f) {
+            p.push();
+            p.at(-0.02f, 0, 0, 1.45f, 1.45f);
+            p.alpha = M.smooth(0, 0.6f, coil);
+            p.grid(MobArt.F_CURL, 7, 5, wag);
+            p.pop();
+        }
+        if (go > 0.01f) {
+            p.push();
+            p.at(0.06f, -0.04f, 0, 1.58f, 1.58f);
+            p.alpha = M.smooth(0, 0.6f, go);
+            p.put(MobArt.F_LUNGE);
+            p.pop();
+        }
+        p.alpha = 1;
+        float cs = M.cos(tilt), sn = M.sin(tilt), ex = M.lerp(-0.20f, -0.34f, go), ey = M.lerp(0.20f, 0.16f, go);
+        p.end();
+        eyeX = sx + k * (cs * ex - sn * ey);
+        eyeY = sy - k * (sn * ex + cs * ey);
+        g.glow(eyeX, eyeY, 20, M.alpha(0xFFC8A0FF, 0.9f), true);
+        if (go > 0.3f) g.glow(sx + 62, sy + 10, 46, M.alpha(0xFF8A4CFF, 0.5f * go), true);
+        else for (int i = 0; i < 4; i++) { // 游动时甩下的几点紫水
+            float life = (phase * (0.8f + 0.13f * i) + i * 0.27f) % 1;
+            g.glow(sx + 52 + 76 * life, sy + 8 * M.sin(i * 2.4f + phase) + 34 * life * life, 7 * (1 - life), M.alpha(0xFFB080FF, 1 - life), true);
+        }
     }
 
     // ---- 戟卫

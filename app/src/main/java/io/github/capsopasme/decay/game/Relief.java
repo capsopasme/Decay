@@ -13,6 +13,19 @@ final class Relief {
     private Tex tex, noise;
     final float[] u = new float[17];
 
+    /** 雕出来的那几张图集后头接上灯城的 */
+    static final float[][] AT = join();
+
+    private static float[][] join() {
+        float[][] a = java.util.Arrays.copyOf(Cut.AT, Cut.AT.length + CityCut.AT.length);
+        for (int i = 0; i < CityCut.AT.length; i++) {
+            float[] r = CityCut.AT[i].clone();
+            r[0] += Cut.SHEETS.length;
+            a[Cut.AT.length + i] = r;
+        }
+        return a;
+    }
+
     Relief(Tex noise) {
         this.noise = noise;
     }
@@ -73,7 +86,7 @@ final class Relief {
 
     /** 图集里的一件，落脚点对在 (x,y)；flip 左右翻 */
     void put(Tex[] sheets, int cut, float x, float y, float kx, float ky, boolean flip, float sway, int top, int low) {
-        float[] c = Cut.AT[cut];
+        float[] c = AT[cut];
         use(sheets[(int) c[0]]);
         float l = x - c[5] * kx, r = l + c[3] * kx, t = y - c[6] * ky, b = t + c[4] * ky, u0 = c[1], u1 = c[1] + c[3];
         if (flip) {
@@ -92,7 +105,7 @@ final class Relief {
 
     /** 任意仿射摆放：转 rot 弧度 */
     void spin(Tex[] sheets, int cut, float x, float y, float kx, float ky, float rot, int code) {
-        float[] c = Cut.AT[cut];
+        float[] c = AT[cut];
         use(sheets[(int) c[0]]);
         room(4, 6);
         float cs = M.cos(rot), sn = M.sin(rot);

@@ -3,6 +3,7 @@ import java.util.*;
 /** 看画面：跑到某一刻，隔几帧存一张。参数 k=v */
 public final class Host {
     static Map<String, String> o = new HashMap<>();
+    static int seenDodges;
     static float f(String k, float d) { return o.containsKey(k) ? Float.parseFloat(o.get(k)) : d; }
     public static void main(String[] a) throws Exception { io.github.capsopasme.decay.app.Desktop.run(a); }
     public static void frames(Gfx g, Assets.Loader l, Runnable begin, java.util.function.Consumer<String> end, String[] a) {
@@ -13,6 +14,7 @@ public final class Host {
         boolean title = f("title", 0) > 0;
         if (!title && f("learned", 1) == 0) { s.stayBiome = (int) f("biome", -1); s.start(); s.auto = true; }
         else if (!title) s.begin(f("lived", 20), (int) f("biome", -1), (int) f("only", -1), true);
+        if (f("nobot", 0) == 1) s.auto = false;
         if (f("nofoes", 0) > 0) s.course.noFoes = true; if (f("flat", 0) > 0) { s.course.stage = true; s.course.noFoes = true; }
         String call = o.get("call"); float callAt = f("callat", 1.5f), from = f("from", 3), every = f("every", 0.5f), dt = 1 / 60f; int n = (int) f("n", 6);
         String out = o.getOrDefault("out", "/tmp/f"); boolean god = f("god", 0) > 0; int saved = 0; float t = 0, next = from; long upd = 0; int ups = 0, dr = 0, drMax = 0; boolean called = false, rited = false;
@@ -23,11 +25,28 @@ public final class Host {
             if (o.containsKey("pause") && t >= f("pause", 0) && !s.paused) { s.auto = false; s.sleep(); }
             long n0 = System.nanoTime(); s.update(dt); upd += System.nanoTime() - n0; ups++; t += dt;
             if (f("calm", 0) > 0) s.arms.clear(); // 不出手，好看清敌人
+            tap(s, t);
+            if (f("trace", 0) > 0 && s.dodges != seenDodges) { seenDodges = s.dodges; System.out.println("dodge t=" + t); }
+            if (o.containsKey("slay") && t >= f("slay", 0) && t - 1 / 60f < f("slay", 0)) s.summon("slay");
             if (t >= next - 1e-4f) { begin.run(); s.render(g); end.accept(out + String.format("%03d", saved) + ".ppm"); int q = io.github.capsopasme.decay.app.Desktop.draws(); dr += q; drMax = Math.max(drMax, q); saved++; next += every; }
             else if (f("drawall", 0) > 0) { begin.run(); s.render(g); }
         }
         if (o.containsKey("icon")) { icon(g, s, begin, end); return; }
         System.out.println("t=" + t + " x=" + s.hero.x + " wounds=" + s.wounds + " falls=" + s.falls + " biome=" + s.scape.here + " boss=" + s.titan.live + " hp=" + s.titan.hp + " update=" + upd / ups / 1000 + "us draws=" + dr / saved + "/" + drMax);
+    }
+
+    /** tap=时刻:x:y;时刻:x:y…，到点在那儿点一下（时刻按秒） */
+    static void tap(Skim s, float t) {
+        String all = o.get("tap");
+        if (all == null) return;
+        for (String one : all.split(";")) {
+            String[] p = one.split(":");
+            float at = Float.parseFloat(p[0]);
+            if (t >= at && t - 1 / 60f < at) {
+                s.down(9, Float.parseFloat(p[1]), Float.parseFloat(p[2]));
+                s.up(9);
+            }
+        }
     }
 
     /** 图标：月亮前头一道影子 */
@@ -54,8 +73,11 @@ public final class Host {
                 if (!called && call != null && t >= callAt) { called = true; for (String c : call.split(",")) s.summon(c); }
                 if (o.containsKey("rite") && !rited && t >= f("rite", 0)) { rited = true; s.summon("rite"); }
                 if (f("god", 0) > 0) s.hearts = 3;
-                if (s.knack.ready() && (s.boss() && i % 150 == 0 || i % 420 == 0)) s.knack.use();
+                if (f("calm", 0) > 0) s.arms.clear();
+                tap(s, t);
+                if (f("hands", 1) > 0 && s.knack.ready() && (s.boss() && i % 150 == 0 || i % 420 == 0)) s.knack.use();
                 s.update(1 / 60f); t += 1 / 60f;
+                if (f("trace", 0) > 0 && s.dodges != seenDodges) { seenDodges = s.dodges; System.out.println("dodge t=" + t); }
                 s.tune.render(buf, 800);
                 if (t <= from) continue;
                 bb.clear(); for (float v : buf) bb.putFloat(v); au.write(bb.array());
