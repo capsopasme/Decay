@@ -46,15 +46,21 @@ slide; sleep 1; shot 04-slide
 slash; sleep 1; shot 05-slash
 check "手势"
 
-# 首领模式：标题 → 择敌 → 挑第一张牌
-adb shell am force-stop "$PKG"
-adb shell am start -W -n "$ACT" > /dev/null
-sleep 12
-at 498 478; sleep 3; shot 06-select
+# 首领模式：标题 → 择敌 → 挑牌。挑两个新头目，让它们在安卓上实实在在画一遍
+# 模拟器一秒只画两三帧，游戏里的时间走得很慢：择敌页要过了 0.25 秒游戏时间才认点击，头目也要一会儿才登场
 # 六张牌的版面和 Menu 里一个算法（模拟器没有挖孔，安全边距按 0）
 L=$((W * 720 / H)); CW=$(((L - 146) / 6)); [ "$CW" -gt 286 ] && CW=286
-at $(((L - 6 * CW - 90) / 2 + CW / 2)) 380; sleep 8; shot 07-boss
-check "首领模式"
+card() { echo $(((L - 6 * CW - 90) / 2 + $1 * (CW + 18) + CW / 2)); }
+duel() { # 第几张牌（从 0 数） 名字
+  adb shell am force-stop "$PKG"
+  adb shell am start -W -n "$ACT" > /dev/null
+  sleep 12
+  at 498 478; sleep 10; shot "06-select-$2"
+  at "$(card "$1")" 380; sleep 45; shot "07-$2"
+  check "首领模式 $2"
+}
+duel 3 scarab
+duel 4 bell
 
 # 从第 60 秒的难度开始，待在哪处、叫什么出来，机器人跑
 from() { # 名字 哪处 叫什么 等几秒 拍几张
