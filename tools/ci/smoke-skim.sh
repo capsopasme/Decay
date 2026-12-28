@@ -51,9 +51,15 @@ check "手势"
 # 六张牌的版面和 Menu 里一个算法（模拟器没有挖孔，安全边距按 0）
 L=$((W * 720 / H)); CW=$(((L - 146) / 6)); [ "$CW" -gt 286 ] && CW=286
 card() { echo $(((L - 6 * CW - 90) / 2 + $1 * (CW + 18) + CW / 2)); }
+frames() { adb logcat -d -s Decay:I | grep -c "首帧已绘制" || true; }
 duel() { # 第几张牌（从 0 数） 名字
   adb shell am force-stop "$PKG"
+  local seen; seen=$(frames)
   adb shell am start -W -n "$ACT" > /dev/null
+  for _ in $(seq 1 60); do # 重启以后等它重新画出第一帧，再数秒
+    [ "$(frames)" -gt "$seen" ] && break
+    sleep 2
+  done
   sleep 12
   at 498 478; sleep 10; shot "06-select-$2"
   at "$(card "$1")" 380; sleep 45; shot "07-$2"
