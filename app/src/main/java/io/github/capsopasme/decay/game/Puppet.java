@@ -28,6 +28,8 @@ final class Puppet {
 
     /** 整体：闪白、化掉几成、发怒几成、蓄力几成、不透明度 */
     float flash, melt, rage, charge, alpha = 1;
+    /** 轮廓外描一圈多宽的亮边：小怪身子深，夜景里靠它认出来 */
+    float outline;
 
     Puppet(Assets.Loader l) {
         for (int i = 0; i < sheets.length; i++) sheets[i] = l.load(i < PuppetArt.SHEETS.length ? PuppetArt.SHEETS[i] : MobArt.SHEETS[i - PuppetArt.SHEETS.length]);
@@ -43,13 +45,22 @@ final class Puppet {
         oy = y;
         a = d = k;
         b = c = e = f = 0;
-        flash = melt = rage = charge = 0;
+        flash = melt = rage = charge = outline = 0;
         alpha = 1;
         return this;
     }
 
     void end() {
         if (ni > 0) {
+            if (outline > 0) for (int s = 0; s < 4; s++) {
+                float ox = s == 0 ? -outline : s == 1 ? outline : 0, oy = s == 2 ? -outline : s == 3 ? outline : 0;
+                for (int i = 0; i < nv; i++) {
+                    back[i * 2] = xy[i * 2] + ox;
+                    back[i * 2 + 1] = xy[i * 2 + 1] + oy;
+                    rimCol[i] = M.alpha(0xFF000000, 0.42f * alpha * (col[i] >>> 24) / 255f);
+                }
+                g.tris(tex, back, uv, rimCol, nv, idx, ni, M.mix(0xFFB4A0FF, 0xFFFF9A4A, charge) & 0xFFFFFF, false);
+            }
             float rim = 0.62f * alpha * (1 - melt);
             if (rim > 0.02f) {
                 for (int i = 0; i < nv; i++) {

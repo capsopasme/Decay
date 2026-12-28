@@ -550,7 +550,7 @@ final class Mob {
         if (!elite()) { // 身后垫一团暗紫，深色的身子在夜里也认得出；要出手了转成暖色
             float my = v.sy(midY(), 0);
             g.glow(sx, my, 118 + 56 * c, M.alpha(0xFF2A0E52, 0.50f), false);
-            g.glow(sx, my, 92 + 70 * c, M.alpha(M.mix(0xFF7A48D8, 0xFFFF6A30, c), 0.16f + 0.46f * c), true);
+            g.glow(sx, my, 92 + 70 * c, M.alpha(M.mix(0xFF8A5CF0, 0xFFFF6A30, c), 0.25f + 0.40f * c), true);
         }
         switch (kind) {
             case LAMP:
@@ -599,6 +599,7 @@ final class Mob {
     private void wraith(Gfx g, Puppet p, float sx, float sy, float c) {
         float u = state == WIND ? M.smooth(0.02f, 0.26f, charge()) : state == REST ? M.smooth(0.22f, 0, t) : 0, k = 170, lean = 0.05f * M.sin(phase * 2.3f) - 0.10f * u;
         p.begin(g, Puppet.WRAITH, sx, sy, k);
+        p.outline = 2.6f;
         p.charge = c;
         p.flash = flash * 0.55f;
         if (u < 0.99f) {
@@ -652,6 +653,7 @@ final class Mob {
         }
         float squish = 1 + 0.06f * M.sin(spin * 2) * curl, ball = 1 + 0.22f * curl; // 团起来的时候整个鼓一圈
         p.begin(g, Puppet.PIG, sx, cy, k);
+        p.outline = 1.8f;
         p.charge = c;
         p.flash = flash * 0.55f;
         p.at(0, 0, curl > 0.5f ? spin : -0.14f * c + (trot ? 0.05f * M.sin(phase * 7) : 0), squish * ball, (2 - squish) * ball);
@@ -705,6 +707,7 @@ final class Mob {
         float dive = state == GO ? M.smooth(0, 0.34f, t) * M.smooth(-420, -60, off) : 0;
         float tilt = state == GO ? 0.42f * (1 - dive) - 0.30f * M.smooth(-60, -420, off) : 0.05f * M.sin(phase * 2.1f) - 0.28f * coil;
         p.begin(g, Puppet.FISH, sx, sy, k);
+        p.outline = 2.4f;
         p.charge = c;
         p.flash = flash * 0.55f;
         p.at(0, 0, tilt);
