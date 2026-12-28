@@ -51,7 +51,9 @@ adb shell am force-stop "$PKG"
 adb shell am start -W -n "$ACT" > /dev/null
 sleep 12
 at 498 478; sleep 3; shot 06-select
-at $(((W * 720 / H - 1216) / 2 + 143)) 380; sleep 8; shot 07-boss
+# 六张牌的版面和 Menu 里一个算法（模拟器没有挖孔，安全边距按 0）
+L=$((W * 720 / H)); CW=$(((L - 146) / 6)); [ "$CW" -gt 286 ] && CW=286
+at $(((L - 6 * CW - 90) / 2 + CW / 2)) 380; sleep 8; shot 07-boss
 check "首领模式"
 
 # 从第 60 秒的难度开始，待在哪处、叫什么出来，机器人跑
@@ -68,6 +70,8 @@ from 13-wyrm 3 boss1 14 3
 from 14-ring 1 boss2 14 3
 from 15-glass 0 ride4 4 1
 from 16-comet 1 ride5 4 1
-from 17-rush 0 mode3 12 2
+from 17-rush 0 mode5 12 2
+from 19-scarab 5 boss3 14 3
+from 20-bell 6 boss4 14 3
 from 18-over 0 die 6 1
 adb logcat -d -s Decay:I | grep PERF | tail -12 || true

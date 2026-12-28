@@ -119,7 +119,7 @@ public final class Skim implements Runner.Events, Course.Host, Mob.Host {
         form = new Form(assets.noise);
         puppet = new Puppet(loader);
         scape = new Scape(assets, loader);
-        titans = new Titan[]{new Moth(this), new Wyrm(this), new Colossus(this)};
+        titans = new Titan[]{new Moth(this), new Wyrm(this), new Colossus(this), new Scarab(this), new Bell(this)};
         titan = titans[0];
         ride = new Ride(this);
         knack = new Knack(this);
@@ -494,10 +494,10 @@ public final class Skim implements Runner.Events, Course.Host, Mob.Host {
 
     // ---------------------------------------------------------------- 首领模式
 
-    /** 单挑三位里的哪一位，或者 RUSH：三位连着打 */
-    static final int RUSH = 3;
-    /** 每位头目配的天地：月蛾在荧林的夜里，骸在霜境，天环在镜海的黄昏 */
-    static final int[] ARENA = {Biome.GLOW, Biome.FROST, Biome.MIRROR};
+    /** 单挑五位里的哪一位，或者 RUSH：五位连着打 */
+    static final int RUSH = Titan.KINDS;
+    /** 每位头目配的天地：月蛾在荧林的夜里，骸在霜境，天环在镜海的黄昏，甲皇在赤砂遗都，熔钟在熔炉深渊 */
+    static final int[] ARENA = {Biome.GLOW, Biome.FROST, Biome.MIRROR, Biome.DUNES, Biome.FORGE};
 
     boolean bossMode;
     int pick, round;
@@ -510,7 +510,12 @@ public final class Skim implements Runner.Events, Course.Host, Mob.Host {
 
     /** 这一位的最好用时（十分之一秒）；0 是还没打过 */
     int bestTime(int which) {
-        return platform.load("boss" + which);
+        return platform.load(saveKey(which));
+    }
+
+    /** 存用时的键。"boss3" 是以前三连战的成绩，不能让新头目认走 */
+    private static String saveKey(int which) {
+        return which == RUSH ? "rush5" : "boss" + (which < 3 ? which : which + 1);
     }
 
     void startBoss(int which) {
@@ -544,7 +549,8 @@ public final class Skim implements Runner.Events, Course.Host, Mob.Host {
             titan = titans[foe()];
             titan.arrive();
             titan.want = -1;
-            titan.most = titan.hp = titan.most * 8 / 5; // 专程来打的，要经打些
+            // 专程来打的，要经打些；五连战一位接一位，前头几位让一让，免得打太久
+            titan.most = titan.hp = pick == RUSH ? 896 + 56 * round : titan.most * 8 / 5;
             wasThere = true;
             hud.menu.intro(foe());
             introIn = 0.7f;
@@ -553,7 +559,7 @@ public final class Skim implements Runner.Events, Course.Host, Mob.Host {
         if (titan.live && titan.fighting()) fought += real;
         if (wasThere && !titan.live) { // 这一位散尽了
             wasThere = false;
-            if (pick == RUSH && round < 2) {
+            if (pick == RUSH && round < Titan.KINDS - 1) {
                 round++;
                 arriving = 3.2f;
                 hearts = Math.min(HEARTS, hearts + 1);
@@ -571,7 +577,7 @@ public final class Skim implements Runner.Events, Course.Host, Mob.Host {
         go(WON);
         int t = Math.max(1, Math.round(fought * 10)), was = bestTime(pick);
         record = was == 0 || t < was;
-        if (record) platform.save("boss" + pick, t);
+        if (record) platform.save(saveKey(pick), t);
         tune.play(Cue.WIN, 0);
         platform.haptic(2);
     }
@@ -932,6 +938,7 @@ public final class Skim implements Runner.Events, Course.Host, Mob.Host {
                         float g = road.hill(p.x);
                         if (g > Road.NONE) p.y = M.approach(p.y, g + M.lerp(Math.max(p.low, p.high), p.low, M.smooth(0, 0.42f, p.age)), 24, dt);
                     }
+                    if (p.last == Peril.SUNBALL && !p.back && p.age % 0.03f < dt) motes.emit(Motes.SPARK, p.x + rng.range(-20, 30), p.y - 44, rng.range(100, 420) + p.vx, rng.range(60, 360), 4.5f, 0.4f, 0xFFFFC860);
                     if (p.last < 2 && p.age % 0.03f < dt) motes.emit(Motes.GLOW, p.x, p.y, p.vx * 0.7f, rng.range(-40, 60), 5, 0.35f, p.back ? 0xFFB88CFF : 0xFFFF7A2A);
                     if (p.back) returned(p);
                     if (p.age > 6 || p.x > hero.x + 1900) p.live = false;
@@ -968,6 +975,15 @@ public final class Skim implements Runner.Events, Course.Host, Mob.Host {
                     }
                     if (p.age > p.wind + p.last + 0.3f) p.live = false;
                     break;
+                case Peril.WAVE: {
+                    p.x = hero.x + p.seed * (1 - Math.max(0, p.age - p.wind) / p.last);
+                    float g = road.hill(p.x);
+                    if (g > Road.NONE) p.y = g + (p.low + p.high) / 2;
+                    float due = p.wind + p.last - READY;
+                    if (was < due && p.age >= due) tune.play(Cue.TICK, p.low > 0 ? 0 : 1);
+                    if (p.age > p.wind + p.last * 1.5f) p.live = false;
+                    break;
+                }
                 case Peril.MOON: {
                     float g = road.hill(p.x);
                     if (g > Road.NONE) p.y = M.approach(p.y, g + Peril.MOON_R - 4, 20, dt);
@@ -978,7 +994,7 @@ public final class Skim implements Runner.Events, Course.Host, Mob.Host {
                 default:
                     break;
             }
-            if (p.wind > 0.6f && was < p.wind - READY && p.age >= p.wind - READY) tune.play(Cue.TICK, p.kind == Peril.BEAM && p.low > 0 ? 0 : 1); // 就要到了：这一声到打着人，永远隔这么久
+            if (p.wind > 0.6f && p.kind != Peril.WAVE && was < p.wind - READY && p.age >= p.wind - READY) tune.play(Cue.TICK, p.kind == Peril.BEAM && p.low > 0 ? 0 : 1); // 就要到了：这一声到打着人，永远隔这么久
             if (p.kind != Peril.BEAM && p.x < hero.x - 1100) p.live = false;
         }
     }
@@ -992,7 +1008,7 @@ public final class Skim implements Runner.Events, Course.Host, Mob.Host {
         }
         if (boss() && Math.abs(titan.x - p.x) < 140) {
             p.live = false;
-            titan.hit(18, p.x, p.y);
+            titan.caught(p);
         }
     }
 
@@ -1780,12 +1796,13 @@ public final class Skim implements Runner.Events, Course.Host, Mob.Host {
     /** 测试用：叫一样东西出来 */
     public void summon(String what) {
         if (what == null) return;
-        if (what.startsWith("mode")) { // mode0..2 单挑，mode3 三连战
+        if (what.startsWith("mode")) { // mode0..4 单挑，mode5 五连战
             boolean bot = auto;
             startBoss(what.charAt(4) - '0');
             auto = bot;
         } else if (what.startsWith("boss")) {
             wantTitan = what.length() > 4 ? what.charAt(4) - '0' : -1;
+            if (wantTitan >= 0) titans[wantTitan].want = what.length() > 5 ? what.charAt(5) - '0' : -1;
             course.bossIn = 1;
             if (course.stage) {
                 titan = titans[nextTitan()];

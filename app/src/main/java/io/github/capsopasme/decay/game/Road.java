@@ -5,8 +5,8 @@ package io.github.capsopasme.decay.game;
  * 所以同一处能叠好几层路。
  */
 final class Road {
-    /** 山地；浮岛；弹人的花；悬在空中的光带（踩上去就滑）；一踩就塌的 */
-    static final int HILL = 0, ISLE = 1, SPRING = 2, RAIL = 3, CRUMB = 4;
+    /** 山地；浮岛；弹人的花；悬在空中的光带（踩上去就滑）；一踩就塌的；甲皇从地里刨出来的石柱 */
+    static final int HILL = 0, ISLE = 1, SPRING = 2, RAIL = 3, CRUMB = 4, STELE = 5;
     private static final int MOST = 150, NODES = 20, GUSTS = 14;
 
     static final class Slab {
@@ -190,6 +190,7 @@ final class Road {
     void step(float dt) {
         for (int i = 0; i < size; i++) {
             Slab s = get(i);
+            if (s.kind == STELE && s.drop > 0) s.drop = Math.max(0, s.drop - 420 * dt); // 从地里顶出来
             if (s.worn >= 0) {
                 s.worn += dt;
                 if (s.worn > HOLD) {

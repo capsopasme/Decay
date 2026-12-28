@@ -5,7 +5,7 @@ package io.github.capsopasme.decay.game;
  * {@link #at} 逆时针为正。一只怪一张图集，一次画完，后画的盖在上头。整个轮廓先垫一圈偏移的亮边，深色的甲在夜色里也认得出。
  */
 final class Puppet {
-    static final int KNIGHT = 0, REAPER = 1, MOTH = 2, WYRM = 3, RING = 4, WRAITH = 5, PIG = 6, FISH = 7;
+    static final int KNIGHT = 0, REAPER = 1, MOTH = 2, WYRM = 3, RING = 4, WRAITH = 5, PIG = 6, FISH = 7, SCARAB = 8, BELL = 9;
     private static final int VERTS = 2400, IDX = 7200;
     /** 亮边往左上错开多少（逻辑像素） */
     private static final float RIM_X = -1.8f, RIM_Y = -2.4f;
@@ -14,8 +14,10 @@ final class Puppet {
     private final int[] col = new int[VERTS], rimCol = new int[VERTS];
     private final short[] idx = new short[IDX];
     private int nv, ni;
-    private final Tex[] sheets = new Tex[PuppetArt.SHEETS.length + MobArt.SHEETS.length];
-    private final float[][][] tables = {PuppetArt.KNIGHT, PuppetArt.REAPER, PuppetArt.MOTH, PuppetArt.WYRM, PuppetArt.RING, MobArt.WRAITH, MobArt.PIG, MobArt.FISH};
+    private final Tex[] sheets = new Tex[PuppetArt.SHEETS.length + MobArt.SHEETS.length + TitanArt.SHEETS.length];
+    /** 甲皇推的小太阳、熔钟的链子：不走骨架，单独两张 */
+    final Tex sun, chain;
+    private final float[][][] tables = {PuppetArt.KNIGHT, PuppetArt.REAPER, PuppetArt.MOTH, PuppetArt.WYRM, PuppetArt.RING, MobArt.WRAITH, MobArt.PIG, MobArt.FISH, TitanArt.SCARAB, TitanArt.BELL};
     private float[][] table;
     private Tex tex;
     private Gfx g;
@@ -32,7 +34,10 @@ final class Puppet {
     float outline;
 
     Puppet(Assets.Loader l) {
-        for (int i = 0; i < sheets.length; i++) sheets[i] = l.load(i < PuppetArt.SHEETS.length ? PuppetArt.SHEETS[i] : MobArt.SHEETS[i - PuppetArt.SHEETS.length]);
+        int a = PuppetArt.SHEETS.length, b = a + MobArt.SHEETS.length;
+        for (int i = 0; i < sheets.length; i++) sheets[i] = l.load(i < a ? PuppetArt.SHEETS[i] : i < b ? MobArt.SHEETS[i - a] : TitanArt.SHEETS[i - b]);
+        sun = l.load("p_sun");
+        chain = l.load("p_chain_t");
     }
 
     /** (x,y) 是画面上的位置，k 是一个单位多少像素 */

@@ -2,8 +2,8 @@ package io.github.capsopasme.decay.game;
 
 /** 会伤人的一样东西。凡是要命的都能预报 s 秒之后占着哪一块，机器人探路和贴身闪避都靠它 */
 final class Peril {
-    /** 地上长出来的红晶（跳；最高那种要翻）；倒挂的悬晶（滑）；摆锤；滚石（跳）；火弹；横扫的光（低的跳、高的滑）；贴地的震波（跳）；天上砸下来的火柱（落地还留着刺，跳）；滚过来的月亮（翻） */
-    static final int THORN = 0, GATE = 1, BALL = 2, BOULDER = 3, FIRE = 4, BEAM = 5, SHOCK = 6, PILLAR = 7, MOON = 8;
+    /** 地上长出来的红晶（跳；最高那种要翻）；倒挂的悬晶（滑）；摆锤；滚石（跳）；火弹；横扫的光（低的跳、高的滑）；贴地的震波（跳）；天上砸下来的火柱（落地还留着刺，跳）；滚过来的月亮（翻）；熔钟震出来的声环（低的跳、高的滑） */
+    static final int THORN = 0, GATE = 1, BALL = 2, BOULDER = 3, FIRE = 4, BEAM = 5, SHOCK = 6, PILLAR = 7, MOON = 8, WAVE = 9;
     /** 滚过来的月亮有多大：一跳过不去 */
     static final float MOON_R = 134;
 
@@ -21,8 +21,8 @@ final class Peril {
     /** 冻住的、碎了的不伤人 */
     boolean still;
 
-    /** 火弹的几种模样（写在 last 里）：火球、余烬蛾、刃波、骨矛、轮刃 */
-    static final float BALLFIRE = 0, EMBERMOTH = 1, CRESCENT = 2, SPEAR = 3, CHAKRAM = 4, SHADE = 5;
+    /** 火弹的几种模样（写在 last 里）：火球、余烬蛾、刃波、骨矛、轮刃、墨团、甲皇推过来的小太阳 */
+    static final float BALLFIRE = 0, EMBERMOTH = 1, CRESCENT = 2, SPEAR = 3, CHAKRAM = 4, SHADE = 5, SUNBALL = 6, MAGMA = 7;
 
     static final float[] THORN_W = {38, 66, 104, 56, 46}, THORN_H = {76, 98, 108, 150, 312};
     static final float GATE_W = 88, GATE_LOW = 66, GATE_TOP = 360, CHAIN = 330, SWAY = 0.95f, BALL_R = 52, ROCK_R = 56;
@@ -89,6 +89,13 @@ final class Peril {
             case MOON: {
                 float cx = x + vx * s;
                 set(o, cx - 84, y - MOON_R, cx + 84, y + MOON_R * 0.80f);
+                return true;
+            }
+            case WAVE: { // last 秒走完 seed 这段路，一直照着主角脚下算
+                if (at < wind || at > wind + last * 1.5f) return false;
+                float cx = hx + seed * (1 - (at - wind) / last), g = road.hill(cx);
+                if (g <= Road.NONE) g = y;
+                set(o, cx - 26, g + low, cx + 26, g + high);
                 return true;
             }
             default:

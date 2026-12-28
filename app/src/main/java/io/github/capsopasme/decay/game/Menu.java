@@ -6,9 +6,12 @@ package io.github.capsopasme.decay.game;
  */
 final class Menu {
     static final int NONE = -1, RUN_MODE = 0, BOSS_MODE = 1, BACK = 2, AGAIN = 3, CARD = 10;
-    /** 每位对手的颜色：月蛾青、骸赤、天环金、三连战紫 */
-    static final int[] ACCENT = {0xFF7AE8D4, 0xFFFF8A4A, 0xFFFFD27A, 0xFFC8A0FF};
-    private static final String[] NAME = {"月 蛾", "骸", "天 环", "三连战"}, LINE = {"蚀日之翼", "熔骨之龙", "戴冠石面", "一口气，三位"};
+    /** 每位对手的颜色：月蛾青、骸赤、天环金、甲皇青金石蓝、熔钟绯红、五连战紫 */
+    static final int[] ACCENT = {0xFF7AE8D4, 0xFFFF8A4A, 0xFFFFD27A, 0xFF6AB4FF, 0xFFFF5A62, 0xFFC8A0FF};
+    private static final String[] NAME = {"月 蛾", "骸", "天 环", "甲 皇", "熔 钟", "五连战"}, LINE = {"蚀日之翼", "熔骨之龙", "戴冠石面", "负日而行", "裂响之炉", "一口气，五位"};
+    private static final int CARDS = Titan.KINDS + 1;
+    private static final float CARD_GAP = 18;
+    private final float[] links = new float[24];
 
     private final Skim game;
     private float clock, introAge = 9;
@@ -40,12 +43,12 @@ final class Menu {
     }
 
     private float cardW() {
-        return Math.min(286, (game.width - game.safeLeft - game.safeRight - 80 - 3 * 24) / 4);
+        return Math.min(286, (game.width - game.safeLeft - game.safeRight - 56 - (CARDS - 1) * CARD_GAP) / CARDS);
     }
 
     private float cardX(int i) {
-        float cw = cardW(), all = 4 * cw + 3 * 24, l = game.safeLeft + (game.width - game.safeLeft - game.safeRight - all) / 2;
-        return l + i * (cw + 24) + cw / 2;
+        float cw = cardW(), all = CARDS * cw + (CARDS - 1) * CARD_GAP, l = game.safeLeft + (game.width - game.safeLeft - game.safeRight - all) / 2;
+        return l + i * (cw + CARD_GAP) + cw / 2;
     }
 
     private static final float CARD_TOP = 150, CARD_H = 470;
@@ -65,7 +68,7 @@ final class Menu {
                 return NONE;
             case Skim.SELECT:
                 if (Math.hypot((x - backX()) * 0.6f, y - 70) < 60) return BACK;
-                for (int i = 0; i < 4; i++) if (Math.abs(x - cardX(i)) < cardW() / 2 + 6 && y > CARD_TOP - 10 && y < CARD_TOP + CARD_H + 10) return CARD + i;
+                for (int i = 0; i < CARDS; i++) if (Math.abs(x - cardX(i)) < cardW() / 2 + 6 && y > CARD_TOP - 10 && y < CARD_TOP + CARD_H + 10) return CARD + i;
                 return NONE;
             case Skim.WON:
             case Skim.OVER:
@@ -146,11 +149,11 @@ final class Menu {
         }
         if (game.best > 0) Hud.text(g, "最远 " + game.best, x + 120, 572, 24, M.alpha(0xC8FFFFFF, a), Gfx.CENTER);
         int beaten = 0;
-        for (int i = 0; i < 3; i++) if (game.bestTime(i) > 0) beaten++;
+        for (int i = 0; i < Titan.KINDS; i++) if (game.bestTime(i) > 0) beaten++;
         m.begin(g);
-        for (int i = 0; i < 3; i++) diamond(m, x + 372 + i * 30, 566, 11, M.alpha(game.bestTime(i) > 0 ? ACCENT[i] : 0xFF6A5A80, a));
+        for (int i = 0; i < Titan.KINDS; i++) diamond(m, x + 402 + (i - 2) * 28, 566, 11, M.alpha(game.bestTime(i) > 0 ? ACCENT[i] : 0xFF6A5A80, a));
         m.end();
-        if (beaten == 3 && game.bestTime(Skim.RUSH) > 0) Hud.text(g, time(game.bestTime(Skim.RUSH)), x + 480, 574, 24, M.alpha(ACCENT[3], a), Gfx.LEFT);
+        if (beaten == Titan.KINDS && game.bestTime(Skim.RUSH) > 0) Hud.text(g, time(game.bestTime(Skim.RUSH)), x + 486, 574, 24, M.alpha(ACCENT[Skim.RUSH], a), Gfx.LEFT);
     }
 
     // ---------------------------------------------------------------- 挑对手
@@ -165,7 +168,7 @@ final class Menu {
         Hud.text(g, "择 敌", w / 2, 100, 58, M.alpha(0xFFFFFFFF, a), Gfx.CENTER);
         Hud.text(g, "‹ 返回", backX(), 80, 30, M.alpha(0xF0FFFFFF, a), Gfx.CENTER);
         float cw = cardW();
-        for (int i = 0; i < 4; i++) {
+        for (int i = 0; i < CARDS; i++) {
             float k = M.smooth(0.04f * i, 0.36f + 0.06f * i, game.phaseAge), cx = cardX(i), top = CARD_TOP + 50 * (1 - k);
             if (k <= 0.01f) continue;
             int c = ACCENT[i];
@@ -191,12 +194,129 @@ final class Menu {
         if (which == 0) moth(g, p, x, y + 6 + bob, cw / 15.0f, a);
         else if (which == 1) wyrm(g, p, x - cw * 0.06f, y + 4 + bob, cw / 9.6f, a);
         else if (which == 2) ring(g, p, x, y - 6 + bob, cw / 14.5f, a);
+        else if (which == 3) scarab(g, p, x + cw * 0.04f, y + 4 + bob, cw / 22f, a);
+        else if (which == 4) bell(g, p, x + cw * 0.05f, y + 16 + bob, cw / 14.6f, a);
         else {
-            g.glow(x, y, cw * 0.36f, M.alpha(0x50C8A0FF, a), true);
-            moth(g, p, x, y - 86 + bob, cw / 30f, a);
-            wyrm(g, p, x - cw * 0.04f, y + 14 - bob, cw / 17f, a);
-            ring(g, p, x, y + 100 + bob, cw / 33f, a);
+            g.glow(x, y, cw * 0.55f, M.alpha(0x50C8A0FF, a), false);
+            moth(g, p, x, y - 112 + bob, cw / 31f, a);
+            wyrm(g, p, x - cw * 0.20f, y - 24 - bob, cw / 22f, a);
+            ring(g, p, x + cw * 0.14f, y + 22 + bob, cw / 40f, a);
+            scarab(g, p, x - cw * 0.08f, y + 86 - bob, cw / 40f, a);
+            bell(g, p, x + cw * 0.16f, y + 122 + bob, cw / 30f, a);
         }
+    }
+
+    private void scarab(Gfx g, Puppet p, float x, float y, float k, float a) {
+        p.begin(g, Puppet.SCARAB, x, y, k);
+        p.alpha = a;
+        p.bone(TitanArt.B_LEG_MID_FAR, 2.6f, -1.2f, 4.6f, -5.5f, 0.62f, false);
+        p.bone(TitanArt.B_LEG_HIND_FAR, 5.2f, -0.9f, 8.4f, -5.5f, 0.62f, false);
+        p.push();
+        p.at(-2.0f, 3.3f, -0.98f);
+        p.put(TitanArt.B_SHELL_FAR, 0.68f);
+        p.pop();
+        p.push();
+        p.at(2.9f, 0.1f, 0);
+        p.put(TitanArt.B_BELLY);
+        p.pop();
+        p.bone(TitanArt.B_LEG_MID, 1.7f, -1.4f, 1.2f, -5.5f, 1, false);
+        p.bone(TitanArt.B_LEG_HIND, 4.7f, -1.6f, 6.9f, -5.5f, 1, false);
+        p.push();
+        p.at(-0.2f, 3.4f, -0.76f);
+        p.put(TitanArt.B_SHELL);
+        p.pop();
+        p.push();
+        p.at(-1.7f, 0.7f, 0);
+        p.put(TitanArt.B_COLLAR);
+        p.pop();
+        p.push();
+        p.at(-3.0f, 2.6f, 0);
+        p.put(TitanArt.B_PRONOTUM);
+        p.pop();
+        p.push();
+        p.at(-4.9f, -0.7f, 0);
+        p.put(TitanArt.B_MOUTH);
+        p.pop();
+        p.push();
+        p.at(-3.7f, 0.8f, 0);
+        p.put(TitanArt.B_HEAD);
+        p.pop();
+        p.end();
+        game.gear.sun(g, x - 7.4f * k, y + 3.4f * k, 2.3f * k, -clock * 0.5f, a, 0xFFFFFFFF);
+        p.begin(g, Puppet.SCARAB, x, y, k);
+        p.alpha = a;
+        p.reach(-1.3f, -1.0f, -6.4f, -3.6f, 2.4f, 5.6f, 1);
+        float ex = p.ex, ey = p.ey;
+        p.bone(TitanArt.B_ARM, -1.3f, -1.0f, ex, ey, 1, false);
+        p.bone(TitanArt.B_CLAW, ex, ey, p.hx, p.hy, 1, false);
+        p.end();
+    }
+
+    private void bell(Gfx g, Puppet p, float x, float y, float k, float a) {
+        p.begin(g, Puppet.BELL, x, y, k);
+        p.alpha = a;
+        p.push();
+        p.at(1.3f, -2.9f, -0.24f + 0.12f * M.sin(clock * 2.3f));
+        p.put(TitanArt.Z_CLAPPER, 0.62f);
+        p.pop();
+        p.reach(-2.7f, 1.2f, -5.0f, -0.6f, 2.84f, 5.0f, 1);
+        float le0 = p.ex, le1 = p.ey, lw0 = p.hx, lw1 = p.hy, lsx = p.sx(lw0, lw1), lsy = p.sy(lw0, lw1);
+        p.bone(TitanArt.Z_UPPER_L, -2.7f, 1.2f, le0, le1, 0.86f, false);
+        p.reach(3.3f, 1.4f, 5.4f, 4.4f, 2.84f, 2.9f, -1);
+        float re0 = p.ex, re1 = p.ey, rw0 = p.hx, rw1 = p.hy, rsx = p.sx(rw0, rw1), rsy = p.sy(rw0, rw1);
+        p.bone(TitanArt.Z_UPPER_R, 3.3f, 1.4f, re0, re1, 0.86f, false);
+        float csx = p.sx(1.0f, 6.0f), csy = p.sy(1.0f, 6.0f);
+        p.end();
+
+        float mx = x - 4.6f * k, my = y + 3.6f * k + 3 * M.sin(clock * 1.9f);
+        float dx = mx - lsx, dy = my - lsy, d = M.hypot(dx, dy) + 1e-3f, ringX = mx - dx / d * 2.37f * k, ringY = my - dy / d * 2.37f * k;
+        chain(g, lsx, lsy, ringX, ringY, 8, 0.66f * k, a);
+
+        p.begin(g, Puppet.BELL, x, y, k);
+        p.alpha = a;
+        p.put(TitanArt.Z_BODY);
+        p.push();
+        p.at(0.8f, 4.55f, 0);
+        p.put(TitanArt.Z_CROWN);
+        p.pop();
+        float eax = p.sx(-1.43f, 2.39f), eay = p.sy(-1.43f, 2.39f), ebx = p.sx(-0.21f, 2.40f), eby = p.sy(-0.21f, 2.40f);
+        p.end();
+        chain(g, csx, csy, rsx, rsy, 1.4f * k, 0.66f * k, a);
+
+        p.begin(g, Puppet.BELL, x, y, k);
+        p.alpha = a;
+        p.push();
+        p.at(-2.75f, 1.9f, 0);
+        p.put(TitanArt.Z_PAD_L);
+        p.pop();
+        p.push();
+        p.at(3.4f, 2.1f, 0);
+        p.put(TitanArt.Z_PAD_R);
+        p.pop();
+        p.bone(TitanArt.Z_FORE_L, le0, le1, lw0, lw1, 1, false);
+        p.bone(TitanArt.Z_FORE_R, re0, re1, rw0, rw1, 1, false);
+        float ux = rw0 - re0, uy = rw1 - re1, ul = M.hypot(ux, uy) + 1e-4f;
+        p.bone(TitanArt.Z_FIST, rw0, rw1, rw0 + ux / ul * 1.28f, rw1 + uy / ul * 1.28f, 1, false);
+        p.end();
+
+        p.begin(g, Puppet.BELL, ringX, ringY, k);
+        p.alpha = a;
+        p.at(0, 0, (float) (Math.atan2(-dy, dx) - Math.atan2(-1.65f, -1.70f)));
+        p.put(TitanArt.Z_MACE);
+        p.end();
+        g.glow(eax, eay, k * 0.7f, M.alpha(0xB0FF9A20, a), true);
+        g.glow(ebx, eby, k * 0.7f, M.alpha(0xB0FF9A20, a), true);
+    }
+
+    private void chain(Gfx g, float x0, float y0, float x1, float y1, float sag, float wide, float a) {
+        int n = links.length / 2;
+        float cx = (x0 + x1) / 2, cy = (y0 + y1) / 2 + sag;
+        for (int i = 0; i < n; i++) {
+            float u = i / (n - 1f), q = 1 - u;
+            links[i * 2] = q * q * x0 + 2 * q * u * cx + u * u * x1;
+            links[i * 2 + 1] = q * q * y0 + 2 * q * u * cy + u * u * y1;
+        }
+        game.gear.chain(g, links, n, wide, M.alpha(0xFFFFFFFF, a));
     }
 
     private void moth(Gfx g, Puppet p, float x, float y, float k, float a) {
@@ -292,7 +412,7 @@ final class Menu {
         Hud.text(g, LINE[intro], cx, y - 82 + 8 * (1 - spread), 26, M.alpha(M.mix(c, 0xFFFFFFFF, 0.5f), a), Gfx.CENTER);
         String name = NAME[intro];
         Hud.text(g, name, cx, y + 2, 92 + 8 * (1 - M.smooth(0, 1.4f, t)), M.alpha(0xFFFFFFFF, a), Gfx.CENTER);
-        if (game.pick == Skim.RUSH) Hud.text(g, (game.round + 1) + " / 3", cx, y + 70, 24, M.alpha(0xC0FFFFFF, a), Gfx.CENTER);
+        if (game.pick == Skim.RUSH) Hud.text(g, (game.round + 1) + " / " + Titan.KINDS, cx, y + 70, 24, M.alpha(0xC0FFFFFF, a), Gfx.CENTER);
     }
 
     // ---------------------------------------------------------------- 结算

@@ -269,7 +269,7 @@ final class Hud {
         if (teach && !game.bossMode) lesson(g, m, w, h);
     }
 
-    /** 首领模式不计分，只记打了多久；三连战再点三颗晶看打到第几位 */
+    /** 首领模式不计分，只记打了多久；五连战再点五颗晶看打到第几位 */
     private void timer(Gfx g, Mesh m, float l) {
         int tenths = Math.round(game.fought * 10);
         if (tenths != shownTenths) {
@@ -279,7 +279,7 @@ final class Hud {
         text(g, clockText, l + Skim.HEARTS * 45 + 8, 68, 36, 0xF2FFFFFF, Gfx.LEFT);
         if (game.pick != Skim.RUSH) return;
         m.begin(g);
-        for (int i = 0; i < 3; i++) {
+        for (int i = 0; i < Titan.KINDS; i++) {
             float x = l + i * 30, y = 108;
             int c = i < game.round ? Menu.ACCENT[i] : i == game.round ? M.alpha(Menu.ACCENT[i], 0.6f + 0.4f * M.sin(clock * 5)) : 0x60FFFFFF;
             m.tri(x - 8, y, x, y - 11, x + 8, y, c);

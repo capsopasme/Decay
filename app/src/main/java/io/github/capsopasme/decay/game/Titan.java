@@ -1,12 +1,12 @@
 package io.github.capsopasme.decay.game;
 
 /**
- * 头目：三样庞然大物，{@link Moth}、{@link Wyrm}、{@link Colossus} 各有各的身子和招，这里管它们共通的——登场、排招、挨打、收场。
+ * 头目：五样庞然大物，{@link Moth}、{@link Wyrm}、{@link Colossus}、{@link Scarab}、{@link Bell} 各有各的身子和招，这里管它们共通的——登场、排招、挨打、收场。
  * 规矩只有一条：每一下从抬手到打着人，再急也留足一秒上下；两下之间也得够人落了地再动。
  */
 abstract class Titan {
-    static final int MOTH = 0, WYRM = 1, RING = 2, KINDS = 3;
-    static final String[] NAME = {"月 蛾", "骸", "天 环"};
+    static final int MOTH = 0, WYRM = 1, RING = 2, SCARAB = 3, BELL = 4, KINDS = 5;
+    static final String[] NAME = {"月 蛾", "骸", "天 环", "甲 皇", "熔 钟"};
     static final int COME = 0, FIGHT = 1, FALL = 2;
     static final int HIGH = Mob.HIGH, LOW = Mob.LOW, TALL = Mob.TALL;
 
@@ -116,6 +116,28 @@ abstract class Titan {
     abstract float muzzleY();
 
     abstract float girth();
+
+    /** 眼下挨打吃几倍：露了弱点、震懵了的时候大于 1 */
+    float soft() {
+        return 1;
+    }
+
+    /** 被斩回去的东西打在身上 */
+    void caught(Peril p) {
+        hit(18, p.x, p.y);
+    }
+
+    /** 被打断：排着的招全丢掉，当场换成 move，愣 hold 秒 */
+    void daze(int move, float hold) {
+        queued = 0;
+        act = move;
+        at = 0;
+        shot = true;
+        wind = 0.01f;
+        tail = hold;
+        rest = 0.8f;
+        charge = 0;
+    }
 
     /** 要盖在路和敌人上头的那部分：抡过来的手、尾刃 */
     void drawNear(Gfx g, View v) {
@@ -320,9 +342,22 @@ abstract class Titan {
         }
     }
 
-    void shoot(float style, int to, float k) {
-        Peril p = game.peril(Peril.FIRE, x + muzzleX(), y + muzzleY());
+    /** 一道声环：after 秒后出手，再过 travel 秒扫到人跟前 */
+    void wave(float after, int to, float travel) {
+        Peril p = game.peril(Peril.WAVE, x, base);
         if (p == null) return;
+        p.foe = true;
+        p.wind = after;
+        p.last = travel;
+        p.seed = homeX();
+        p.x = game.hero.x + p.seed;
+        p.low = to == LOW ? -10 : 66;
+        p.high = to == LOW ? 66 : 236;
+    }
+
+    Peril shoot(float style, int to, float k) {
+        Peril p = game.peril(Peril.FIRE, x + muzzleX(), y + muzzleY());
+        if (p == null) return null;
         p.foe = true;
         p.note = 1;
         p.k = k;
@@ -332,6 +367,7 @@ abstract class Titan {
         p.vx = game.hero.pace - 0.88f * Math.min(game.hero.pace, 940); // 迎面撞过来的快慢封顶：跑得再快，弹幕也不催命
         game.jolt(0.2f, 0);
         game.tune.play(Cue.FIRE, 1);
+        return p;
     }
 
     // ---------------------------------------------------------------- 整个身子扑过来
@@ -387,10 +423,12 @@ abstract class Titan {
 
     void hit(int hurt, float px, float py) {
         if (!live || state != FIGHT) return;
-        hp -= hurt;
+        float k = soft();
+        hp -= Math.round(hurt * k);
         flash = Math.max(flash, hurt > 2 ? 0.7f : 0.36f);
         game.bonus += hurt * 0.4f;
-        game.motes.burst(Motes.SPARK, px, py, 4, 460, game.hero.vx + 60, 3.4f, 0.3f, 0xFFF4ECFF, 0xFFB08CFF);
+        if (k > 1) game.motes.burst(Motes.SPARK, px, py, 10, 700, game.hero.vx + 60, 5, 0.42f, 0xFFFFF6D0, 0xFFFFA030); // 打在要害上
+        else game.motes.burst(Motes.SPARK, px, py, 4, 460, game.hero.vx + 60, 3.4f, 0.3f, 0xFFF4ECFF, 0xFFB08CFF);
         if (hurtRest <= 0) {
             hurtRest = 0.07f;
             game.tune.play(Cue.HIT, 1);

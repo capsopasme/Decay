@@ -137,6 +137,7 @@ final class Gear {
             if (s.kind == Road.SPRING) spring(g, m, (l + r) / 2, y, s);
             else if (s.kind == Road.CRUMB) crumb(g, m, l, r, y, s);
             else {
+                if (s.kind == Road.STELE) stele(g, v, s, y);
                 m.begin(g);
                 float mid = (l + r) / 2;
                 m.line(mid, y - 1, l + 4, y - 1, 8, 3, 0x70102038, 0x00102038);
@@ -146,6 +147,38 @@ final class Gear {
                 m.end();
             }
         }
+    }
+
+    /** 石柱：身上刻一轮日纹，刚顶出来的时候脚下扬灰、缝里透金 */
+    private void stele(Gfx g, View v, Road.Slab s, float y) {
+        float mid = (s.x0 + s.x1) / 2, gy = game.road.hill(mid), x = v.sx(mid, 0);
+        if (gy <= Road.NONE) gy = game.footing;
+        float up = M.clamp(s.drop / 150, 0, 1), foot = v.sy(gy, 0), cy = (y + foot) / 2 + 12;
+        game.scape.stele(g, v, s, gy);
+        if (up > 0) {
+            g.glow(x, foot, (s.x1 - s.x0) * 0.8f, M.alpha(0xFFFFB050, 0.5f * up), true);
+            if (game.rng.next() < 0.7f) game.motes.emit(Motes.SPARK, game.rng.range(s.x0, s.x1), gy + 6, game.rng.range(-200, 200), game.rng.range(200, 620), 5, 0.4f, 0xFFFFD080);
+        }
+        float l = v.sx(s.x0, 0), r = v.sx(s.x1, 0);
+        Mesh e = game.mesh.begin(g);
+        e.line(l + 36, y + 30, l + 36, foot, 5, 3, M.alpha(0xFFFFC478, 0.75f), M.alpha(0xFFFFC478, 0.08f)); // 迎光的那条棱和檐下的金线
+        e.line(r - 36, y + 30, r - 36, foot, 3, 2, M.alpha(0xFF100808, 0.7f), M.alpha(0xFF100808, 0.2f));
+        e.line(l - 4, y + 3, r + 4, y + 3, 7, M.alpha(0xFFFFD890, 0.92f));
+        e.line(l + 6, y + 27, r - 6, y + 27, 3, M.alpha(0xFFE0A050, 0.55f));
+        e.end();
+        g.glow(x, y, (r - l) * 0.55f, M.alpha(0xFFFF9A38, 0.20f), true);
+        if (foot - y < 80) return;
+        float glow = 0.6f + 0.4f * M.sin(game.worldTime * 3 + s.seed * 9);
+        g.glow(x, cy, 52, M.alpha(0xFFFFB040, 0.30f * glow), true);
+        Mesh m = game.mesh.begin(g);
+        int gold = M.alpha(0xFFFFCE6A, 0.55f + 0.35f * glow);
+        m.arc(x, cy, 17, 3, 0, M.TAU, false, gold);
+        m.disc(x, cy, 5, gold);
+        for (int i = 0; i < 8; i++) {
+            float a = i * M.TAU / 8 + 0.39f;
+            m.line(x + M.cos(a) * 22, cy + M.sin(a) * 22, x + M.cos(a) * 31, cy + M.sin(a) * 31, 3, 0.5f, gold, gold);
+        }
+        m.end();
     }
 
     /** 弹晶：一朵青色的晶莲，踩下去一沉，弹得老高 */
@@ -297,6 +330,9 @@ final class Gear {
                 case Peril.PILLAR:
                     pillar(g, v, m, p);
                     break;
+                case Peril.WAVE:
+                    wave(g, v, p, left);
+                    break;
                 case Peril.MOON:
                     moon(g, v.sx(p.x, 0), v.sy(p.y, 0), Peril.MOON_R, -p.x / Peril.MOON_R);
                     break;
@@ -321,6 +357,89 @@ final class Gear {
     }
 
     /** 飞着的：火球、余烬蛾、刃波、骨矛、轮刃，都是红的；被斩回去就变成紫的 */
+    /** 熔钟震出来的声环：一层套一层的弧，朝着人撞过来。还没出手的时候先把要占的那一层亮出来 */
+    private void wave(Gfx g, View v, Peril p, float left) {
+        if (p.age < p.wind) {
+            for (Peril q : game.perils) if (q != p && q.live && q.kind == Peril.WAVE && q.age < q.wind && q.wind - q.age < p.wind - p.age) return; // 只亮最先到的那一道
+            sight(g, v, p, left);
+            return;
+        }
+        float gy = game.road.hill(p.x);
+        if (gy <= Road.NONE) gy = game.footing;
+        float t = p.age - p.wind, grow = M.smooth(0, 0.16f, t), fade = M.smooth(p.last * 1.5f, p.last * 1.15f, t), x = v.sx(p.x, 0), y = v.sy(gy + (p.low + p.high) / 2, 0), ry = ((p.high - p.low) / 2 + 30) * (0.4f + 0.6f * grow);
+        boolean low = p.low < 30;
+        int hot = low ? 0xFFFF7A28 : 0xFFFFB038, pale = 0xFFFFF0CC;
+        g.glow(x + 14, y, ry * 1.9f, M.alpha(0xFFB02008, 0.58f * fade), false);
+        g.glow(x, y, ry * 1.3f, M.alpha(hot, 0.46f * fade), true);
+        g.glow(x + 30, v.sy(gy, 0), 110, M.alpha(0xFFFF9030, 0.40f * fade), true); // 扫过的地皮
+        g.lumen(true);
+        Mesh m = game.mesh.begin(g);
+        for (int e = 3; e >= 0; e--) {
+            float ex = x + e * (34 + 16 * grow), k = (1 - e * 0.20f) * fade, wob = 1 + 0.05f * M.sin(p.age * 34 + e * 2);
+            m.push();
+            m.at(ex, y, 0, 0.46f, wob * (1 + 0.10f * e));
+            m.arc(0, 0, ry, (e == 0 ? 50 : 26 - 5 * e), M.PI * 0.54f, M.PI * 1.46f, true, M.alpha(e == 0 ? hot : 0xFFE0521C, k));
+            if (e == 0) m.arc(-8, 0, ry, 20, M.PI * 0.62f, M.PI * 1.38f, true, M.alpha(pale, k));
+            m.pop();
+        }
+        m.end();
+        g.lumen(false);
+        if (game.rng.next() < 0.5f) game.motes.emit(Motes.SPARK, p.x, gy + game.rng.range(Math.max(4, p.low), p.high), game.rng.range(100, 500), game.rng.range(-60, 160), 4, 0.35f, 0xFFFFB050);
+    }
+
+    /** 小太阳：图本身滚着转，外头裹两层光 */
+    void sun(Gfx g, float x, float y, float r, float turn, float a, int tint) {
+        if (r < 3 || a < 0.02f) return;
+        float half = r / TitanArt.SUN_R, cs = M.cos(turn), sn = M.sin(turn);
+        g.glow(x, y, r * 2.6f, M.alpha(0xFFFF7A18, 0.34f * a), true);
+        g.glow(x, y, r * 1.5f, M.alpha(0xFFFFB038, 0.42f * a), true);
+        Tex t = game.puppet.sun;
+        for (int i = 0; i < 4; i++) {
+            float dx = (i & 1) == 0 ? -half : half, dy = i < 2 ? -half : half;
+            xy[i * 2] = x + dx * cs - dy * sn;
+            xy[i * 2 + 1] = y + dx * sn + dy * cs;
+            uv[i * 2] = (i & 1) == 0 ? 0 : t.w;
+            uv[i * 2 + 1] = i < 2 ? 0 : t.h;
+            col[i] = M.alpha(tint, a);
+        }
+        g.tris(t, xy, uv, col, 4, QUAD, 6, 0, false);
+        g.glow(x - r * 0.18f, y - r * 0.2f, r * 0.62f, M.alpha(0xFFFFF4CC, 0.55f * a), true);
+    }
+
+    /** 一条链子顺着折线铺过去，链环按走过的长度重复 */
+    void chain(Gfx g, float[] p, int n, float wide, int c) {
+        Tex t = game.puppet.chain;
+        float u = 0, k = t.h / wide;
+        for (int i = 0; i < n; i++) {
+            int i0 = Math.max(0, i - 1) * 2, i1 = Math.min(n - 1, i + 1) * 2;
+            float tx = p[i1] - p[i0], ty = p[i1 + 1] - p[i0 + 1], l = M.hypot(tx, ty) + 1e-4f, nx = -ty / l * wide / 2, ny = tx / l * wide / 2;
+            if (i > 0) u += M.hypot(p[i * 2] - p[i * 2 - 2], p[i * 2 + 1] - p[i * 2 - 1]) * k;
+            lx[i * 4] = p[i * 2] + nx;
+            lx[i * 4 + 1] = p[i * 2 + 1] + ny;
+            lx[i * 4 + 2] = p[i * 2] - nx;
+            lx[i * 4 + 3] = p[i * 2 + 1] - ny;
+            lu[i * 4] = lu[i * 4 + 2] = u;
+            lu[i * 4 + 1] = 0;
+            lu[i * 4 + 3] = t.h;
+            lc[i * 2] = lc[i * 2 + 1] = c;
+        }
+        for (int i = 0; i + 1 < n; i++) {
+            int o = i * 2, m = i * 6;
+            li[m] = (short) o;
+            li[m + 1] = (short) (o + 1);
+            li[m + 2] = (short) (o + 2);
+            li[m + 3] = (short) (o + 2);
+            li[m + 4] = (short) (o + 1);
+            li[m + 5] = (short) (o + 3);
+        }
+        g.tris(t, lx, lu, lc, n * 2, li, (n - 1) * 6, 0, false);
+    }
+
+    static final int LINKS = 24;
+    private final float[] lx = new float[LINKS * 4], lu = new float[LINKS * 4];
+    private final int[] lc = new int[LINKS * 2];
+    private final short[] li = new short[LINKS * 6];
+
     private void fire(Gfx g, View v, Peril p) {
         float x = v.sx(p.x, 0), y = v.sy(p.y, 0), k = p.k;
         int[] c = p.back ? Gem.VIOLET : Gem.RUBY;
@@ -329,6 +448,17 @@ final class Gear {
         Mesh m = game.mesh;
         if (p.last == Peril.SHADE) {
             shade(g, v, p, x, y, k);
+            return;
+        }
+        if (p.last == Peril.SUNBALL) {
+            pool(g, v, p.x, p.y, 120 * k, p.back ? 0x88A070FF : 0x90FFA030);
+            float r = 17 * k, age = p.age;
+            sun(g, x, y, r, -age * 11 * dir, 1, p.back ? 0xFFD8C8FF : 0xFFFFFFFF);
+            embers(g, x + 24 * dir, y, r, dir, k * 0.55f, p.age, p.seed, p.back ? 0xFFF0E8FF : 0xFFFFF0B0, p.back ? 0xFF8A5CFF : 0xFFFF8A20);
+            return;
+        }
+        if (p.last == Peril.MAGMA) {
+            magma(g, v, p, x, y, k);
             return;
         }
         int deep = p.back ? 0xFF3A148C : 0xFFB0181C;
@@ -414,6 +544,62 @@ final class Gear {
         g.lumen(false);
         embers(g, x, y, 24 * k, dir, k, p.age, p.seed, pale, hot);
         g.glow(x - 4, y - 4, 17 * k, M.alpha(pale, 0.9f), true);
+    }
+
+    /** 熔钟吐出的熔团：黑壳裂着缝，里头是白热的铁水，一路往下滴；斩回去就冷成紫的 */
+    private void magma(Gfx g, View v, Peril p, float x, float y, float k) {
+        float dir = p.back ? -1 : 1, age = p.age;
+        int crust = p.back ? 0xFF1C0C40 : 0xFF3A0802, melt = p.back ? 0xFF9A68FF : 0xFFF2480A;
+        int core = p.back ? 0xFFF0E8FF : 0xFFFFC840, glow = p.back ? 0xFF7A48FF : 0xFFFF7A18;
+        pool(g, v, p.x, p.y, 130 * k, M.alpha(glow, 0.62f));
+        g.glow(x + 30 * dir * k, y, 112 * k, p.back ? 0x9A2A0C70 : 0x9A8A1804, false);
+        g.glow(x, y, 58 * k, M.alpha(glow, 0.34f), true);
+        g.lumen(true);
+        batch.begin(g, game.as.soft, false); // 尾焰
+        for (int i = 0; i < 5; i++) {
+            float s = (i - 2) * 8f * k, w = 5 * M.sin(age * 21 + i * 2.4f) * k, len = (128 - 24 * Math.abs(i - 2)) * k;
+            int a = M.alpha(i == 2 ? core : melt, 0.85f);
+            batch.line(x, y + s, x + dir * len, y + s * 0.4f + w - 6 * k, 11 * k, 0.4f, a, a & 0xFFFFFF);
+        }
+        batch.end();
+        Mesh m = game.mesh;
+        g.lumen(false);
+        m.begin(g);
+        for (int i = 0; i < 3; i++) { // 甩在后头的铁水珠，越落越低
+            float q = (age * 2.6f + i / 3f) % 1, dx = x + dir * (24 + 108 * q) * k, dy = y + (8 + 44 * q * q) * k, r = 6.5f * (1 - q) * k + 1.5f;
+            m.disc(dx, dy, r, melt);
+            m.disc(dx - dir, dy - 1, r * 0.5f, core);
+        }
+        float turn = -age * 5 * dir, rx = 0, ry = 0, cx = 0, cy = 0; // 头圆尾长的一坨，外头结着黑壳
+        for (int i = 0; i <= 20; i++) {
+            float a = (i % 20) * M.TAU / 20, back = Math.max(0, M.cos(a) * dir);
+            float r = 21 * k * (1 + 0.12f * M.sin((i % 20) * 2.2f + age * 19) + 0.07f * M.sin((i % 20) * 4.4f - age * 27) + 0.75f * back * back * back * back);
+            float px = x + M.cos(a) * r, py = y + M.sin(a) * r, qx = x + M.cos(a) * r * 0.62f, qy = y + M.sin(a) * r * 0.62f;
+            if (i > 0) {
+                m.quad(rx, ry, px, py, qx, qy, cx, cy, crust, crust, melt, melt);
+                m.quad(x, y, cx, cy, qx, qy, x, y, melt, crust, crust, melt);
+                m.line(rx, ry, px, py, 1.8f * k, 1.8f * k, melt, melt); // 烧红的外沿
+            }
+            rx = px;
+            ry = py;
+            cx = qx;
+            cy = qy;
+        }
+        m.end();
+        g.lumen(true); // 只有裂缝和芯子发光
+        m.begin(g);
+        float ox = x - 4 * dir * k, oy = y + 2 * k;
+        for (int i = 0; i < 4; i++) { // 裂缝里透出铁水：长短不一，从偏心处裂开
+            float a = turn + i * M.TAU / 4 + 0.7f * M.sin(i * 2.6f), b = a + (i % 2 == 0 ? 0.55f : -0.48f), far = 14 + 7 * M.sin(i * 1.9f + 1);
+            float mx = ox + M.cos(a) * far * 0.55f * k, my = oy + M.sin(a) * far * 0.55f * k;
+            m.line(ox, oy, mx, my, 4.4f * k, 2.6f * k, core, core);
+            m.line(mx, my, ox + M.cos(b) * far * k, oy + M.sin(b) * far * k, 2.6f * k, 0.8f, core, melt);
+        }
+        m.disc(ox, oy, 5.5f * k, core);
+        m.end();
+        g.lumen(false);
+        embers(g, x + 20 * dir * k, y, 24 * k, dir, k, age, p.seed, core, glow);
+        g.glow(x - 2 * dir * k, y - 1, 11 * k, M.alpha(core, 0.45f), true);
     }
 
     /** 幽影掷出来的蚀球：黑芯紫焰，拖一条长尾；斩回去就掉个头 */

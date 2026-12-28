@@ -43,7 +43,7 @@ public final class SkimSim {
 
     private static int tells() {
         int bad = 0;
-        String[] who = {"戟卫", "镰", "月蛾", "骸", "天环"};
+        String[] who = {"戟卫", "镰", "月蛾", "骸", "天环", "甲皇", "熔钟"};
         for (int k = 0; k < who.length; k++) {
             float least = 9, apart = 9;
             Map<String, Integer> why = new TreeMap<>();
@@ -99,17 +99,17 @@ public final class SkimSim {
         return bad;
     }
 
-    /** 首领模式：单挑三位和三连战，每一样都得打得完 */
+    /** 首领模式：单挑五位和五连战，每一样都得打得完 */
     private static int modes() {
         int bad = 0;
-        String[] name = {"单挑月蛾", "单挑骸", "单挑天环", "三连战"};
+        String[] name = {"单挑月蛾", "单挑骸", "单挑天环", "单挑甲皇", "单挑熔钟", "五连战"};
         for (int k = 0; k < name.length; k++) {
             Skim s = fresh(500 + k * 13L);
             s.begin(0, -1, -1, true);
             s.summon("mode" + k);
             float t = 0;
             int casts = 0;
-            for (; t < 600 && s.phase != Skim.WON; t += 1 / 60f) {
+            for (; t < 900 && s.phase != Skim.WON; t += 1 / 60f) {
                 s.hearts = 3;
                 s.update(1 / 60f);
                 check(s, name[k]);

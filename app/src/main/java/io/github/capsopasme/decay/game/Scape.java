@@ -1,7 +1,8 @@
 package io.github.capsopasme.decay.game;
 
 /**
- * 天地：从后往前一层层铺。每层都是离线雕好、打过光的浮雕，这里只管摆放、上色和隔着多少雾。
+ * 天地：从后往前一层层铺。大多数地方的每层都是离线雕好、打过光的浮雕，这里只管摆放、上色和隔着多少雾；
+ * 整张画好的那两处交给 {@link Land}。
  * 换地方时先起一场大雾，把旧景吞掉，再从雾里露出新的来。
  */
 final class Scape {
@@ -9,7 +10,8 @@ final class Scape {
     private final Relief rel;
     final Biome look = new Biome();
     private final Tex[] sheets;
-    private final Tex[][] tiles = new Tex[Biome.COUNT][5];
+    private final Tex[][] tiles = new Tex[Biome.RELIEF][5];
+    private final Land land;
     private static final int FAR = 0, MIDS = 1, HILL = 2, ROCK = 3, EDGE = 4;
     private static final String[] SET = {"moor", "sea", "glow", "frost", "city"}, PART = {"_far_t", "_mid_t", "_hill_t", "_rock_t", "_edge_t"};
 
@@ -33,7 +35,8 @@ final class Scape {
         sheets = new Tex[Cut.SHEETS.length + CityCut.SHEETS.length];
         for (int i = 0; i < sheets.length; i++) sheets[i] = l.load(i < Cut.SHEETS.length ? Cut.SHEETS[i] : CityCut.SHEETS[i - Cut.SHEETS.length]);
         lamp = l.load("p_skylamp");
-        for (int b = 0; b < Biome.COUNT; b++) for (int i = 0; i < 5; i++) {
+        land = new Land(l);
+        for (int b = 0; b < Biome.RELIEF; b++) for (int i = 0; i < 5; i++) {
             if (i == HILL && b != Biome.MOOR && b != Biome.CITY) continue;
             tiles[b][i] = b == Biome.MIRROR && i == ROCK ? tiles[Biome.MOOR][ROCK] : l.load(SET[b] + PART[i]);
         }
@@ -76,6 +79,11 @@ final class Scape {
         return M.hash(n);
     }
 
+    /** 画好的那两处里的第几处 */
+    private int painted() {
+        return shown() - Biome.RELIEF;
+    }
+
     private final float[] sky = new float[23], veil = new float[8], sea = new float[13];
 
     // ---------------------------------------------------------------- 天和远景
@@ -95,8 +103,13 @@ final class Scape {
         sky[k++] = look.moon;
         sky[k++] = (float) (scroll % 200000);
         sky[k] = lift;
-        g.effect(Paints.HEAVEN, 0, 0, w, ht, sky, as.noise, null);
+        if (!Biome.painted(shown())) g.effect(Paints.HEAVEN, 0, 0, w, ht, sky, as.noise, null); // 画好的远景把天整个盖住了
         switch (shown()) {
+            case Biome.DUNES:
+            case Biome.FORGE:
+                land.back(g, painted(), w, ht, scroll, lift, time, gloom);
+                mist(g, w, ht, scroll * 0.7, (shown() == Biome.DUNES ? 560 : 600) + lift * 0.3f, 790, shown() == Biome.DUNES ? 0.34f : 0.42f);
+                break;
             case Biome.MIRROR:
                 mirror(g, w, ht, scroll, lift);
                 break;
@@ -187,7 +200,7 @@ final class Scape {
     /** 镜天：远山照在头顶的镜面里，倒挂下来。line 是镜面在画面上的高度 */
     void overhead(Gfx g, float w, double scroll, float line, float k, float lift) {
         if (k < 0.02f) return;
-        Tex[] t = tiles[shown()];
+        Tex[] t = tiles[Biome.painted(shown()) ? Biome.MIRROR : shown()];
         g.save();
         g.translate(0, line);
         g.affine(1, 0, 0, -1, 0, 0);
@@ -436,12 +449,39 @@ final class Scape {
             Road.Slab s = road.get(i);
             float x0 = v.sx(s.x0, 0), x1 = v.sx(s.x1, 0);
             if (x1 < left - 120 || x0 > right + 120 || s.kind != Road.HILL) continue;
-            props(v, s, left, right);
+            if (Biome.painted(shown())) land.props(g, v, painted(), s, left, right, origin, time, gloom);
+            else props(v, s, left, right);
         }
         rel.end();
     }
 
+    void stele(Gfx g, View v, Road.Slab s, float ground) {
+        land.stele(g, v, s, ground, gloom);
+    }
+
     void ground(Gfx g, View v, Road road, float left, float right) {
+        if (Biome.painted(shown())) {
+            for (int i = 0; i < road.size; i++) { // 天堑：从崖口往下越来越深，画在路的后头
+                Road.Slab s = road.get(i), t = null;
+                if (s.kind != Road.HILL || s.joins) continue;
+                for (int j = 0; j < road.size; j++) {
+                    Road.Slab q = road.get(j);
+                    if (q.kind == Road.HILL && q.x0 >= s.x1 - 1 && (t == null || q.x0 < t.x0)) t = q;
+                }
+                float x0 = v.sx(s.x1, 0), x1 = t == null ? x0 + 900 : v.sx(t.x0, 0);
+                if (x1 < left - 300 || x0 > right + 300) continue;
+                float y0 = v.sy(s.at(s.x1), 0), y1 = t == null ? y0 : v.sy(t.at(t.x0), 0);
+                land.pit(g, painted(), x0 - 150, y0, x1 + 150, y1, gloom);
+            }
+            for (int kind = Road.ISLE; kind >= Road.HILL; kind--) for (int i = 0; i < road.size; i++) { // 先浮台后山地
+                Road.Slab s = road.get(i);
+                float x0 = v.sx(s.x0, 0), x1 = v.sx(s.x1, 0);
+                if (x1 < left - 300 || x0 > right + 300 || s.kind != kind) continue;
+                if (kind == Road.ISLE) land.isle(g, v, painted(), s, gloom);
+                else land.hill(g, v, painted(), s, left, right, origin, gloom);
+            }
+            return;
+        }
         near(g, shown() == Biome.GLOW || shown() == Biome.CITY ? 0.4f : 0.10f);
         for (int i = 0; i < road.size; i++) {
             Road.Slab s = road.get(i);
@@ -570,15 +610,19 @@ final class Scape {
 
     /** 风里飘着的：飞絮、芦花、孢子、雪 */
     void motes(Gfx g, float w, float ht, double scroll, float lift) {
-        int b = shown(), n = b == Biome.FROST ? 54 : b == Biome.GLOW ? 40 : b == Biome.CITY ? 30 : 22;
-        boolean sparks = b == Biome.GLOW || b == Biome.CITY;
+        int b = shown(), n = b == Biome.FROST ? 54 : b == Biome.GLOW ? 40 : b == Biome.CITY ? 30 : b == Biome.FORGE ? 46 : 22;
+        if (b == Biome.DUNES) {
+            sand(g, w, ht, scroll, lift);
+            return;
+        }
+        boolean sparks = b == Biome.GLOW || b == Biome.CITY || b == Biome.FORGE;
         for (int i = 0; i < n; i++) {
-            float par = 0.35f + 0.95f * h(i * 5 + 1), fall = b == Biome.FROST ? 64 : b == Biome.GLOW ? -16 : b == Biome.CITY ? -30 : 14;
+            float par = 0.35f + 0.95f * h(i * 5 + 1), fall = b == Biome.FROST ? 64 : b == Biome.GLOW ? -16 : b == Biome.CITY ? -30 : b == Biome.FORGE ? -70 : 14;
             double span = w + 160, x = h(i * 3) * span * 7 - scroll * par * 0.62 - time * (b == Biome.GLOW ? 6 : 34) * par + 26 * Math.sin(time * 1.2 + i);
             x -= span * Math.floor(x / span);
             double y = h(i * 7 + 3) * (ht + 80) * 5 + time * fall * (0.6 + par) + lift * par;
             y -= (ht + 80) * Math.floor(y / (ht + 80));
-            float r = (2.2f + 3.2f * h(i + 40)) * par * (b == Biome.CITY ? 0.7f : 1), a = sparks ? 0.45f + 0.55f * M.sin(time * (1 + 2 * h(i)) + i * 1.9f) : 0.8f;
+            float r = (2.2f + 3.2f * h(i + 40)) * par * (b == Biome.CITY ? 0.7f : b == Biome.FORGE ? 0.55f : 1), a = sparks ? 0.45f + 0.55f * M.sin(time * (1 + 2 * h(i)) + i * 1.9f) : 0.8f;
             if (a <= 0.02f) continue;
             int col = look.rgb(Biome.SPARK);
             if (sparks) g.glow((float) x - 80, (float) y - 40, r * 6, M.alpha(col, 0.5f * a), true);
@@ -586,10 +630,43 @@ final class Scape {
         }
     }
 
+    private final float[] streaks = new float[6];
+    private final int[] streakC = new int[3];
+    private static final short[] TRI = {0, 1, 2};
+
+    /** 赤砂的风：一道道细长的沙线贴着画面刮过去 */
+    private void sand(Gfx g, float w, float ht, double scroll, float lift) {
+        int col = look.rgb(Biome.SPARK);
+        for (int i = 0; i < 34; i++) {
+            float par = 0.4f + 1.0f * h(i * 5 + 1), long_ = 26 + 90 * h(i * 3 + 2) * par;
+            double span = w + 260, x = h(i * 3) * span * 7 - scroll * par * 0.7 - time * 240 * par;
+            x -= span * Math.floor(x / span);
+            float y = 230 + 500 * h(i * 7 + 3) + 14 * M.sin(time * 1.4f + i) + lift * par * 0.6f, sx = (float) x - 130;
+            streaks[0] = sx;
+            streaks[1] = y;
+            streaks[2] = sx + long_;
+            streaks[3] = y - 1.6f * par - long_ * 0.035f;
+            streaks[4] = sx + long_;
+            streaks[5] = y + 1.6f * par - long_ * 0.035f;
+            streakC[0] = M.alpha(col, (0.20f + 0.25f * h(i + 9)) * (1 - 0.6f * gloom));
+            streakC[1] = streakC[2] = col & 0xFFFFFF;
+            g.tris(null, streaks, null, streakC, 3, TRI, 3, 0, true);
+            if (i % 4 == 0) g.glow(sx, y, 3.4f * par, M.alpha(col, 0.45f * (1 - 0.6f * gloom)), false);
+        }
+    }
+
     /** 贴着镜头掠过去的草：没对上焦，只剩一团暗影 */
     void front(Gfx g, float w, float ht, double scroll, float drop) {
         int b = shown();
         if (drop > 250 || b == Biome.MIRROR || b == Biome.FROST) return;
+        if (b == Biome.DUNES) { // 脚前扬起的沙尘
+            mist(g, w, ht, scroll * 2.4, 672 + drop, 800 + drop, 0.26f);
+            return;
+        }
+        if (b == Biome.FORGE) { // 画面下沿一层热气的红
+            for (int i = 0; i < 3; i++) g.glow(w * (0.18f + 0.32f * i), 790 + drop, 240, M.alpha(0xFFFF4A18, (0.10f + 0.03f * M.sin(time * 1.7f + i * 2.1f)) * (1 - gloom)), true);
+            return;
+        }
         if (b == Biome.CITY) {
             hanging(g, w, scroll, drop);
             return;
@@ -648,7 +725,7 @@ final class Scape {
         u[21] = w * look.sunX;
         u[22] = time;
         u[23] = (float) (scroll % 100000);
-        u[24] = shown() == Biome.GLOW ? 0.6f : shown() == Biome.CITY ? 0.40f : 0.30f; // 整屏那层粗柔光收着点，层次交给只照发光物的那套
+        u[24] = shown() == Biome.GLOW ? 0.6f : shown() == Biome.CITY || shown() == Biome.FORGE ? 0.40f : 0.30f; // 整屏那层粗柔光收着点，层次交给只照发光物的那套
         u[25] = 0.34f + 0.20f * grey;
         u[26] = grey;
         System.arraycopy(u, 29, tmp, 0, 7);
