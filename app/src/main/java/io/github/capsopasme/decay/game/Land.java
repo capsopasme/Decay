@@ -559,6 +559,8 @@ final class Land {
         box(g, t, l - 6, top - walk + 2, r + 6, top + 34, u, 0, u + (r - l + 12), walk + 32, tone(1, 1), tone(0.74f, 1), false);
     }
 
+    Road paths;
+
     void hill(Gfx g, View v, int land, Road.Slab s, float left, float right, double origin, float dark) {
         gloom = dark;
         cast(land, 0.60f, 0.48f, 0.59f);
@@ -598,10 +600,11 @@ final class Land {
                 q = Math.max(q, p);
             }
             int at = k * cols + i;
+            float deep = k == 0 && paths != null ? depth[k] * (1 - paths.bare(x)) : depth[k]; // 铺了别的路面，草皮就剃掉
             gxy[at * 2] = v.sx(a, 0);
-            gxy[at * 2 + 1] = v.sy(edgeY[i] - depth[k], 0);
+            gxy[at * 2 + 1] = v.sy(edgeY[i] - deep, 0);
             guv[at * 2] = (float) (base + a);
-            guv[at * 2 + 1] = Math.min(t.h - 0.5f, Math.max(0.5f, walk + depth[k]));
+            guv[at * 2 + 1] = Math.min(t.h - 0.5f, Math.max(0.5f, walk + deep));
             gc[at] = tone(shade[k] * (1 - 0.5f * q * q * q), 1);
         }
         int m = 0;

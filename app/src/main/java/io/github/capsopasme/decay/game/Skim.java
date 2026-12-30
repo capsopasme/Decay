@@ -33,6 +33,7 @@ public final class Skim implements Runner.Events, Course.Host, Mob.Host {
     Titan titan;
     final Ride ride;
     final Soar soar;
+    private final Strata strata;
     final Knack knack;
     final Wonders wonders;
     final Flair flair;
@@ -92,6 +93,8 @@ public final class Skim implements Runner.Events, Course.Host, Mob.Host {
     // 镜头
     float width = 1600, safeLeft, safeRight;
     float camHX, camY, zoom = 0.8f, footing, sole;
+    /** 镜湖的水面（世界高度）：路沉下去，水也跟着退下去 */
+    private float tide = Scape.WATER;
     private float shake, punch, roll, chasm;
     private float acc, hitStop, slow, slowLeft, flow = 1;
     float time, worldTime;
@@ -133,6 +136,7 @@ public final class Skim implements Runner.Events, Course.Host, Mob.Host {
         titan = titans[0];
         ride = new Ride(this);
         soar = new Soar(this);
+        strata = new Strata(this);
         knack = new Knack(this);
         ward = new Ward(this);
         darts = new Darts(this);
@@ -210,6 +214,7 @@ public final class Skim implements Runner.Events, Course.Host, Mob.Host {
         body.soul.melt = 0;
         camHX = hero.x;
         camY = footing = sole = hero.y;
+        tide = Scape.WATER;
         zoom = 0.94f;
         flow = 1;
         slowLeft = hitStop = shake = punch = chasm = liftHold = 0;
@@ -1787,6 +1792,7 @@ public final class Skim implements Runner.Events, Course.Host, Mob.Host {
             if (g > Road.NONE) footing = M.approach(footing, Math.max(g, footing - 700), 3, dt);
         }
         float low = Math.min(footing, sole), high = footing - low;
+        tide = Math.min(M.approach(tide, Math.min(Scape.WATER, low - 60), 2.5f, dt), low - 60);
         float ahead = road.ground(hero.x + 420, hero.y + 260), ref = ahead > Road.NONE ? M.lerp(footing, M.clamp(ahead, footing - 260, footing + 200), 0.35f) : footing;
         ref -= Math.min(250, high * 0.62f); // 站在高处，底下那层路也得看得见
         float want = Math.max(ref, hero.y - 350 / zoom);
@@ -1841,8 +1847,11 @@ public final class Skim implements Runner.Events, Course.Host, Mob.Host {
         }
         if (halted) g.openLayer(); // 时停：除了他，整个天地都收进一层里冻住
         if (soft > 0.05f) g.openLayer(); // 闪避镜头：远景虚下去
-        scape.back(g, w, h, scroll, camY - 60);
-        if (ride.mirrored() > 0) scape.overhead(g, w, scroll, oy + (v.sy(ride.skyline(), 0) - oy) * z, ride.mirrored(), camY - 60);
+        // 路能爬高几百、沉下几百，远景只跟着挪一点，免得露底
+        float lift = camY - 60;
+        lift = lift < 0 ? Math.max(-110, lift * 0.3f) : lift < 240 ? lift : 240 + (lift - 240) * 0.22f;
+        scape.back(g, w, h, scroll, Math.min(400, lift));
+        if (ride.mirrored() > 0) scape.overhead(g, w, scroll, oy + (v.sy(ride.skyline(), 0) - oy) * z, ride.mirrored(), lift);
         if (soft > 0.05f) g.closeLayer(soft, 0, null, null);
         eclipse(g, w, h, z);
         knack.night(g, w, h);
@@ -1857,8 +1866,10 @@ public final class Skim implements Runner.Events, Course.Host, Mob.Host {
         gear.gusts(g, v, left, right);
         scape.props(g, v, road, left, right);
         gear.gates(g, v, left, right);
+        strata.back(g, v, left, right);
         works.back(g, v, left, right);
         scape.ground(g, v, road, left, right);
+        strata.face(g, v, left, right);
         works.front(g, v, left, right);
         gear.behind(g, v, left, right);
         if (wreck.want) { // 倒下后的头一帧：把它这会儿的样子原样拓下来
@@ -1902,7 +1913,7 @@ public final class Skim implements Runner.Events, Course.Host, Mob.Host {
         fx.screen(g, v, w, h);
         g.restore();
         if (phase == PLAY && !halted) flair.gale(g, w, h, hero.x, Math.max(rush(), ride.kind >= 0 || soar.sword() ? 0.55f : 0));
-        float fy = oy + (v.sy(hero.y + 70, 0) - oy) * z, line = scape.wet() ? oy + (v.sy(Scape.WATER, 0) - oy) * z : 1e6f;
+        float fy = oy + (v.sy(hero.y + 70, 0) - oy) * z, line = scape.wet() ? oy + (v.sy(tide, 0) - oy) * z : 1e6f;
         g.closeLayer(0, Paints.GRADE, scape.grade(lens, ox, fy, ox + (v.sx(lens.waveX(), 0) - ox) * z, oy + (v.sy(lens.waveY(), 0) - oy) * z, z, line, w, scroll), as.noise);
         if (ult >= 0) eclipse.title(g, ult, w, h, safeLeft);
         letterbox(g, w, h, cine.bars());
@@ -1963,6 +1974,7 @@ public final class Skim implements Runner.Events, Course.Host, Mob.Host {
         arms.drawCounter(g, v);
         ride.front(g, v);
         soar.front(g, v);
+        strata.front(g, v, left, right);
         if (knack.rite < 0 || !Eclipse.halted(knack.rite)) gear.loots(g, v, left, right);
         knack.front(g, v);
         darts.draw(g, v);
@@ -2039,6 +2051,10 @@ public final class Skim implements Runner.Events, Course.Host, Mob.Host {
         else if (what.startsWith("elite")) {
             wantElite = what.length() > 5 ? what.charAt(5) - '0' : -1;
             course.eliteIn = 1;
+        }
+        else if (what.startsWith("skin")) { // 整条路先换成这一种地貌（看画面用）
+            for (Road.Patch q : road.patches) q.live = false;
+            road.patch(hero.x - 1500, hero.x + 40000, what.charAt(4) - '0', 0.37f);
         }
         else if (what.startsWith("ride")) ride.begin(Loot.FLOCK + what.charAt(4) - '0');
         else if (what.startsWith("soar")) soar.begin(Loot.KITE + what.charAt(4) - '0');

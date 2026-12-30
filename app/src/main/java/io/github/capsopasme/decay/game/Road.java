@@ -9,7 +9,7 @@ final class Road {
     static final int HILL = 0, ISLE = 1, SPRING = 2, RAIL = 3, CRUMB = 4, STELE = 5, BRIDGE = 6;
     /** 会动的台子怎么个动法：不动；上下；来回；绕着转；吊着荡 */
     static final int STILL = 0, LIFT = 1, FERRY = 2, WHEEL = 3, SWAY = 4;
-    private static final int MOST = 150, NODES = 20, GUSTS = 14, RINGS = 16, ROOFS = 6;
+    private static final int MOST = 150, NODES = 20, GUSTS = 14, RINGS = 16, ROOFS = 6, PATCHES = 16;
 
     static final class Slab {
         int kind, n;
@@ -96,11 +96,33 @@ final class Road {
     final Roof[] roofs = new Roof[ROOFS];
     private int nextRoof;
 
+    /** 一段地貌（见 {@link Strata}）：从 x0 到 x1 换一种模样。只管看，不管踩 */
+    static final class Patch {
+        float x0, x1, seed;
+        int style;
+        boolean live;
+    }
+
+    final Patch[] patches = new Patch[PATCHES];
+    private int nextPatch;
+
+    void patch(float x0, float x1, int style, float seed) {
+        for (Patch q : patches) if (q.live && q.x1 > x0) q.x1 = Math.max(q.x0, x0); // 同一处只穿一身
+        Patch q = patches[nextPatch];
+        nextPatch = (nextPatch + 1) % PATCHES;
+        q.x0 = x0;
+        q.x1 = x1;
+        q.style = style;
+        q.seed = seed;
+        q.live = true;
+    }
+
     Road() {
         for (int i = 0; i < MOST; i++) ring[i] = new Slab();
         for (int i = 0; i < GUSTS; i++) gusts[i] = new Gust();
         for (int i = 0; i < RINGS; i++) loops[i] = new Loop();
         for (int i = 0; i < ROOFS; i++) roofs[i] = new Roof();
+        for (int i = 0; i < PATCHES; i++) patches[i] = new Patch();
     }
 
     Loop loop(float px, float py, float len) {
@@ -150,6 +172,18 @@ final class Road {
         for (Gust g : gusts) g.live = false;
         for (Loop q : loops) q.live = false;
         for (Roof q : roofs) q.live = false;
+        for (Patch q : patches) q.live = false;
+    }
+
+    /** x 处路面上的草皮该清掉几成：铺了瓦、架了板的地方不长草，两头渐变 */
+    float bare(float x) {
+        float k = 0;
+        for (Patch q : patches) {
+            if (!q.live || x < q.x0 || x > q.x1) continue;
+            float most = q.style == Strata.TILES || q.style == Strata.PLANKS ? 1 : q.style == Strata.RUINS ? 0.7f : q.style == Strata.CAVE ? 0.82f : 0;
+            k = Math.max(k, most * M.clamp(Math.min(x - q.x0, q.x1 - x) / 70, 0, 1));
+        }
+        return k;
     }
 
     void gust(float x0, float x1, float low, float top) {
@@ -309,6 +343,7 @@ final class Road {
         for (Gust g : gusts) if (g.x1 < left) g.live = false;
         for (Loop q : loops) if (q.x < left) q.live = false;
         for (Roof q : roofs) if (q.x1 < left) q.live = false;
+        for (Patch q : patches) if (q.x1 < left - 600) q.live = false; // 背后的大件比这一段本身宽，晚点收
     }
 
     void shift(float dx) {
@@ -326,6 +361,10 @@ final class Road {
         }
         for (Loop q : loops) q.x += dx;
         for (Roof q : roofs) {
+            q.x0 += dx;
+            q.x1 += dx;
+        }
+        for (Patch q : patches) {
             q.x0 += dx;
             q.x1 += dx;
         }

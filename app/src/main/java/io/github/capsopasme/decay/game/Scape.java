@@ -483,6 +483,7 @@ final class Scape {
 
     void ground(Gfx g, View v, Road road, float left, float right) {
         if (Biome.painted(shown())) {
+            land.paths = road;
             for (int i = 0; i < road.size; i++) { // 天堑：从崖口往下越来越深，画在路的后头
                 Road.Slab s = road.get(i), t = null;
                 if (s.kind != Road.HILL || s.joins) continue;
@@ -516,6 +517,7 @@ final class Scape {
             isle(v, s);
         }
         near(g, 0);
+        paths = road;
         for (int i = 0; i < road.size; i++) {
             Road.Slab s = road.get(i);
             float x0 = v.sx(s.x0, 0), x1 = v.sx(s.x1, 0);
@@ -563,6 +565,7 @@ final class Scape {
     }
 
     private float aside;
+    private Road paths;
 
     private void hill(View v, Road.Slab s, float left, float right) {
         int b = shown();
@@ -600,8 +603,8 @@ final class Scape {
             rel.strip();
             if (cutL) for (int i = 4; i > 0; i--) corner(v, s.x0, s.at(s.x0), -1, i / 4f, up, down, (float) (base + s.x0 - i * 14), hi, lo);
             for (int i = 0; i <= n; i++) {
-                float x = M.lerp(from, to, i / (float) n), y = s.at(x);
-                rel.pair(v.sx(x, 0), v.sy(y + up, 0), (float) (base + x), 126 - up, hi, v.sx(x, 0), v.sy(y + down, 0), (float) (base + x), 126 - down, lo);
+                float x = M.lerp(from, to, i / (float) n), y = s.at(x), tall = up <= 0 ? up : up * (1 - paths.bare(x));
+                rel.pair(v.sx(x, 0), v.sy(y + tall, 0), (float) (base + x), 126 - tall, hi, v.sx(x, 0), v.sy(y + down, 0), (float) (base + x), 126 - down, lo);
             }
             if (cutR) for (int i = 1; i <= 4; i++) corner(v, s.x1, s.at(s.x1), 1, i / 4f, up, down, (float) (base + s.x1 + i * 14), hi, lo);
         }

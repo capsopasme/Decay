@@ -33,8 +33,11 @@ final class Course {
     boolean stage;
     /** 只排这一种（看画面、测试用） */
     int only = -1;
-    private int last = -1, before = -1, count;
-    private float sinceMob, sinceElite, sinceBoss, laid;
+    private int last = -1, before = -1, count, lastForm = -1, prevForm = -1, lastStyle = -1, prevStyle = -1;
+    private float sinceMob, sinceElite, sinceBoss, sinceForm, laid;
+    /** 路的高低基准（见 {@link #band}）；地貌换到哪儿了 */
+    float level;
+    private float dressed;
     /** 还要隔多久才放精英、头目 */
     float eliteIn = 34, bossIn = 62;
     boolean noFoes;
@@ -50,9 +53,12 @@ final class Course {
     void begin(float x0) {
         x = x0;
         y = 60;
+        level = 0;
         last = before = -1;
+        lastForm = prevForm = lastStyle = prevStyle = -1;
         count = 0;
-        sinceMob = sinceElite = sinceBoss = laid = 0;
+        sinceMob = sinceElite = sinceBoss = laid = sinceForm = 0;
+        dressed = x0 + 1100;
         stage = false;
         seed = rng.next();
         road.open(x, y, 0, seed);
@@ -60,6 +66,7 @@ final class Course {
 
     void shift(float dx) {
         x += dx;
+        dressed += dx;
         for (int i = 0; i < 24; i++) logX[i] += dx;
     }
 
@@ -105,10 +112,12 @@ final class Course {
     void extend(float until) {
         while (x < until) {
             float from = x;
+            dress();
             segment();
             float sec = (x - from) / v;
             laid += sec;
             if (!stage) {
+                sinceForm += sec;
                 sinceMob += sec;
                 sinceElite += sec;
                 sinceBoss += sec;
@@ -120,8 +129,13 @@ final class Course {
 
     private void to(float sec, float dy) {
         x += s(sec);
-        y = M.clamp(y + dy, 14, 330);
+        y = band(y + dy);
         road.node(x, y, 0);
+    }
+
+    /** 路在一条三百来高的带子里起伏，这条带子本身可以整个往上爬、往下沉 */
+    private float band(float h) {
+        return M.clamp(h, level + 14, level + 330);
     }
 
     private void flat(float sec) {
@@ -133,7 +147,7 @@ final class Course {
     private void roll(float sec, float amp) {
         int n = Math.max(1, Math.round(sec / 0.75f));
         for (int i = 0; i < n; i++) {
-            float want = y > 170 ? -1 : y < 45 ? 1 : rng.next() < 0.5f ? -1 : 1;
+            float want = y > level + 170 ? -1 : y < level + 45 ? 1 : rng.next() < 0.5f ? -1 : 1;
             to(sec / n, want * r(0.35f, 1) * amp);
         }
     }
@@ -145,7 +159,7 @@ final class Course {
 
     private void gapTo(float nx, float dy) {
         x = nx;
-        y = M.clamp(y + dy, 14, 330);
+        y = band(y + dy);
         seed = rng.next();
         road.open(x, y, 0, seed);
     }
@@ -188,6 +202,8 @@ final class Course {
     // ---------------------------------------------------------------- 一段一段
 
     static final int KINDS = 27;
+    /** 大地势：深谷俯冲、登高、飞峡、连环浪坡、幽洞。隔一阵必来一回，不靠抽签 */
+    static final int PLUNGE = 27, CLIMB = 28, LEAP = 29, DUNES = 30, CAVE = 31, ALL = 32;
     /** 每种路多难才放出来、多常见。后八种：山岭、升降台、渡台、转轮、秋千台、索桥、荡环、甬道 */
     private static final float[] FROM = {0, 0, 0, 0, 0.06f, 0, 0, 0.04f, 0.06f, 0.03f, 0, 0, 0.08f, 0.10f, 0.05f, 0.12f, 0.07f, 0, 0.05f,
             0, 0.03f, 0.06f, 0.10f, 0.08f, 0, 0.03f, 0.05f},
@@ -214,6 +230,7 @@ final class Course {
             if (sinceBoss > bossIn) {
                 sinceBoss = 0;
                 stage = true;
+                road.patch(x, x, Strata.PLAIN, 0); // 前头铺到一半的地貌到场子门口为止
                 roll(1.2f, 20);
                 host.cue(BOSS, x - s(0.6f));
                 return;
@@ -238,6 +255,11 @@ final class Course {
             lay(only);
             return;
         }
+        if (sinceForm > (laid < 40 ? 9 : 17)) {
+            sinceForm = 0;
+            form(nextForm());
+            return;
+        }
         float sum = 0;
         for (int i = 0; i < KINDS; i++) if (open(i)) sum += WEIGHT[i];
         float pick = rng.next() * sum;
@@ -252,6 +274,38 @@ final class Course {
         last = k;
         lay(k);
         roll(M.lerp(0.55f, 0.30f, Math.min(1, heat)), 30);
+    }
+
+    /** 下一个大地势：太高了就往下走，太低了就往上爬，别老是同一样 */
+    private int nextForm() {
+        int k;
+        do {
+            k = PLUNGE + rng.below(ALL - PLUNGE);
+        } while (k == lastForm || k == prevForm || k == CLIMB && level > 700 || (k == PLUNGE || k == LEAP) && level < -500);
+        if (level > 900) k = lastForm == PLUNGE ? LEAP : PLUNGE;
+        if (level < -700) k = CLIMB;
+        return k;
+    }
+
+    private void form(int k) {
+        prevForm = lastForm;
+        lastForm = k;
+        lay(k);
+        roll(0.6f, 30);
+    }
+
+    /** 到了该换地貌的地方：往前铺一段新的 */
+    private void dress() {
+        if (x < dressed || count < 1 || stage || arena) return; // 打首领的场子保持清爽
+        float len = s(r(4.5f, 8));
+        int style;
+        do {
+            style = rng.below(Strata.CAVE); // 幽洞只跟着幽洞那个大地势走
+        } while (style == lastStyle || style == prevStyle);
+        prevStyle = lastStyle;
+        lastStyle = style;
+        road.patch(x, x + len, style, rng.next());
+        dressed = x + len + s(r(0.2f, 0.9f));
     }
 
     private boolean open(int i) {
@@ -346,7 +400,7 @@ final class Course {
                     float up = i % 2 == 0 ? r(70, 160) : r(-130, -40);
                     px += s(r(0.38f, 0.50f));
                     float w = s(r(0.40f, 0.62f));
-                    h = M.clamp(h + up, 40, 470);
+                    h = M.clamp(h + up, level + 40, level + 470);
                     road.ledge(Road.ISLE, px, px + w, h, rng.next());
                     if (i == n / 2) {
                         if (!treat(px + w / 2, h + 170)) glints(px + 20, h + 50, px + w - 20, h + 50, 0, 4);
@@ -394,7 +448,7 @@ final class Course {
                 int n = 1 + rng.below(3);
                 float px = x + s(0.44f), h = y;
                 for (int i = 0; i < n; i++) {
-                    h = M.clamp(h - r(20, 60), -20, 200);
+                    h = M.clamp(h - r(20, 60), level - 20, level + 200);
                     road.ledge(Road.SPRING, px - 95, px + 95, h, rng.next());
                     glints(px + s(0.14f), h + 300, px + s(1.12f), h + 300, 330, 9);
                     if (i == 0) treat(px + s(0.64f), h + 770);
@@ -406,7 +460,7 @@ final class Course {
             }
             case 9: { // 长坡，坡底翘起来：飞出去
                 roll(0.3f, 10);
-                if (y < 260) to(1.0f, 330 - y);
+                if (y < level + 260) to(1.0f, level + 330 - y);
                 to(1.05f, -r(210, 290));
                 float x0 = x;
                 x += s(0.30f);
@@ -423,7 +477,7 @@ final class Course {
             case 10: { // 一级级崖阶，一阶一跳
                 int n = 2 + rng.below(2);
                 roll(0.3f, 10);
-                if (y > 60) to(0.8f, 20 - y);
+                if (y > level + 60) to(0.8f, level + 20 - y);
                 for (int i = 0; i < n; i++) {
                     gapTo(x + 2, r(104, 150));
                     glints(x + 10, y + 60, x + 150, y + 60, 0, 3);
@@ -471,7 +525,7 @@ final class Course {
             }
             case 13: { // 滚石迎面滚下来
                 roll(0.3f, 10);
-                if (y > 90) to(0.8f, 40 - y);
+                if (y > level + 90) to(0.8f, level + 40 - y);
                 to(1.2f, 150);
                 int n = 1 + rng.below(1 + Math.round(tight * 2));
                 for (int i = 0; i < n; i++) {
@@ -488,7 +542,7 @@ final class Course {
                 float px = x + s(0.05f), h = y;
                 for (int i = 0; i < n; i++) {
                     float w = s(0.26f);
-                    h = M.clamp(h + r(-26, 30), 30, 300);
+                    h = M.clamp(h + r(-26, 30), level + 30, level + 300);
                     road.ledge(Road.CRUMB, px, px + w, h, rng.next());
                     if (i % 2 == 1) host.loot(Loot.GLINT, px + w / 2, h + 44);
                     px += w + s(0.07f);
@@ -564,7 +618,7 @@ final class Course {
                 roll(0.3f, 10);
                 int n = 2 + rng.below(2);
                 for (int i = 0; i < n; i++) {
-                    to(0.90f, r(252, 330) - y);
+                    to(0.90f, level + r(252, 330) - y);
                     flat(0.24f);
                     float crest = x;
                     if (rng.next() < 0.45f) { // 梁到头是一道崖：跳下去
@@ -573,7 +627,7 @@ final class Course {
                         glints(crest + s(0.02f), top + 90, x + s(0.16f), y + 120, 120, 6);
                         flat(0.5f);
                     } else {
-                        to(0.95f, r(16, 70) - y);
+                        to(0.95f, level + r(16, 70) - y);
                         glints(crest + s(0.10f), road.hill(crest + s(0.10f)) + 44, crest + s(0.60f), road.hill(crest + s(0.60f)) + 44, 30, 4);
                         float px = x + s(0.34f);
                         flat(0.62f);
@@ -590,7 +644,7 @@ final class Course {
             }
             case 20: { // 升降台：断崖上几块上上下下的，看准了再跳
                 roll(0.5f, 14);
-                if (y > 200) to(0.8f, 150 - y);
+                if (y > level + 200) to(0.8f, level + 150 - y);
                 flat(0.2f);
                 int n = 3 + rng.below(2);
                 float y0 = y, px = x + s(0.20f), w = s(0.66f), amp = r(66, 94), rate = r(1.6f, 2.2f), phase = r(0, M.TAU);
@@ -605,7 +659,7 @@ final class Course {
             }
             case 21: { // 渡台：几块来回摆渡的
                 roll(0.5f, 14);
-                if (y > 220) to(0.8f, 160 - y);
+                if (y > level + 220) to(0.8f, level + 160 - y);
                 flat(0.2f);
                 float y0 = y, w = s(0.60f), amp = s(0.13f), px = x + s(0.34f), rate = r(1.3f, 1.7f), phase = r(0, M.TAU);
                 for (int i = 0; i < 3; i++) {
@@ -621,8 +675,8 @@ final class Course {
             }
             case 22: { // 转轮：一圈台子绕着轴转，两只轮子反着来
                 roll(0.5f, 14);
-                if (y > 210) to(0.8f, 180 - y);
-                if (y < 140) to(0.6f, 180 - y);
+                if (y > level + 210) to(0.8f, level + 180 - y);
+                if (y < level + 140) to(0.6f, level + 180 - y);
                 flat(0.2f);
                 float y0 = y, radius = M.clamp(s(0.26f), 170, 230), half = 112, hub = x + s(0.12f) + radius + half, edge = hub;
                 int wheels = heat > 0.2f || rng.next() < 0.4f ? 2 : 1;
@@ -640,7 +694,7 @@ final class Course {
             }
             case 23: { // 秋千台：吊在高处荡来荡去
                 roll(0.5f, 14);
-                if (y > 210) to(0.8f, 160 - y);
+                if (y > level + 210) to(0.8f, level + 160 - y);
                 flat(0.2f);
                 int n = 3 + rng.below(2);
                 float y0 = y, half = Math.max(125, s(0.20f)), arm = 520, amp = 0.24f, rate = r(1.5f, 1.9f), phase = r(0, M.TAU);
@@ -657,8 +711,8 @@ final class Course {
             }
             case 24: { // 索桥：踩上去往下一坠，一截接一截
                 roll(0.4f, 14);
-                if (y < 110) to(0.7f, 150 - y);
-                if (y > 260) to(0.7f, 220 - y);
+                if (y < level + 110) to(0.7f, level + 150 - y);
+                if (y > level + 260) to(0.7f, level + 220 - y);
                 flat(0.2f);
                 int n = 2 + rng.below(2);
                 float y0 = y;
@@ -687,7 +741,7 @@ final class Course {
             }
             case 25: { // 荡环：深涧上头挂着一串环，抓住了荡过去
                 roll(0.5f, 10);
-                if (y > 200) to(0.8f, 140 - y);
+                if (y > level + 200) to(0.8f, level + 140 - y);
                 flat(0.3f);
                 float y0 = y, len = 260, px = x + 210, step = len * 0.73f + 150 + v * 0.38f;
                 int n = 3 + rng.below(2);
@@ -723,9 +777,123 @@ final class Course {
                 flat(0.7f);
                 break;
             }
+            case PLUNGE: { // 深谷：一条长坡直冲下去，越滑越快，底下是另一重天地
+                roll(0.4f, 14);
+                float drop = r(520, 680), x0 = x, y0 = y;
+                slope(1.0f, -drop * 0.36f, 1);
+                slope(1.0f, -drop * 0.22f, 2);
+                slope(1.0f, -drop * 0.42f, 3);
+                level = y - r(20, 90);
+                for (float a = x0 + s(0.3f); a < x - s(0.1f); a += s(0.075f)) host.loot(Loot.GLINT, a, road.hill(a) + 46);
+                treat(x0 + s(1.9f), road.hill(x0 + s(1.9f)) + 150);
+                flat(0.5f);
+                float px = x + s(0.2f);
+                flat(0.5f);
+                thorn(rng.below(2), px);
+                hop(px, y, 5);
+                flat(0.6f);
+                break;
+            }
+            case CLIMB: { // 登高：缓坡接崖阶，一级级上到云上的台地
+                roll(0.4f, 14);
+                float rise = r(520, 660);
+                level += rise;
+                for (int i = 0; i < 3; i++) {
+                    slope(0.85f, rise * 0.17f, 0);
+                    flat(0.28f);
+                    float wall = x, foot = y;
+                    x += 2;
+                    y += rise * 0.163f; // 一阶九十到一百一，蹬一步就上去
+                    seed = rng.next();
+                    road.open(x, y, 0, seed);
+                    glints(wall - s(0.12f), foot + 190, wall + s(0.14f), y + 120, 60, 5);
+                    flat(0.42f);
+                    if (i == 1) treat(x, y + 150);
+                }
+                level = y - r(120, 220);
+                glints(x + s(0.1f), y + 60, x + s(0.8f), y + 60, 0, 8);
+                flat(0.9f);
+                break;
+            }
+            case LEAP: { // 飞峡：下坡蓄势，翘头一跃，乘着谷里的风飞过去
+                roll(0.4f, 14);
+                slope(1.1f, -r(200, 270), 0);
+                x += s(0.30f);
+                y += 112;
+                road.node(x, y, 0.84f);
+                float lx = x, ly = y, w = s(r(2.2f, 2.6f)), fall = r(330, 450);
+                road.gust(lx + s(0.34f), lx + s(0.34f) + 250, ly - 900, ly + 430);
+                road.gust(lx + w * 0.64f, lx + w * 0.64f + 230, ly - 900, ly + 330);
+                glints(lx + s(0.10f), ly + 140, lx + s(0.62f), ly + 500, 60, 7);
+                treat(lx + w * 0.48f, ly + 520);
+                glints(lx + s(0.78f), ly + 500, lx + w * 0.64f, ly + 130, 40, 7);
+                glints(lx + w * 0.70f, ly + 200, lx + w * 0.96f, ly - fall + 130, 200, 8);
+                x = lx + w;
+                y = ly - fall;
+                level = y - r(60, 200);
+                seed = rng.next();
+                road.open(x, y, 0, seed);
+                flat(0.8f);
+                break;
+            }
+            case DUNES: { // 连环浪坡：一道道大浪起伏着扑过来，浪头上脚会离地
+                roll(0.4f, 14);
+                int n = 4 + rng.below(2);
+                if (y > level + 90) to(1.0f, level + 60 - y);
+                float amp = r(100, 140), wave = s(r(1.15f, 1.35f)), x0 = x, y0 = y;
+                for (int i = 1; i <= n * 4; i++) {
+                    float u = i / 4f;
+                    x = x0 + wave * u;
+                    y = y0 + amp * (0.5f - 0.5f * M.cos(M.TAU * u)) * 2;
+                    road.node(x, y, amp * M.TAU / wave * M.sin(M.TAU * u));
+                }
+                for (int i = 0; i < n; i++) {
+                    float crest = x0 + wave * (i + 0.5f);
+                    glints(crest - wave * 0.24f, y0 + amp * 2 + 30, crest + wave * 0.24f, y0 + amp * 2 + 30, 150, 6);
+                    if (i == n / 2) treat(crest, y0 + amp * 2 + 250);
+                    else if (i > 0 && rng.next() < 0.35f + 0.3f * tight) thorn(0, x0 + wave * i);
+                }
+                flat(0.5f);
+                break;
+            }
+            case CAVE: { // 幽洞：钻进山肚子里，倒挂的晶帘一道接一道
+                roll(0.4f, 14);
+                float x0 = x;
+                road.patch(x0, x0 + s(6.6f), Strata.CAVE, rng.next());
+                prevStyle = lastStyle;
+                lastStyle = Strata.CAVE;
+                dressed = x0 + s(6.8f);
+                flat(0.9f);
+                for (int i = 0; i < 3; i++) {
+                    if (i == 1) {
+                        float px = x + s(0.4f);
+                        flat(0.8f);
+                        thorn(1, px);
+                        hop(px, y, 5);
+                    } else {
+                        float px = x + s(0.3f);
+                        flat(0.6f);
+                        gate(px);
+                        glints(px - s(0.14f), y + 24, px + s(0.14f), y + 24, 0, 5);
+                    }
+                    to(1.0f, r(-60, 60));
+                    float a = x - s(0.55f);
+                    if (!treat(a, road.hill(a) + 130) || i < 2) glints(x - s(0.8f), y + 130, x - s(0.3f), y + 130, 60, 6);
+                }
+                flat(0.8f);
+                break;
+            }
             default:
                 break;
         }
+    }
+
+    /** 一截长坡：from 0 平起平收，1 起头平、尾上带着坡，2 两头都带坡，3 带着坡进来、收平 */
+    private void slope(float sec, float dy, int how) {
+        float dx = s(sec), m = dy / dx;
+        x += dx;
+        y += dy;
+        road.node(x, y, how == 1 || how == 2 ? m : 0);
     }
 
     /** 高晶一根：一跳的高度够不着顶 */

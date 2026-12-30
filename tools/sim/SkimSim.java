@@ -198,7 +198,7 @@ public final class SkimSim {
         int games = a.length > 0 ? Integer.parseInt(a[0]) : 20, bad = 0;
         float seconds = a.length > 1 ? Float.parseFloat(a[1]) : 180;
         // 一、每一种路单拎出来，三档难度各跑一分钟
-        for (int k = 0; k < Course.KINDS; k++) {
+        for (int k = 0; k < Course.ALL; k++) {
             StringBuilder line = new StringBuilder(String.format("路%-3d", k));
             for (float lived : new float[]{5, 90, 240, 420}) { // 420 秒时已经是顶速
                 int hurt = 0, fell = 0;
