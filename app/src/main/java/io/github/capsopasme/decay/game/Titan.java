@@ -5,8 +5,8 @@ package io.github.capsopasme.decay.game;
  * 规矩只有一条：每一下从抬手到打着人，再急也留足一秒上下；两下之间也得够人落了地再动。
  */
 abstract class Titan {
-    static final int MOTH = 0, WYRM = 1, RING = 2, SCARAB = 3, BELL = 4, KINDS = 5;
-    static final String[] NAME = {"月 蛾", "骸", "天 环", "甲 皇", "熔 钟"};
+    static final int MOTH = 0, WYRM = 1, RING = 2, SCARAB = 3, BELL = 4, PUPPETEER = 5, SHIP = 6, SCRIBE = 7, KINDS = 8;
+    static final String[] NAME = {"月 蛾", "骸", "天 环", "甲 皇", "熔 钟", "偶 师", "渡 雷", "书 吏"};
     static final int COME = 0, FIGHT = 1, FALL = 2;
     static final int HIGH = Mob.HIGH, LOW = Mob.LOW, TALL = Mob.TALL;
 
@@ -459,18 +459,14 @@ abstract class Titan {
         off = M.approach(off, 620, 1.2f, dt);
         lift = Math.max(lift, 120) - (30 + 80 * t) * dt;
         if (game.rng.next() < 0.22f) {
-            float px = x + game.rng.range(-150, 150), py = y + game.rng.range(-130, 130);
-            game.motes.burst(Motes.GLOW, px, py, 7, 460, game.hero.vx, 9, 0.8f, 0xFFFFA04A, 0xFFFFF0C0);
-            game.motes.ring(px, py, 110, 0.35f, 9, game.hero.vx, 0xFFFFD8A0);
+            crumble(x + game.rng.range(-150, 150), y + game.rng.range(-130, 130));
             game.jolt(0.35f, 1);
             game.tune.play(Cue.SMASH, 1);
         }
         if (t < 2.3f) return;
         live = false;
         game.jolt(1, 3);
-        game.motes.burst(Motes.CHIP, x, y, 50, 1050, game.hero.vx, 20, 1.2f, 0xFF4A3A54, 0xFF1C1424);
-        game.motes.burst(Motes.GLOW, x, y, 46, 900, game.hero.vx, 12, 1.2f, 0xFFFFC060, 0xFFFFFFFF);
-        game.motes.ring(x, y, 700, 0.7f, 30, game.hero.vx, 0xFFFFE8C0);
+        shatter();
         for (int i = 0; i < 26; i++) game.loot(Loot.GLINT, game.hero.x + 620 + i * 46, game.footing + 100 + 150 * (0.5f + 0.5f * M.sin(i * 0.5f)));
         if (!game.bossMode) { // 首领模式里打完就收场，不再发坐骑
             game.loot(Loot.HEART, game.hero.x + 1250, game.footing + 150);
@@ -478,6 +474,19 @@ abstract class Titan {
         }
         game.course.release(true);
         game.course.bossIn = 72;
+    }
+
+    /** 倒下的时候身上这儿那儿迸开一下。各人迸的东西不一样 */
+    void crumble(float px, float py) {
+        game.motes.burst(Motes.GLOW, px, py, 7, 460, game.hero.vx, 9, 0.8f, 0xFFFFA04A, 0xFFFFF0C0);
+        game.motes.ring(px, py, 110, 0.35f, 9, game.hero.vx, 0xFFFFD8A0);
+    }
+
+    /** 最后彻底散掉的那一下 */
+    void shatter() {
+        game.motes.burst(Motes.CHIP, x, y, 50, 1050, game.hero.vx, 20, 1.2f, 0xFF4A3A54, 0xFF1C1424);
+        game.motes.burst(Motes.GLOW, x, y, 46, 900, game.hero.vx, 12, 1.2f, 0xFFFFC060, 0xFFFFFFFF);
+        game.motes.ring(x, y, 700, 0.7f, 30, game.hero.vx, 0xFFFFE8C0);
     }
 
     /** 散掉了几成 */

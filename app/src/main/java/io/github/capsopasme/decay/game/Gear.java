@@ -132,7 +132,7 @@ final class Gear {
         for (int i = 0; i < game.road.size; i++) {
             Road.Slab s = game.road.get(i);
             float l = v.sx(s.x0, 0), r = v.sx(s.x1, 0);
-            if (r < left - 200 || l > right + 200 || s.kind == Road.HILL || s.kind == Road.RAIL) continue;
+            if (r < left - 200 || l > right + 200 || s.kind == Road.HILL || s.kind == Road.RAIL || s.seed < 0) continue; // 首领搭的台子自己画
             float y = v.sy(s.y[0] + s.press - s.drop, 0);
             if (s.kind == Road.SPRING) spring(g, m, (l + r) / 2, y, s);
             else if (s.kind == Road.CRUMB) crumb(g, m, l, r, y, s);
@@ -309,6 +309,10 @@ final class Gear {
         for (Peril p : game.perils) if (p.live && p.kind == Peril.BOULDER) {
             float x = v.sx(p.x, 0), y = v.sy(p.y, 0);
             if (x < left - 200 || x > right + 200) continue;
+            if (p.note == 1) {
+                wheel(g, v, p, x, y);
+                continue;
+            }
             g.glow(x, y, 118, Gem.RUBY[6], false);
             m.begin(g);
             Gem.ball(m, x, y, Peril.ROCK_R + 4, -p.x / Peril.ROCK_R, 0.5f, Gem.RUBY);
@@ -340,6 +344,39 @@ final class Gear {
                     break;
             }
         }
+    }
+
+    /** 渡雷号卸下来的舵轮：带刺的铁轮贴地滚过来，刮出一路电火花 */
+    private void wheel(Gfx g, View v, Peril p, float x, float y) {
+        float r = Peril.ROCK_R, turn = -p.x / r;
+        pool(g, v, p.x, p.y, 190, 0xC060E0FF);
+        g.glow(x, y, r * 2.8f, 0x8C0A2440, false);
+        g.glow(x, y, r * 2.3f, 0x902AA8E0, false);
+        g.glow(x, y, r * 1.8f, 0x806AE8FF, true);
+        for (int i = 2; i >= 0; i--) { // 后头拖两道残影
+            Puppet d = game.puppet.begin(g, Puppet.SHIP, x + 46 * i, y, 1);
+            d.outline = i == 0 ? 3 : 0;
+            d.alpha = i == 0 ? 1 : 0.40f - 0.12f * i;
+            float k = (r + 22) * 2 / d.width(ChiefArt.A_WHEEL);
+            d.at(0, 0, turn + 0.5f * i, k, k);
+            d.put(ChiefArt.A_WHEEL, 1);
+            d.end();
+        }
+        float gy = game.road.hill(p.x);
+        g.lumen(true);
+        Mesh m = game.mesh.begin(g);
+        int tick = (int) (p.age * 20);
+        for (int i = 0; i < 3; i++) { // 轮缘上的电弧跟着转
+            float a0 = -turn * 0.6f + i * M.TAU / 3, a1 = a0 + 1.3f, rr = r + 24;
+            m.arc(x, y, rr, 5, a0, a1, true, 0xE0E8FFFF);
+            bolt(m, x + M.cos(a1) * rr, y + M.sin(a1) * rr, x + M.cos(a1 + 0.5f) * (rr + 44), y + M.sin(a1 + 0.5f) * (rr + 44), tick * 7 + i, 14, 2.6f, 0xD09AF4FF);
+        }
+        if (gy > Road.NONE && y + r >= v.sy(gy, 0) - 16) {
+            float fy = v.sy(gy, 0);
+            for (int i = 0; i < 5; i++) bolt(m, x, fy - 3, x + 50 + 40 * i, fy - 6 - 46 * M.hash(tick + i * 3), tick * 3 + i, 12, 3.4f - 0.45f * i, M.alpha(0xFF9AF4FF, 0.95f - 0.15f * i));
+        }
+        m.end();
+        g.lumen(false);
     }
 
     /** 光落到地上：一摊压扁的光，离地越高越淡越散。光源跟地面有了关系，画面才分得出前后 */
@@ -459,6 +496,18 @@ final class Gear {
         }
         if (p.last == Peril.MAGMA) {
             magma(g, v, p, x, y, k);
+            return;
+        }
+        if (p.last == Peril.CANNON) {
+            cannon(g, v, p, x, y, k);
+            return;
+        }
+        if (p.last == Peril.CROSS) {
+            cross(g, v, p, x, y, k);
+            return;
+        }
+        if (p.last == Peril.LEAF) {
+            leaf(g, v, p, x, y, k);
             return;
         }
         int deep = p.back ? 0xFF3A148C : 0xFFB0181C;
@@ -617,6 +666,122 @@ final class Gear {
         g.lumen(false);
         g.glow(x - 6 * dir, y - 7, 11 * k, M.alpha(0xFFF0E4FF, 0.9f), true);
         embers(g, x + 10 * dir, y, 22 * k, dir, k, p.age, p.seed, 0xFFE8D8FF, 0xFF8A3CFF);
+    }
+
+    /** 渡雷号的炮弹：一颗铸铁弹裹着青白的电，拖着硝烟；斩回去就烧成紫的 */
+    private void cannon(Gfx g, View v, Peril p, float x, float y, float k) {
+        float dir = p.back ? -1 : 1, age = p.age;
+        int arc = p.back ? 0xFFB48CFF : 0xFF6AE8FF, pale = p.back ? 0xFFF4ECFF : 0xFFE8FFFF;
+        pool(g, v, p.x, p.y, 115 * k, M.alpha(arc, 0.55f));
+        for (int i = 4; i >= 1; i--) g.glow(x + dir * (20 + 30 * i) * k + 5 * M.sin(age * 13 + i), y + 6 * M.sin(age * 9 + i * 2) * k, (30 - 3 * i) * k, M.alpha(p.back ? 0xFF2A1458 : 0xFF232838, 0.62f - 0.11f * i), false);
+        g.glow(x, y, 88 * k, M.alpha(arc, 0.34f), true);
+        g.glow(x, y, 46 * k, M.alpha(arc, 0.45f), true);
+        float r = 24 * k, turn = -age * 6 * dir;
+        Mesh m = game.mesh.begin(g);
+        m.disc(x, y, r + 4.5f, M.alpha(arc, 0.85f));
+        m.disc(x, y, r + 2.5f, 0xFF10131C);
+        m.disc(x, y, r, 0xFF3A4152);
+        m.disc(x - 4 * k, y - 5 * k, r * 0.55f, 0xFF66708A);
+        m.disc(x - 6 * k, y - 7 * k, r * 0.2f, pale);
+        for (int i = 0; i < 3; i++) m.arc(x, y, r * 0.95f, 3.4f, turn + i * M.TAU / 3, turn + i * M.TAU / 3 + 0.7f, true, M.alpha(arc, 0.9f));
+        m.end();
+        g.lumen(true);
+        m.begin(g);
+        for (int i = 0; i < 3; i++) bolt(m, x + M.cos(turn + i * 2.1f) * r, y + M.sin(turn + i * 2.1f) * r, x + dir * (40 + 26 * i) * k, y + (i - 1) * 24 * k, (int) (age * 22) * 5 + i + (int) (p.seed * 50), 9 * k, 2.4f * k, M.alpha(arc, 0.85f));
+        m.end();
+        g.lumen(false);
+        embers(g, x + 16 * dir * k, y, 18 * k, dir, k * 0.8f, age, p.seed, pale, arc);
+    }
+
+    /** 偶师甩过来的十字提架：转着飞，身后拖着两道红丝 */
+    private void cross(Gfx g, View v, Peril p, float x, float y, float k) {
+        float dir = p.back ? -1 : 1, age = p.age, turn = age * 17 * dir;
+        int silk = p.back ? 0xFF9A6CFF : 0xFFFF4A80, pale = 0xFFF8E8FF;
+        pool(g, v, p.x, p.y, 120 * k, M.alpha(silk, 0.55f));
+        g.glow(x, y, 56 * k, M.alpha(p.back ? 0xFF2A0C70 : 0xFF5A0A2C, 0.7f), false);
+        g.glow(x, y, 46 * k, M.alpha(silk, 0.30f), true);
+        g.lumen(true);
+        Mesh m = game.mesh.begin(g);
+        for (int s = -1; s <= 1; s += 2) { // 两根拖在后头的丝，随着转劲打旋
+            float px = x, py = y;
+            for (int i = 1; i <= 10; i++) {
+                float q = i / 10f, nx = x + dir * 190 * q * k, ny = y + s * M.sin(age * 17 - q * 6) * 24 * k * (1 - 0.5f * q);
+                int c = M.alpha(silk, 0.8f * (1 - q)), d = M.alpha(silk, 0.8f * Math.max(0, 0.9f - q));
+                m.line(px, py, nx, ny, 3.4f * (1 - q) + 0.6f, 3.4f * (1 - q) + 0.4f, c, d);
+                px = nx;
+                py = ny;
+            }
+        }
+        for (int i = 0; i < 2; i++) m.arc(x, y, 40 * k, 6 * k, turn + i * M.PI, turn + i * M.PI + 1.9f, true, M.alpha(pale, 0.55f));
+        m.end();
+        g.lumen(false);
+        for (int i = 3; i >= 0; i--) { // 转得快，后头拖三道残影
+            Puppet d = game.puppet.begin(g, Puppet.PUPPETEER, x + dir * 34 * i * k, y, 25 * k * (1 - 0.07f * i));
+            d.outline = i == 0 ? 2 : 0;
+            d.alpha = i == 0 ? 1 : 0.42f - 0.1f * i;
+            d.at(0, 0, turn - 0.75f * i * dir);
+            d.at(0, -d.height(ChiefArt.P_CROSS) * 0.21f, 0);
+            d.put(ChiefArt.P_CROSS, 1);
+            d.end();
+        }
+        g.glow(x, y, 15 * k, M.alpha(pale, 0.9f), true);
+    }
+
+    /** 抄经者弹出来的书页：一张折过的羊皮纸，边上是刃，带着墨尾；斩回去墨色发紫 */
+    private void leaf(Gfx g, View v, Peril p, float x, float y, float k) {
+        float dir = p.back ? -1 : 1, age = p.age, turn = 0.35f * M.sin(age * 11) - 0.12f * dir;
+        int ink = p.back ? 0xFF4A1C8C : 0xFF0C2420, glow = p.back ? 0xFFB48CFF : 0xFF5AF0C8;
+        k *= 1.5f; // 画得比碰得着的大一圈
+        pool(g, v, p.x, p.y, 105 * k, M.alpha(glow, 0.5f));
+        g.glow(x + 70 * dir * k, y, 96 * k, M.alpha(ink, 0.6f), false);
+        Mesh m = game.mesh.begin(g);
+        for (int i = 0; i < 5; i++) { // 墨尾：几道甩开的笔锋，越往后越散
+            float off = (i - 2) * 9 * k, px = x + dir * 8 * k, py = y + off * 0.5f;
+            for (int seg = 1; seg <= 7; seg++) {
+                float q = seg / 7f, ax = x + dir * (8 + (130 + 24 * (i % 2)) * q) * k, ay = y + off * (0.5f + 0.7f * q) + M.sin(age * 15 - q * 7 + i) * 10 * q * k;
+                float w0 = 9 * (1 - (seg - 1) / 7f) * k, w1 = 9 * (1 - q) * k + 0.4f;
+                m.line(px, py, ax, ay, w0, w1, M.alpha(ink, 0.95f * (1 - 0.6f * q)), M.alpha(ink, 0.95f * (1 - q)));
+                if (i % 2 == 0) m.line(px, py - w0 * 0.4f, ax, ay - w1 * 0.4f, 1.8f, 1.8f, M.alpha(glow, 0.8f * (1 - q)), M.alpha(glow, 0.8f * (1 - q)));
+                px = ax;
+                py = ay;
+            }
+            m.disc(px + dir * 14 * k, py + off * 0.4f, (3.6f - Math.abs(i - 2)) * k, M.alpha(ink, 0.8f));
+        }
+        m.end();
+        g.glow(x, y, 62 * k, M.alpha(glow, 0.55f), true);
+        m.begin(g);
+        for (int i = 0; i < 2; i++) { // 两张小页绕着大页打转
+            float q = age * 9 + i * M.PI;
+            sheet(m, x + 30 * k * M.cos(q) * dir, y + 34 * k * M.sin(q), q * 1.3f, dir, 0.3f + 0.7f * Math.abs(M.cos(age * 17 + i * 2)), 0.42f * k, ink, glow);
+        }
+        sheet(m, x, y, turn, dir, 0.55f + 0.45f * Math.abs(M.cos(age * 13)), k, ink, glow);
+        m.end();
+        g.glow(x - 33 * dir * k, y, 13 * k, M.alpha(0xFFF4FFF8, 0.95f), true);
+    }
+
+    /** 一张折成刀形的书页 */
+    private void sheet(Mesh m, float x, float y, float turn, float dir, float flip, float k, int ink, int glow) {
+        m.push();
+        m.at(x, y, turn, dir, flip);
+        m.tri(-42 * k, 0, -2 * k, -27 * k, 36 * k, -20 * k, ink);
+        m.tri(-42 * k, 0, 36 * k, -20 * k, 32 * k, 22 * k, ink);
+        m.quad(-33 * k, 0, -2 * k, -21 * k, 28 * k, -15 * k, -2 * k, -3 * k, 0xFFF4FFF8, 0xFFE8E0C8, 0xFFBEB49A, 0xFFDCD3BC);
+        m.quad(-33 * k, 0, -2 * k, -3 * k, 28 * k, -15 * k, 25 * k, 16 * k, 0xFFF4FFF8, 0xFFC8BEA4, 0xFF9C927C, 0xFFB4AA90);
+        m.line(-42 * k, 0, -2 * k, -27 * k, 2.6f, 2.6f, 0xFFFFFFFF, glow);
+        m.line(-42 * k, 0, 32 * k, 22 * k, 2.6f, 2.6f, 0xFFFFFFFF, glow);
+        for (int i = 0; i < 3; i++) m.line((-12 + i * 4) * k, (-12 + i * 9) * k, (17 + i * 2) * k, (-11 + i * 9) * k, 2.4f * k, ink);
+        m.pop();
+    }
+
+    /** 一道曲里拐弯的电：从头到尾分五段，中间抖开 */
+    void bolt(Mesh m, float x0, float y0, float x1, float y1, int seed, float jag, float wide, int color) {
+        float dx = x1 - x0, dy = y1 - y0, d = M.hypot(dx, dy) + 1e-3f, nx = -dy / d, ny = dx / d, px = x0, py = y0;
+        for (int i = 1; i <= 5; i++) {
+            float q = i / 5f, s = i == 5 ? 0 : (M.hash(seed * 7 + i) * 2 - 1) * jag, qx = x0 + dx * q + nx * s, qy = y0 + dy * q + ny * s;
+            m.line(px, py, qx, qy, wide * (1 - 0.6f * q + 0.2f), wide * (1 - 0.6f * q), color, color);
+            px = qx;
+            py = qy;
+        }
     }
 
     private void crescent(Gfx g, float x, float y, float rx, float ry, float dir, float k, int a, int b, float grow, float fade) {
@@ -796,6 +961,10 @@ final class Gear {
     }
 
     private void pillar(Gfx g, View v, Mesh m, Peril p) {
+        if (p.note == 3) {
+            thunder(g, v, m, p);
+            return;
+        }
         float gy = ground(p.x), x = v.sx(p.x, 0), y = v.sy(gy, 0), u = p.age / p.wind;
         if (u < 1) {
             float a = M.smooth(0, 0.2f, u) * (0.5f + 0.5f * u);
@@ -845,6 +1014,59 @@ final class Gear {
         if (burn > 0.05f) grow(g, m, x, y, 0, (int) (p.seed * 997), burn);
     }
 
+    /** 落雷：先是地上一圈青光、天上漏下几丝细电，劈下来是一根白芯的粗雷，再留一地电火花 */
+    private void thunder(Gfx g, View v, Mesh m, Peril p) {
+        float gy = ground(p.x), x = v.sx(p.x, 0), y = v.sy(gy, 0), u = p.age / p.wind, top = -40;
+        int seed = (int) (p.seed * 977);
+        if (u < 1) {
+            float a = M.smooth(0, 0.2f, u) * (0.5f + 0.5f * u), sharp = M.smooth(p.wind - Skim.READY, p.wind, p.age);
+            g.glow(x, y - 6, 56 + 40 * u, M.alpha(0xFF2AA8D0, 0.55f * a), false);
+            m.begin(g);
+            m.push();
+            m.at(x, y, 0, 1, 0.22f);
+            m.arc(0, 0, 130 - 82 * u, 7, 0, M.TAU, false, M.alpha(0xFF6AE8FF, a));
+            m.arc(0, 0, 46, 5 + 4 * sharp, 0, M.TAU, false, M.alpha(0xFFE8FFFF, a));
+            m.pop();
+            m.end();
+            g.lumen(true);
+            m.begin(g);
+            float flick = M.hash((int) (p.age * 16) + seed);
+            if (flick > 0.35f - 0.3f * sharp) bolt(m, x + (flick - 0.5f) * 40, top, x, y, seed + (int) (p.age * 16), 26, 1.4f + 2 * sharp, M.alpha(0xFF9AF4FF, 0.35f * a + 0.45f * sharp));
+            for (int i = 0; i < 3; i++) { // 地上往外蹿的小电弧
+                float ang = i * 2.1f + (int) (p.age * 14) * 1.7f, r = 34 + 26 * u;
+                bolt(m, x, y - 4, x + M.cos(ang) * r, y - 4 - Math.abs(M.sin(ang)) * r * 0.55f, seed + i + (int) (p.age * 14), 8, 2.2f, M.alpha(0xFF9AF4FF, a));
+            }
+            m.end();
+            g.lumen(false);
+            return;
+        }
+        float t = p.age - p.wind, k = M.smooth(0, 0.02f, t) * M.smooth(0.30f, 0.10f, t);
+        if (k > 0.01f) {
+            g.glow(x, y - 260, 120, M.alpha(0xFF3AB8E8, 0.45f * k), true);
+            g.glow(x, y - 30, 150 * k + 40, M.alpha(0xFF8AE8FF, 0.75f * k), true);
+            g.lumen(true);
+            m.begin(g);
+            int at = seed + (int) (t * 30);
+            bolt(m, x + 30, top, x, y, at, 46, 22 * k, M.alpha(0xFF2AA8E0, 0.85f * k));
+            bolt(m, x + 30, top, x, y, at, 46, 8 * k, M.alpha(0xFFF4FFFF, k));
+            bolt(m, x - 50, top, x + 6, y - 160, at + 3, 30, 5 * k, M.alpha(0xFF9AF4FF, 0.7f * k));
+            m.end();
+            g.lumen(false);
+        }
+        float burn = M.smooth(0, 0.05f, t) * M.smooth(p.last + 0.3f, p.last, t);
+        if (burn > 0.05f) {
+            g.glow(x, y - 14, 80 * burn, M.alpha(0xFF2AA8D0, 0.5f), false);
+            g.lumen(true);
+            m.begin(g);
+            for (int i = 0; i < 4; i++) {
+                float ang = 0.3f + i * 0.85f + 0.4f * M.sin((int) (game.time * 18) * 1.3f + i), r = (34 + 22 * M.hash(seed + i + (int) (game.time * 18))) * burn;
+                bolt(m, x, y - 4, x + M.cos(ang) * r, y - 4 - M.sin(ang) * r, seed + i * 5 + (int) (game.time * 18), 9, 2.4f, M.alpha(0xFF9AF4FF, burn));
+            }
+            m.end();
+            g.lumen(false);
+        }
+    }
+
     // ---------------------------------------------------------------- 光带
 
     private static final int RIB = 60;
@@ -890,7 +1112,7 @@ final class Gear {
     private void rails(Gfx g, View v, float left, float right) {
         for (int i = 0; i < game.road.size; i++) {
             Road.Slab s = game.road.get(i);
-            if (s.kind != Road.RAIL) continue;
+            if (s.kind != Road.RAIL || s.seed < 0) continue; // 锚链由渡雷号自己画
             float l = Math.max(s.x0 - 40, v.camX + left - 40), r = Math.min(s.x1 + 40, v.camX + right + 40);
             if (r <= l) continue;
             for (int k = 0; k < RIB; k++) {

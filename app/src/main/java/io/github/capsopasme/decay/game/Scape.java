@@ -480,7 +480,7 @@ final class Scape {
             for (int kind = Road.ISLE; kind >= Road.HILL; kind--) for (int i = 0; i < road.size; i++) { // 先浮台后山地
                 Road.Slab s = road.get(i);
                 float x0 = v.sx(s.x0, 0), x1 = v.sx(s.x1, 0);
-                if (x1 < left - 300 || x0 > right + 300 || s.kind != kind) continue;
+                if (x1 < left - 300 || x0 > right + 300 || s.kind != kind || s.seed < 0) continue;
                 if (kind == Road.ISLE) land.isle(g, v, painted(), s, gloom);
                 else land.hill(g, v, painted(), s, left, right, origin, gloom);
             }
@@ -490,7 +490,7 @@ final class Scape {
         for (int i = 0; i < road.size; i++) {
             Road.Slab s = road.get(i);
             float x0 = v.sx(s.x0, 0), x1 = v.sx(s.x1, 0);
-            if (x1 < left - 300 || x0 > right + 300 || s.kind != Road.ISLE) continue;
+            if (x1 < left - 300 || x0 > right + 300 || s.kind != Road.ISLE || s.seed < 0) continue;
             isle(v, s);
         }
         near(g, 0);

@@ -139,6 +139,7 @@ final class Arms implements Combat.Hooks {
         Runner h = game.hero;
         for (Mob m : game.mobs) if (m.live && m.x - h.x > -60 && m.x - m.reach() - h.x < reach && Math.abs(m.midY() - h.y - 74) < 170) return true;
         for (Peril p : game.perils) if (p.live && p.kind == Peril.FIRE && !p.back && p.x > h.x && p.x < h.x + reach && Math.abs(p.y - h.y - 70) < 110) return true;
+        for (Peril p : game.perils) if (p.live && p.kind == Peril.PUPPET && p.age >= p.wind && p.x > h.x && p.x < h.x + reach) return true;
         Titan b = game.titan;
         return game.boss() && b.open() && b.x - b.girth() - h.x < reach && Math.abs(b.y - h.y - 80) < b.girth() + 80;
     }
@@ -458,6 +459,14 @@ final class Arms implements Combat.Hooks {
             if (dx - m.reach() > front || dx + m.reach() < -back || Math.abs(m.midY() - h.y - 74) > TALLNESS[n]) continue;
             game.strike(m, EDGE_HURT[n], false);
             game.knack.gain(0.035f);
+            any = true;
+        }
+        for (Peril p : game.perils) { // 傀儡一刀断线，墨字墨影一刀斩散
+            if (!p.live || p.still || p.kind != Peril.PUPPET && p.kind != Peril.ECHO && p.kind != Peril.INK) continue;
+            if (p.age < p.wind || p.x < h.x - 40 || p.x - (p.kind == Peril.INK ? p.k : 0) > h.x + front) continue;
+            float mid = p.kind == Peril.ECHO ? p.y + p.trail.height(p.trail.now - p.delay) + 55 : p.y + (p.low + Math.min(p.high, p.low + 140)) / 2;
+            if (Math.abs(mid - h.y - 60) > 170) continue;
+            game.cut(p);
             any = true;
         }
         for (Peril p : game.perils) { // 火弹能一刀斩回去

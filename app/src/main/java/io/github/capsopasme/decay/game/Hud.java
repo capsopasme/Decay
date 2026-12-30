@@ -269,7 +269,7 @@ final class Hud {
         if (teach && !game.bossMode) lesson(g, m, w, h);
     }
 
-    /** 首领模式不计分，只记打了多久；五连战再点五颗晶看打到第几位 */
+    /** 首领模式不计分，只记打了多久；连战再点八颗晶看打到第几位 */
     private void timer(Gfx g, Mesh m, float l) {
         int tenths = Math.round(game.fought * 10);
         if (tenths != shownTenths) {

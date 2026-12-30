@@ -552,10 +552,10 @@ public final class Tune {
             case Cue.BOSS:
                 voice(boom, 0.7f, 0.95f, 0, 0.5f, 0);
                 voice(swell, 0.8f, 0.42f, 0, 0.5f, 0);
-                voice(growl, 0.85f + 0.12f * a, 0.5f, 0.3f, 0.5f, 0.9f);
+                voice(growl, a == 5 ? 1.2f : a == 6 ? 0.7f : a == 7 ? 1.34f : 0.85f + 0.12f * a, 0.5f, 0.3f, 0.5f, 0.9f);
                 break;
-            case Cue.ROAR:
-                voice(growl, a == 0 ? 1.7f : 0.85f + 0.16f * a, a == 0 ? 0.38f : 0.75f, 0.25f, 0.45f, 0);
+            case Cue.ROAR: // a 是首领号加一；后三位各有各的嗓门：偶师尖、空船沉、书吏哑
+                voice(growl, a == 0 ? 1.7f : a == 6 ? 1.36f : a == 7 ? 0.68f : a == 8 ? 1.5f : 0.85f + 0.16f * a, a == 0 ? 0.38f : 0.75f, 0.25f, 0.45f, 0);
                 if (a > 0) voice(boom, 1, 0.6f, 0, 0.4f, 0);
                 break;
             case Cue.PHASE:

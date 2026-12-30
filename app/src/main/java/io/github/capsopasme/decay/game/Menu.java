@@ -6,11 +6,13 @@ package io.github.capsopasme.decay.game;
  */
 final class Menu {
     static final int NONE = -1, RUN_MODE = 0, BOSS_MODE = 1, BACK = 2, AGAIN = 3, CARD = 10;
-    /** 每位对手的颜色：月蛾青、骸赤、天环金、甲皇青金石蓝、熔钟绯红、五连战紫 */
-    static final int[] ACCENT = {0xFF7AE8D4, 0xFFFF8A4A, 0xFFFFD27A, 0xFF6AB4FF, 0xFFFF5A62, 0xFFC8A0FF};
-    private static final String[] NAME = {"月 蛾", "骸", "天 环", "甲 皇", "熔 钟", "五连战"}, LINE = {"蚀日之翼", "熔骨之龙", "戴冠石面", "负日而行", "裂响之炉", "一口气，五位"};
+    /** 每位对手的颜色：月蛾青、骸赤、天环金、甲皇青金石蓝、熔钟绯红、偶师玫红、渡雷电青、书吏玉绿、连战紫 */
+    static final int[] ACCENT = {0xFF7AE8D4, 0xFFFF8A4A, 0xFFFFD27A, 0xFF6AB4FF, 0xFFFF5A62, 0xFFFF86C0, 0xFF9AF4FF, 0xFFA8E890, 0xFFC8A0FF};
+    private static final String[] NAME = {"月 蛾", "骸", "天 环", "甲 皇", "熔 钟", "偶 师", "渡 雷", "书 吏", "八连战"},
+            LINE = {"蚀日之翼", "熔骨之龙", "戴冠石面", "负日而行", "裂响之炉", "线在他手里", "驮雷的空船", "抄你的影子", "一口气，八位"};
     private static final int CARDS = Titan.KINDS + 1;
-    private static final float CARD_GAP = 18;
+    /** 挑对手：八位排成两排四列，连战单独占最右一整列 */
+    private static final float CARD_GAP = 16, CARD_TOP = 146, ROW = 262;
     private final float[] links = new float[24];
 
     private final Skim game;
@@ -43,15 +45,21 @@ final class Menu {
     }
 
     private float cardW() {
-        return Math.min(286, (game.width - game.safeLeft - game.safeRight - 56 - (CARDS - 1) * CARD_GAP) / CARDS);
+        return Math.min(232, (game.width - game.safeLeft - game.safeRight - 48 - 4 * CARD_GAP) / 5);
     }
 
     private float cardX(int i) {
-        float cw = cardW(), all = CARDS * cw + (CARDS - 1) * CARD_GAP, l = game.safeLeft + (game.width - game.safeLeft - game.safeRight - all) / 2;
-        return l + i * (cw + CARD_GAP) + cw / 2;
+        float cw = cardW(), all = 5 * cw + 4 * CARD_GAP, l = game.safeLeft + (game.width - game.safeLeft - game.safeRight - all) / 2;
+        return l + (i == Skim.RUSH ? 4 : i % 4) * (cw + CARD_GAP) + cw / 2;
     }
 
-    private static final float CARD_TOP = 150, CARD_H = 470;
+    private static float cardTop(int i) {
+        return i == Skim.RUSH ? CARD_TOP : CARD_TOP + (i / 4) * (ROW + CARD_GAP);
+    }
+
+    private static float cardH(int i) {
+        return i == Skim.RUSH ? ROW * 2 + CARD_GAP : ROW;
+    }
 
     private float backX() {
         return game.safeLeft + 112;
@@ -68,7 +76,7 @@ final class Menu {
                 return NONE;
             case Skim.SELECT:
                 if (Math.hypot((x - backX()) * 0.6f, y - 70) < 60) return BACK;
-                for (int i = 0; i < CARDS; i++) if (Math.abs(x - cardX(i)) < cardW() / 2 + 6 && y > CARD_TOP - 10 && y < CARD_TOP + CARD_H + 10) return CARD + i;
+                for (int i = 0; i < CARDS; i++) if (Math.abs(x - cardX(i)) < cardW() / 2 + CARD_GAP / 2 && y > cardTop(i) - CARD_GAP / 2 && y < cardTop(i) + cardH(i) + CARD_GAP / 2) return CARD + i;
                 return NONE;
             case Skim.WON:
             case Skim.OVER:
@@ -151,9 +159,9 @@ final class Menu {
         int beaten = 0;
         for (int i = 0; i < Titan.KINDS; i++) if (game.bestTime(i) > 0) beaten++;
         m.begin(g);
-        for (int i = 0; i < Titan.KINDS; i++) diamond(m, x + 402 + (i - 2) * 28, 566, 11, M.alpha(game.bestTime(i) > 0 ? ACCENT[i] : 0xFF6A5A80, a));
+        for (int i = 0; i < Titan.KINDS; i++) diamond(m, x + 402 + (i - (Titan.KINDS - 1) / 2f) * 22, 566, 10, M.alpha(game.bestTime(i) > 0 ? ACCENT[i] : 0xFF6A5A80, a));
         m.end();
-        if (beaten == Titan.KINDS && game.bestTime(Skim.RUSH) > 0) Hud.text(g, time(game.bestTime(Skim.RUSH)), x + 486, 574, 24, M.alpha(ACCENT[Skim.RUSH], a), Gfx.LEFT);
+        if (beaten == Titan.KINDS && game.bestTime(Skim.RUSH) > 0) Hud.text(g, time(game.bestTime(Skim.RUSH)), x + 504, 574, 24, M.alpha(ACCENT[Skim.RUSH], a), Gfx.LEFT);
     }
 
     // ---------------------------------------------------------------- 挑对手
@@ -167,43 +175,180 @@ final class Menu {
         m.end();
         Hud.text(g, "择 敌", w / 2, 100, 58, M.alpha(0xFFFFFFFF, a), Gfx.CENTER);
         Hud.text(g, "‹ 返回", backX(), 80, 30, M.alpha(0xF0FFFFFF, a), Gfx.CENTER);
-        float cw = cardW();
+        float cw = cardW(), pw = Math.min(cw, 210) * 0.84f;
         for (int i = 0; i < CARDS; i++) {
-            float k = M.smooth(0.04f * i, 0.36f + 0.06f * i, game.phaseAge), cx = cardX(i), top = CARD_TOP + 50 * (1 - k);
+            float k = M.smooth(0.03f * i, 0.34f + 0.045f * i, game.phaseAge), cx = cardX(i), top = cardTop(i) + 44 * (1 - k), h2 = cardH(i);
             if (k <= 0.01f) continue;
+            boolean rush = i == Skim.RUSH;
             int c = ACCENT[i];
             m.begin(g);
-            plaque(m, cx, top + CARD_H / 2, cw / 2, CARD_H / 2, M.alpha(c, 0.85f), k, 0);
+            plaque(m, cx, top + h2 / 2, cw / 2, h2 / 2, M.alpha(c, 0.85f), k, 0);
             m.end();
-            g.glow(cx, top + 165, cw * 0.62f, M.alpha(c, 0.30f * k), true);
-            portrait(g, i, cx, top + 170, cw, k);
+            if (rush) { // 八位的小像排成两列
+                for (int j = 0; j < Titan.KINDS; j++) {
+                    float px = cx + (j % 2 == 0 ? -0.23f : 0.23f) * cw, py = top + 68 + (j / 2) * 82;
+                    g.glow(px, py, 54, M.alpha(ACCENT[j], 0.24f * k), true);
+                    portrait(g, j, px, py, pw * 0.54f, k);
+                }
+            } else {
+                g.glow(cx, top + 92, cw * 0.56f, M.alpha(c, 0.30f * k), true);
+                portrait(g, i, cx, top + 96, pw, k);
+            }
+            float base = top + h2;
             m.begin(g);
-            rule(m, cx, top + 322, cw * 0.36f, c, k);
+            rule(m, cx, base - 92, cw * 0.36f, c, k);
             m.end();
-            Hud.text(g, NAME[i], cx, top + 376, 44, M.alpha(0xFFFFFFFF, k), Gfx.CENTER);
-            Hud.text(g, LINE[i], cx, top + 408, 20, M.alpha(M.mix(c, 0xFFFFFFFF, 0.4f), k), Gfx.CENTER);
+            Hud.text(g, NAME[i], cx, base - (rush ? 56 : 54), rush ? 40 : 34, M.alpha(0xFFFFFFFF, k), Gfx.CENTER);
+            Hud.text(g, LINE[i], cx, base - 32, 17, M.alpha(M.mix(c, 0xFFFFFFFF, 0.4f), k), Gfx.CENTER);
             int best = game.bestTime(i);
-            Hud.text(g, best > 0 ? "最快 " + time(best) : "尚未交手", cx, top + 448, 23, M.alpha(best > 0 ? 0xFFFFE6A8 : 0x90FFFFFF, k), Gfx.CENTER);
+            Hud.text(g, best > 0 ? "最快 " + time(best) : "尚未交手", cx, base - 9, 18, M.alpha(best > 0 ? 0xFFFFE6A8 : 0x90FFFFFF, k), Gfx.CENTER);
         }
     }
 
     /** 立绘：游戏里同一套拆件，摆个静的架势，轻轻浮着 */
     private void portrait(Gfx g, int which, float x, float y, float cw, float a) {
         Puppet p = game.puppet;
-        float bob = 4 * M.sin(clock * 1.6f + which * 1.7f);
-        if (which == 0) moth(g, p, x, y + 6 + bob, cw / 15.0f, a);
-        else if (which == 1) wyrm(g, p, x - cw * 0.06f, y + 4 + bob, cw / 9.6f, a);
-        else if (which == 2) ring(g, p, x, y - 6 + bob, cw / 14.5f, a);
-        else if (which == 3) scarab(g, p, x + cw * 0.04f, y + 4 + bob, cw / 22f, a);
-        else if (which == 4) bell(g, p, x + cw * 0.05f, y + 16 + bob, cw / 14.6f, a);
-        else {
-            g.glow(x, y, cw * 0.55f, M.alpha(0x50C8A0FF, a), false);
-            moth(g, p, x, y - 112 + bob, cw / 31f, a);
-            wyrm(g, p, x - cw * 0.20f, y - 24 - bob, cw / 22f, a);
-            ring(g, p, x + cw * 0.14f, y + 22 + bob, cw / 40f, a);
-            scarab(g, p, x - cw * 0.08f, y + 86 - bob, cw / 40f, a);
-            bell(g, p, x + cw * 0.16f, y + 122 + bob, cw / 30f, a);
+        float bob = 3 * M.sin(clock * 1.6f + which * 1.7f);
+        if (which == Titan.MOTH) moth(g, p, x, y + 4 + bob, cw / 15.0f, a);
+        else if (which == Titan.WYRM) wyrm(g, p, x - cw * 0.06f, y + 4 + bob, cw / 9.6f, a);
+        else if (which == Titan.RING) ring(g, p, x, y - 6 + bob, cw / 14.5f, a);
+        else if (which == Titan.SCARAB) scarab(g, p, x + cw * 0.04f, y + 4 + bob, cw / 22f, a);
+        else if (which == Titan.BELL) bell(g, p, x + cw * 0.05f, y + 12 + bob, cw / 14.6f, a);
+        else if (which == Titan.PUPPETEER) puppeteer(g, p, x, y - 4 + bob, cw / 11.6f, a);
+        else if (which == Titan.SHIP) airship(g, p, x + cw * 0.03f, y + 22 + bob, cw / 12.6f, a);
+        else scribe(g, p, x, y + 6 + bob, cw / 9.6f, a);
+    }
+
+    private void puppeteer(Gfx g, Puppet p, float x, float y, float k, float a) {
+        g.glow(x, y, k * 5, M.alpha(0x60702050, a), false);
+        p.begin(g, Puppet.PUPPETEER, x, y, k);
+        p.alpha = a;
+        p.reach(0.82f, 1.05f, 2.3f, 2.3f, 1.84f, 1.70f, -1);
+        float ex = p.ex, ey = p.ey, hx = p.hx, hy = p.hy;
+        p.bone(ChiefArt.P_UPPER_R, 0.82f, 1.05f, ex, ey, 0.72f, false);
+        p.bone(ChiefArt.P_FORE_R, ex, ey, hx, hy, 0.72f, false);
+        float tilt = -0.2f + 0.1f * M.sin(clock * 1.1f);
+        p.push();
+        p.at(hx - 1.15f * M.sin(tilt), hy + 1.15f * M.cos(tilt), tilt);
+        p.put(ChiefArt.P_CROSS, 0.9f);
+        p.pop();
+        p.push();
+        p.at(hx, hy, -0.5f);
+        p.put(ChiefArt.P_FIST, 0.8f);
+        p.pop();
+        p.push();
+        p.at(-0.09f, -1.24f, 0, 0.92f, 0.92f);
+        p.put(ChiefArt.P_SKIRT);
+        p.pop();
+        p.push();
+        p.at(0, 1.40f, 0);
+        p.put(ChiefArt.P_TORSO);
+        p.pop();
+        p.push();
+        p.at(0.02f, 1.33f, 0.07f * M.sin(clock * 1.6f));
+        p.put(ChiefArt.P_SMILE);
+        float mx = p.sx(0, 0.75f), my = p.sy(0, 0.75f);
+        p.pop();
+        p.reach(-0.80f, 1.02f, -2.5f, 0.35f, 1.84f, 1.70f, 1);
+        float ax = p.ex, ay = p.ey, bx = p.hx, by = p.hy;
+        p.bone(ChiefArt.P_UPPER_L, -0.80f, 1.02f, ax, ay, 1, false);
+        p.bone(ChiefArt.P_FORE_L, ax, ay, bx, by, 1, false);
+        p.push();
+        p.at(bx, by, -0.28f);
+        p.put(ChiefArt.P_CLAW);
+        float tx = p.sx(-0.32f, -1.5f), ty = p.sy(-0.32f, -1.5f);
+        p.pop();
+        p.end();
+        Mesh m = game.mesh.begin(g);
+        for (int i = 0; i < 3; i++) m.line(tx + i * k * 0.35f, ty, tx + i * k * 0.35f - 6, ty + k * (2.2f + 0.4f * i), 1.2f, M.alpha(0xB0E6DAFF, a));
+        m.end();
+        g.glow(mx, my, k * 0.8f, M.alpha(0x90C8A8FF, a), true);
+    }
+
+    private void airship(Gfx g, Puppet p, float x, float y, float k, float a) {
+        g.glow(x, y - k, k * 5.5f, M.alpha(0x50204870, a), false);
+        p.begin(g, Puppet.SHIP, x, y, k);
+        p.alpha = a;
+        p.push();
+        p.at(-0.35f, 0.62f, 0);
+        p.put(ChiefArt.A_SAIL);
+        p.pop();
+        p.push();
+        p.at(2.75f, 0.70f, 0);
+        p.put(ChiefArt.A_SAIL2);
+        p.pop();
+        p.push();
+        p.at(4.35f, -0.06f, -clock * 1.4f);
+        p.at(0, 0, 0, 0.8f, 0.8f);
+        p.put(ChiefArt.A_WHEEL, 0.9f);
+        p.pop();
+        p.push();
+        p.at(-2.55f, 0.80f, 0);
+        p.at(0, 0, 0, 0.74f, 0.74f);
+        p.put(ChiefArt.A_CORE);
+        p.pop();
+        p.put(ChiefArt.A_HULL);
+        float cx = p.sx(-2.55f, 1.72f), cy = p.sy(-2.55f, 1.72f);
+        for (int i = 0; i < 3; i++) {
+            p.push();
+            p.at(-1.55f + 1.9f * i, -0.16f, 0);
+            p.at(0, 0, 0, 0.56f, 0.56f);
+            p.put(ChiefArt.A_GUN);
+            p.pop();
         }
+        p.push();
+        p.at(-4.22f, 0.52f, 0);
+        p.at(0, 0, 0, 1.12f, 1.12f);
+        p.put(ChiefArt.A_HEAD);
+        float ex = p.sx(-0.66f, 0.20f), ey = p.sy(-0.66f, 0.20f);
+        p.pop();
+        p.push();
+        p.at(-3.05f, -0.86f, 0.1f * M.sin(clock * 1.9f));
+        p.at(0, 0, 0, 0.55f, 0.55f);
+        p.put(ChiefArt.A_ANCHOR, 0.94f);
+        p.pop();
+        p.end();
+        g.glow(cx, cy, k * 1.3f, M.alpha(0x905AE4FF, a), true);
+        g.glow(ex, ey, k * 0.45f, M.alpha(0xD08AF4FF, a), true);
+    }
+
+    private void scribe(Gfx g, Puppet p, float x, float y, float k, float a) {
+        g.glow(x, y - k, k * 4, M.alpha(0x50106050, a), false);
+        p.begin(g, Puppet.SCRIBE, x, y, k);
+        p.alpha = a;
+        p.push();
+        p.at(0.85f, 1.15f, 0.72f);
+        p.at(0, 0, 0, 0.56f, 0.56f);
+        p.put(ChiefArt.S_SLEEVE, 0.7f);
+        p.pop();
+        p.push();
+        p.at(1.62f, 0.04f, 0.55f);
+        p.put(ChiefArt.S_PALM, 0.8f);
+        p.pop();
+        p.push();
+        p.at(-0.02f, -0.72f, 0);
+        p.put(ChiefArt.S_SKIRT);
+        p.pop();
+        p.push();
+        p.at(0, 1.78f, 0);
+        p.put(ChiefArt.S_ROBE);
+        p.pop();
+        p.push();
+        p.at(0.02f, 1.46f, 0.05f * M.sin(clock * 1.4f));
+        p.put(ChiefArt.S_HOOD);
+        float fx = p.sx(-0.16f, 0.92f), fy = p.sy(-0.16f, 0.92f);
+        p.pop();
+        p.push();
+        p.at(2.24f, 0.06f, 0.1f);
+        p.at(0, 0, 0, 0.6f, 0.6f);
+        p.put(ChiefArt.S_BOOK);
+        p.pop();
+        p.push();
+        p.at(-2.05f, 0.42f, 0.08f * M.sin(clock * 1.6f));
+        p.put(ChiefArt.S_QHAND);
+        p.pop();
+        p.end();
+        g.glow(fx, fy, k * 0.7f, M.alpha(0xB0B8FFE8, a), true);
     }
 
     private void scarab(Gfx g, Puppet p, float x, float y, float k, float a) {

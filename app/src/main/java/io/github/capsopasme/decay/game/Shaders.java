@@ -8,8 +8,8 @@ public final class Shaders {
     /** 每个着色器的浮点参数名与长度、贴图参数名 */
     public static final String[][] FLOATS = {{"res:2", "time:1", "scroll:1", "sun:2", "eclipse:1", "grow:1", "tone:3"},
             {"origin:2", "cell:1", "time:1", "size:2", "gain:1"},
-            {"size:2", "time:1", "stir:1", "axes:4", "lamp:4", "warm:1", "melt:1"},
-            {"size:2", "time:1", "layer:1", "axes:4", "lamp:4", "warm:1", "melt:1"},
+            {"size:2", "time:1", "stir:1", "axes:4", "lamp:4", "warm:1", "melt:1", "ink:1"},
+            {"size:2", "time:1", "layer:1", "axes:4", "lamp:4", "warm:1", "melt:1", "ink:1"},
             {"c:2", "r:1", "u:1", "time:1"},
             {"res:2", "dark:1", "eye:2", "gloom:1", "pool:4"},
             {"size:2", "seed:1", "ledge:1", "open:2", "mist:1"},
@@ -114,6 +114,7 @@ public final class Shaders {
                     + "uniform float4 lamp;\n"
                     + "uniform float warm;\n"
                     + "uniform float melt;\n"
+                    + "uniform float ink;\n"
                     + "half4 main(float2 p) {\n"
                     + "  half4 c = tex.eval(p);\n"
                     + "  if (c.a < 0.01) return half4(0.0);\n"
@@ -140,6 +141,7 @@ public final class Shaders {
                     + "  col = mix(col, float3(0.46,0.32,0.82), rim*0.22);\n"
                     + "  float burn = 1.0 - smoothstep(0.0, 0.40, thick*1.6 + n0*0.45 - (eat*1.25 - 0.20));\n"
                     + "  col = mix(col, mix(float3(0.56,0.28,1.00), float3(0.93,0.84,1.00), burn*burn), clamp(burn, 0.0, 1.0) * smoothstep(0.02, 0.22, eat) * 0.85);\n"
+                    + "  if (ink > 0.0) col = mix(col, mix(float3(0.015,0.075,0.085), float3(0.45,1.0,0.82), clamp(0.06 + 0.5*smoothstep(0.66, 0.9, n0) + step(1.5, ink), 0.0, 1.0)), min(ink, 1.0));\n"
                     + "  return half4(clamp(col, 0.0, 1.0)*al, al);\n"
                     + "}\n",
             // ---- 魂体：体积图给出法线和厚度，残日作主光、披风的紫辉作补光，体内有随视差流动的魂火，
@@ -154,6 +156,7 @@ public final class Shaders {
                     + "uniform float4 lamp;\n"
                     + "uniform float melt;\n"
                     + "uniform float warm;\n"
+                    + "uniform float ink;\n"
                     + "half4 main(float2 p) {\n"
                     + "  half4 c = tex.eval(p);\n"
                     + "  if (c.a < 0.01) return half4(0.0);\n"
@@ -186,6 +189,7 @@ public final class Shaders {
                     + "  col *= mix(0.55, 1.0, smoothstep(0.0, 0.16, thick));\n"
                     + "  col = mix(col, float3(0.150,0.125,0.240), 0.42*layer);\n"
                     + "  al *= mix(0.88, 1.0, smoothstep(0.05, 0.5, thick));\n"
+                    + "  if (ink > 0.0) col = mix(col, mix(float3(0.015,0.075,0.085), float3(0.45,1.0,0.82), clamp(max(smoothstep(0.30, 0.85, fres), 1.0 - smoothstep(0.03, 0.20, thick)) + step(1.5, ink), 0.0, 1.0)), min(ink, 1.0));\n"
                     + "  return half4(clamp(col, 0.0, 1.0)*al, al);\n"
                     + "}\n",
             // ---- 墨莲：以施术者为心、向四面八方绽开的一朵墨莲。三重瓣，外重就是冲击波的波前

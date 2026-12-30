@@ -119,7 +119,7 @@ public final class Skim implements Runner.Events, Course.Host, Mob.Host {
         form = new Form(assets.noise);
         puppet = new Puppet(loader);
         scape = new Scape(assets, loader);
-        titans = new Titan[]{new Moth(this), new Wyrm(this), new Colossus(this), new Scarab(this), new Bell(this)};
+        titans = new Titan[]{new Moth(this), new Wyrm(this), new Colossus(this), new Scarab(this), new Bell(this), new Puppeteer(this), new Airship(this), new Scribe(this)};
         titan = titans[0];
         ride = new Ride(this);
         knack = new Knack(this);
@@ -494,10 +494,10 @@ public final class Skim implements Runner.Events, Course.Host, Mob.Host {
 
     // ---------------------------------------------------------------- 首领模式
 
-    /** 单挑五位里的哪一位，或者 RUSH：五位连着打 */
+    /** 单挑八位里的哪一位，或者 RUSH：八位连着打 */
     static final int RUSH = Titan.KINDS;
-    /** 每位头目配的天地：月蛾在荧林的夜里，骸在霜境，天环在镜海的黄昏，甲皇在赤砂遗都，熔钟在熔炉深渊 */
-    static final int[] ARENA = {Biome.GLOW, Biome.FROST, Biome.MIRROR, Biome.DUNES, Biome.FORGE};
+    /** 每位头目配的天地：月蛾在荧林的夜里，骸在霜境，天环在镜海的黄昏，甲皇在赤砂遗都，熔钟在熔炉深渊，偶师在灯城的夜戏里，渡雷在坠云港，书吏在禁页书库 */
+    static final int[] ARENA = {Biome.GLOW, Biome.FROST, Biome.MIRROR, Biome.DUNES, Biome.FORGE, Biome.CITY, Biome.DOCK, Biome.LIBRARY};
 
     boolean bossMode;
     int pick, round;
@@ -515,7 +515,7 @@ public final class Skim implements Runner.Events, Course.Host, Mob.Host {
 
     /** 存用时的键。"boss3" 是以前三连战的成绩，不能让新头目认走 */
     private static String saveKey(int which) {
-        return which == RUSH ? "rush5" : "boss" + (which < 3 ? which : which + 1);
+        return which == RUSH ? "rush8" : "boss" + (which < 3 ? which : which + 1); // 连战换了位数，成绩另记
     }
 
     void startBoss(int which) {
@@ -859,6 +859,8 @@ public final class Skim implements Runner.Events, Course.Host, Mob.Host {
             p.seed = rng.next();
             p.live = true;
             p.passed = p.back = p.still = p.foe = false;
+            p.trail = null;
+            p.delay = p.drift = 0;
             return p;
         }
         return null;
@@ -923,9 +925,41 @@ public final class Skim implements Runner.Events, Course.Host, Mob.Host {
             }
             float was = p.age;
             p.age += dt;
-            p.x += p.vx * dt;
-            p.y += p.vy * dt;
+            if (p.follows() && p.age < p.wind) { // 还没放出来：贴着人走
+                p.drift = hero.pace;
+                p.x = hero.x + p.seed;
+                float g = road.hill(p.x);
+                if (g > Road.NONE) p.y = g;
+            } else {
+                p.x += p.vx * dt;
+                p.y += p.vy * dt;
+            }
             switch (p.kind) {
+                case Peril.FLAT:
+                case Peril.PUPPET:
+                case Peril.INK:
+                case Peril.ECHO: {
+                    float g = road.hill(p.x);
+                    if (g > Road.NONE) p.y = g;
+                    float rel = hero.pace - p.vx; // 离打到人还有多久：提醒的那一声照着这个响
+                    float due = p.wind + (p.seed - 34) / Math.max(200, rel) - READY;
+                    if (p.note != 1 && was < due && p.age >= due) tune.play(Cue.TICK, p.kind == Peril.PUPPET ? 1 : p.low > 40 ? 0 : 1);
+                    if (p.age > 8 || p.x > hero.x + 2600) p.live = false;
+                    break;
+                }
+                case Peril.ANCHOR:
+                case Peril.POOL:
+                    if (was < p.wind && p.age >= p.wind) {
+                        jolt(p.kind == Peril.ANCHOR ? 0.8f : 0.3f, p.kind == Peril.ANCHOR ? 3 : 1);
+                        tune.play(Cue.SHOCK, 0);
+                        if (p.kind == Peril.ANCHOR) {
+                            float g = road.hill(p.x);
+                            fx.dust(p.x, g > Road.NONE ? g : p.y, 1, 0);
+                            fx.ring(p.x, g > Road.NONE ? g : p.y, 260);
+                        }
+                    }
+                    if (p.last > 0 && p.age > p.wind + p.last) p.live = false;
+                    break;
                 case Peril.BOULDER: {
                     float g = road.hill(p.x);
                     if (g > Road.NONE && p.y - Peril.ROCK_R < g + 30) p.y = g + Peril.ROCK_R;
@@ -994,7 +1028,7 @@ public final class Skim implements Runner.Events, Course.Host, Mob.Host {
                 default:
                     break;
             }
-            if (p.wind > 0.6f && p.kind != Peril.WAVE && was < p.wind - READY && p.age >= p.wind - READY) tune.play(Cue.TICK, p.kind == Peril.BEAM && p.low > 0 ? 0 : 1); // 就要到了：这一声到打着人，永远隔这么久
+            if (p.wind > 0.6f && p.kind != Peril.WAVE && !p.follows() && was < p.wind - READY && p.age >= p.wind - READY) tune.play(Cue.TICK, p.kind == Peril.BEAM && p.low > 0 ? 0 : 1); // 就要到了：这一声到打着人，永远隔这么久
             if (p.kind != Peril.BEAM && p.x < hero.x - 1100) p.live = false;
         }
     }
@@ -1134,10 +1168,11 @@ public final class Skim implements Runner.Events, Course.Host, Mob.Host {
                 }
                 cause = "peril" + p.kind + (p.kind == Peril.BEAM ? p.low < 20 ? "low" : "high" : "");
                 wounded();
-                if (p.kind == Peril.FIRE || p.kind == Peril.BOULDER) shatter(p, false);
+                if (p.kind == Peril.FIRE || p.kind == Peril.BOULDER || p.kind == Peril.PUPPET || p.kind == Peril.INK || p.kind == Peril.ECHO) shatter(p, false);
                 return;
             }
             // 贴着身子过去的。扫过来的那种要等它扫完了大半还没挨着，才算躲过
+            if (p.kind == Peril.POOL && p.x > hero.x - p.k) continue;
             if (!p.passed && (p.kind == Peril.BEAM ? p.age >= p.wind + p.last * 0.6f : b[0] + b[2] < (hero.x - 20) * 2)) {
                 p.passed = true;
                 float near = Math.max(b[1] - hi, lo - b[3]);
@@ -1309,6 +1344,41 @@ public final class Skim implements Runner.Events, Course.Host, Mob.Host {
     void shatter(Peril p, boolean cheer) {
         p.live = false;
         float x = p.x, y = p.y;
+        if (p.kind == Peril.FLAT) {
+            for (Peril q : perils) if (q.live && q.kind == Peril.FLAT && Math.abs(q.x - x) < 8) q.live = false;
+            motes.burst(Motes.CHIP, x, y + 150, 30, 900, hero.vx * 0.9f, 22, 1.0f, 0xFF6A5A58, 0xFF2A2024);
+            motes.burst(Motes.CHIP, x, y + 420, 24, 760, hero.vx * 0.9f, 18, 1.0f, 0xFF8A7E86, 0xFF3A3040);
+            motes.burst(Motes.SPARK, x, y + 260, 18, 820, hero.vx * 0.9f, 4.5f, 0.55f, 0xFFD8C8F0, 0xFFFFF0E0);
+            jolt(0.5f, 2);
+            if (cheer) {
+                bonus += 10;
+                tune.play(Cue.SMASH, 0);
+            }
+            return;
+        }
+        if (p.kind == Peril.PUPPET) { // 线一断，散了架
+            y += p.low + 60;
+            motes.burst(Motes.CHIP, x, y, 16, 620, hero.vx * 0.9f, 13, 0.9f, 0xFF4A4458, 0xFF1C1828);
+            motes.burst(Motes.SPARK, x, y + 40, 12, 700, hero.vx * 0.9f, 3.5f, 0.5f, 0xFFFFF4FF, 0xFFC8B0FF);
+            motes.ring(x, y, 110, 0.3f, 7, hero.vx * 0.9f, 0xFFE0D0FF);
+            jolt(0.25f, 1);
+            if (cheer) {
+                bonus += 8;
+                tune.play(Cue.SMASH, 0);
+            }
+            return;
+        }
+        if (p.kind == Peril.INK || p.kind == Peril.ECHO) { // 墨溅开
+            y += p.kind == Peril.INK ? (p.low + p.high) / 2 : p.trail.height(p.trail.now - p.delay) + 60;
+            motes.burst(Motes.CHIP, x, y, 20, 700, hero.vx * 0.9f, 12, 0.8f, 0xFF241838, 0xFF0A0614);
+            motes.burst(Motes.GLOW, x, y, 10, 500, hero.vx * 0.9f, 8, 0.6f, 0xFF8A6CFF, 0xFFC8B0FF);
+            jolt(0.22f, 1);
+            if (cheer) {
+                bonus += 6;
+                tune.play(Cue.SMASH, 0);
+            }
+            return;
+        }
         if (p.kind == Peril.THORN) y += 34;
         else if (p.kind == Peril.GATE) y += 100;
         else if (p.kind == Peril.BALL) {
@@ -1328,6 +1398,12 @@ public final class Skim implements Runner.Events, Course.Host, Mob.Host {
 
     void strike(Mob m, int hurt) {
         strike(m, hurt, false);
+    }
+
+    /** 一刀斩断傀儡、墨字墨影：线和墨都连着主人，断了他也疼 */
+    void cut(Peril p) {
+        shatter(p, true);
+        if (boss()) titan.hit(p.kind == Peril.PUPPET ? 16 : 10, titan.x - titan.girth() * 0.5f, titan.y);
     }
 
     /** light：一根千本那样的小擦碰，只闪一下，不顿帧也不震 */
@@ -1796,7 +1872,7 @@ public final class Skim implements Runner.Events, Course.Host, Mob.Host {
     /** 测试用：叫一样东西出来 */
     public void summon(String what) {
         if (what == null) return;
-        if (what.startsWith("mode")) { // mode0..4 单挑，mode5 五连战
+        if (what.startsWith("mode")) { // mode0..7 单挑，mode8 八连战
             boolean bot = auto;
             startBoss(what.charAt(4) - '0');
             auto = bot;

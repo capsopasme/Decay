@@ -612,6 +612,8 @@ final class HeroBody {
         /** 瞬影留下的那一道：手脚俱全、原样立着，然后碎成墨 */
         boolean whole;
         int tint;
+        /** 见 {@link Soul#ink} */
+        float ink;
     }
 
     void capture(Ghost ghost, Rig rig, int tint) {
@@ -628,11 +630,13 @@ final class HeroBody {
             float melt = soul.melt, u = ghost.age / ghost.life;
             soul.melt = 0.10f + 0.86f * u;
             int c = M.alpha(ghost.tint, 1 - 0.35f * u);
+            soul.ink = ghost.ink;
             robe.mesh(g, v, as, soul, ghost.cape, ghost.face, c, 1);
             limbs = true;
             body(g, v, ghost.rig, false, c, 1 - 0.35f * u);
             limbs = false;
             soul.melt = melt;
+            soul.ink = 0;
             return;
         }
         robe.mesh(g, v, as, soul, ghost.cape, ghost.face, M.alpha(ghost.tint, alpha), 1);

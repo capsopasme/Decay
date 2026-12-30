@@ -4,6 +4,10 @@ package io.github.capsopasme.decay.game;
 final class Peril {
     /** 地上长出来的红晶（跳；最高那种要翻）；倒挂的悬晶（滑）；摆锤；滚石（跳）；火弹；横扫的光（低的跳、高的滑）；贴地的震波（跳）；天上砸下来的火柱（落地还留着刺，跳）；滚过来的月亮（翻）；熔钟震出来的声环（低的跳、高的滑） */
     static final int THORN = 0, GATE = 1, BALL = 2, BOULDER = 3, FIRE = 4, BEAM = 5, SHOCK = 6, PILLAR = 7, MOON = 8, WAVE = 9;
+    /** 压过来的布景板（note：0 窗下半截，1 窗上头，2 门）；提线的傀儡（note：0 走地的，1 悬空的）；抛下来的船锚；写出来的墨字；照着人重演的墨影；漫开的墨池 */
+    static final int FLAT = 10, PUPPET = 11, ANCHOR = 12, INK = 13, ECHO = 14, POOL = 15;
+    /** 布景板上的窗：台沿和楣梁离地多高；门洞多高；板子多高 */
+    static final float SILL = 136, LINTEL = 404, DOOR = 88, FLAT_TOP = 720;
     /** 滚过来的月亮有多大：一跳过不去 */
     static final float MOON_R = 134;
 
@@ -20,9 +24,12 @@ final class Peril {
     float drift;
     /** 冻住的、碎了的不伤人 */
     boolean still;
+    /** 墨影重演的那一段、晚几秒 */
+    Trail trail;
+    float delay;
 
     /** 火弹的几种模样（写在 last 里）：火球、余烬蛾、刃波、骨矛、轮刃、墨团、甲皇推过来的小太阳 */
-    static final float BALLFIRE = 0, EMBERMOTH = 1, CRESCENT = 2, SPEAR = 3, CHAKRAM = 4, SHADE = 5, SUNBALL = 6, MAGMA = 7;
+    static final float BALLFIRE = 0, EMBERMOTH = 1, CRESCENT = 2, SPEAR = 3, CHAKRAM = 4, SHADE = 5, SUNBALL = 6, MAGMA = 7, CANNON = 8, CROSS = 9, LEAF = 10;
 
     static final float[] THORN_W = {38, 66, 104, 56, 46}, THORN_H = {76, 98, 108, 150, 312};
     static final float GATE_W = 88, GATE_LOW = 66, GATE_TOP = 360, CHAIN = 330, SWAY = 0.95f, BALL_R = 52, ROCK_R = 56;
@@ -30,6 +37,16 @@ final class Peril {
     /** 摆锤：note 是挂得多高 */
     float angle(float s) {
         return SWAY * M.sin((age + s) * 2.3f + seed * M.TAU);
+    }
+
+    /** 先跟着人走、到点才自己动的那几样 */
+    boolean follows() {
+        return kind == FLAT || kind == PUPPET || kind == INK || kind == ECHO;
+    }
+
+    /** s 秒后那几样在哪儿：没出手的时候还贴着人走，drift 是他的快慢，vx 是出手以后自己的快慢 */
+    float ahead(float s) {
+        return age < wind ? x + drift * (wind - age) + vx * (age + s - wind) : x + vx * s;
     }
 
     /**
@@ -98,6 +115,31 @@ final class Peril {
                 set(o, cx - 26, g + low, cx + 26, g + high);
                 return true;
             }
+            case FLAT:
+            case PUPPET:
+            case INK: {
+                if (at < wind) return false;
+                float cx = ahead(s), g = road.hill(cx), half = kind == INK ? k : kind == FLAT ? 34 : 28;
+                if (g <= Road.NONE) g = y;
+                set(o, cx - half, g + low, cx + half, g + high);
+                return true;
+            }
+            case ECHO: {
+                if (at < wind) return false;
+                float cx = ahead(s), g = road.hill(cx), then = trail.now + s - delay, h = trail.height(then);
+                if (g <= Road.NONE) g = y;
+                set(o, cx - 20, g + h + 4, cx + 20, g + h + trail.tall(then) - 8);
+                return true;
+            }
+            case ANCHOR:
+            case POOL: {
+                if (at < wind || last > 0 && at > wind + last) return false;
+                float cx = age < wind ? x + drift * (wind - age) : x, g = road.hill(cx); // 锚没落地之前跟着人走
+                if (g <= Road.NONE) g = y;
+                if (kind == ANCHOR) set(o, cx - 42, g - 20, cx + 42, g + 118);
+                else set(o, cx - k, g - 60, cx + k, g + 34);
+                return true;
+            }
             default:
                 return false;
         }
@@ -112,6 +154,6 @@ final class Peril {
 
     /** 打得碎的 */
     boolean brittle() {
-        return kind != BEAM && kind != PILLAR && kind != SHOCK;
+        return kind != BEAM && kind != PILLAR && kind != SHOCK && kind != ANCHOR && kind != POOL;
     }
 }

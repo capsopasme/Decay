@@ -321,6 +321,7 @@ final class GlShaders {
                     + "uniform mediump float u_warm;\n"
                     + "uniform mediump float u_melt;\n"
                     + "const mediump vec3 K_CLOTH = vec3(0.55825, -0.61806, 0.54828);\n"
+                    + "uniform mediump float u_ink;\n"
                     + "void main() {\n"
                     + "  highp vec2 p = v_uv;\n"
                     + "  mediump vec4 c = texture(u_tex, p * u_invTex);\n"
@@ -352,6 +353,7 @@ final class GlShaders {
                     + "    mediump float burn = 1.0 - smoothstep(0.0, 0.40, thick * 1.6 + n0 * 0.45 - (eat * 1.25 - 0.20));\n"
                     + "    col = mix(col, mix(vec3(0.56,0.28,1.00), vec3(0.93,0.84,1.00), burn * burn), clamp(burn, 0.0, 1.0) * smoothstep(0.02, 0.22, eat) * 0.85);\n"
                     + "  }\n"
+                    + "  if (u_ink > 0.0) col = mix(col, mix(vec3(0.015,0.075,0.085), vec3(0.45,1.0,0.82), clamp(0.06 + 0.5 * smoothstep(0.66, 0.9, n0) + step(1.5, u_ink), 0.0, 1.0)), min(u_ink, 1.0));\n"
                     + "  outColor = vec4(clamp(col, 0.0, 1.0) * al, al) * v_col;\n"
                     + "}\n",
 
@@ -370,6 +372,7 @@ final class GlShaders {
                     + "uniform mediump float u_melt;\n"
                     + "const mediump vec3 K_SOUL = vec3(0.60193, -0.62199, 0.50161);\n"
                     + "const mediump vec3 H_SOUL = vec3(0.34717, -0.35874, 0.86646);\n"
+                    + "uniform mediump float u_ink;\n"
                     + "void main() {\n"
                     + "  highp vec2 p = v_uv;\n"
                     + "  mediump vec4 c = texture(u_tex, p * u_invTex);\n"
@@ -408,6 +411,7 @@ final class GlShaders {
                     + "  col *= mix(0.55, 1.0, smoothstep(0.0, 0.16, thick));\n"
                     + "  col = mix(col, vec3(0.150,0.125,0.240), 0.42 * u_layer);\n"
                     + "  al *= mix(0.88, 1.0, smoothstep(0.05, 0.5, thick));\n"
+                    + "  if (u_ink > 0.0) col = mix(col, mix(vec3(0.015,0.075,0.085), vec3(0.45,1.0,0.82), clamp(max(smoothstep(0.30, 0.85, fres), 1.0 - smoothstep(0.03, 0.20, thick)) + step(1.5, u_ink), 0.0, 1.0)), min(u_ink, 1.0));\n"
                     + "  outColor = vec4(clamp(col, 0.0, 1.0) * al, al) * v_col;\n"
                     + "}\n",
 

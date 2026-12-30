@@ -5,7 +5,7 @@ package io.github.capsopasme.decay.game;
  * {@link #at} 逆时针为正。一只怪一张图集，一次画完，后画的盖在上头。整个轮廓先垫一圈偏移的亮边，深色的甲在夜色里也认得出。
  */
 final class Puppet {
-    static final int KNIGHT = 0, REAPER = 1, MOTH = 2, WYRM = 3, RING = 4, WRAITH = 5, PIG = 6, FISH = 7, SCARAB = 8, BELL = 9;
+    static final int KNIGHT = 0, REAPER = 1, MOTH = 2, WYRM = 3, RING = 4, WRAITH = 5, PIG = 6, FISH = 7, SCARAB = 8, BELL = 9, PUPPETEER = 10, FLATS = 11, SHIP = 12, SCRIBE = 13;
     private static final int VERTS = 2400, IDX = 7200;
     /** 亮边往左上错开多少（逻辑像素） */
     private static final float RIM_X = -1.8f, RIM_Y = -2.4f;
@@ -14,10 +14,11 @@ final class Puppet {
     private final int[] col = new int[VERTS], rimCol = new int[VERTS];
     private final short[] idx = new short[IDX];
     private int nv, ni;
-    private final Tex[] sheets = new Tex[PuppetArt.SHEETS.length + MobArt.SHEETS.length + TitanArt.SHEETS.length];
+    private final Tex[] sheets = new Tex[PuppetArt.SHEETS.length + MobArt.SHEETS.length + TitanArt.SHEETS.length + ChiefArt.SHEETS.length];
     /** 甲皇推的小太阳、熔钟的链子：不走骨架，单独两张 */
     final Tex sun, chain;
-    private final float[][][] tables = {PuppetArt.KNIGHT, PuppetArt.REAPER, PuppetArt.MOTH, PuppetArt.WYRM, PuppetArt.RING, MobArt.WRAITH, MobArt.PIG, MobArt.FISH, TitanArt.SCARAB, TitanArt.BELL};
+    private final float[][][] tables = {PuppetArt.KNIGHT, PuppetArt.REAPER, PuppetArt.MOTH, PuppetArt.WYRM, PuppetArt.RING, MobArt.WRAITH, MobArt.PIG, MobArt.FISH, TitanArt.SCARAB, TitanArt.BELL,
+        ChiefArt.PUPPETEER, ChiefArt.FLATS, ChiefArt.SHIP, ChiefArt.SCRIBE};
     private float[][] table;
     private Tex tex;
     private Gfx g;
@@ -30,12 +31,14 @@ final class Puppet {
 
     /** 整体：闪白、化掉几成、发怒几成、蓄力几成、不透明度 */
     float flash, melt, rage, charge, alpha = 1;
+    /** 整个身子浸进墨里几成（摹影书吏散场用） */
+    float soak;
     /** 轮廓外描一圈多宽的亮边：小怪身子深，夜景里靠它认出来 */
     float outline;
 
     Puppet(Assets.Loader l) {
-        int a = PuppetArt.SHEETS.length, b = a + MobArt.SHEETS.length;
-        for (int i = 0; i < sheets.length; i++) sheets[i] = l.load(i < a ? PuppetArt.SHEETS[i] : i < b ? MobArt.SHEETS[i - a] : TitanArt.SHEETS[i - b]);
+        int a = PuppetArt.SHEETS.length, b = a + MobArt.SHEETS.length, c = b + TitanArt.SHEETS.length;
+        for (int i = 0; i < sheets.length; i++) sheets[i] = l.load(i < a ? PuppetArt.SHEETS[i] : i < b ? MobArt.SHEETS[i - a] : i < c ? TitanArt.SHEETS[i - b] : ChiefArt.SHEETS[i - c]);
         sun = l.load("p_sun");
         chain = l.load("p_chain_t");
     }
@@ -50,7 +53,7 @@ final class Puppet {
         oy = y;
         a = d = k;
         b = c = e = f = 0;
-        flash = melt = rage = charge = outline = 0;
+        flash = melt = rage = charge = outline = soak = 0;
         alpha = 1;
         return this;
     }
@@ -141,7 +144,7 @@ final class Puppet {
 
     private int tint(float shade, float a) {
         float k = M.clamp(shade, 0, 1) * 255;
-        return M.alpha(0xFF000000, M.clamp(a * alpha, 0, 1)) | (int) k << 16 | (int) (k * (1 - 0.16f * rage)) << 8 | (int) (k * (1 - 0.20f * rage));
+        return M.alpha(0xFF000000, M.clamp(a * alpha, 0, 1)) | (int) (k * (1 - 0.93f * soak)) << 16 | (int) (k * (1 - 0.16f * rage) * (1 - 0.80f * soak)) << 8 | (int) (k * (1 - 0.20f * rage) * (1 - 0.77f * soak));
     }
 
     private int v(float x, float y, float s, float t, int k) {

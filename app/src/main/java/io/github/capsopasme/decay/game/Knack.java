@@ -232,6 +232,9 @@ final class Knack {
     }
 
     static float center(Peril p) {
+        if (p.kind == Peril.FLAT || p.kind == Peril.PUPPET) return p.y + Math.max(0, p.low) + 60;
+        if (p.kind == Peril.INK) return p.y + (p.low + p.high) / 2;
+        if (p.kind == Peril.ECHO) return p.y + p.trail.height(p.trail.now - p.delay) + 55;
         return p.kind == Peril.THORN ? p.y + 30 : p.kind == Peril.GATE ? p.y + 100 : p.kind == Peril.BALL ? p.y - Peril.CHAIN * M.cos(p.angle(0)) : p.y;
     }
 

@@ -2,7 +2,7 @@ package io.github.capsopasme.decay.game;
 
 /** 魂体材质：光照环境与各部件共用的着色参数。每画一个部件，先告诉它贴图在屏幕上的朝向，法线才转得对 */
 final class Soul {
-    private final float[] u = new float[14];
+    private final float[] u = new float[15];
     /** 近处 0，远侧 1：越远越沉、越淡 */
     static final float NEAR = 0, MID = 0.35f, FAR = 1;
 
@@ -12,6 +12,8 @@ final class Soul {
     float warm = 1;
     /** 0 凝实，1 化开 */
     float melt;
+    /** 0 照常上色，1 画成墨影：墨黑的身子，边上一圈青光（书吏描出来的那个他）；2 整个涂成青光，垫在墨影后头当描边 */
+    float ink;
     float time, layer;
     /** 画面此刻是不是左右翻着画的（主角朝左）：光永远从真实的那一侧来 */
     float side = 1;
@@ -36,7 +38,7 @@ final class Soul {
         out[o + 8] = warm;
     }
 
-    private final float[] cloth = new float[14];
+    private final float[] cloth = new float[15];
 
     /** 立绘上的布和皮子：保留原画的颜色和笔触，再打光。朝向先用 {@link #axes} 给好 */
     void paint(Gfx g, Tex noise, Tex tex, float flow, float stir, float[] xy, float[] uv, int[] colors, int verts,
@@ -47,6 +49,7 @@ final class Soul {
         cloth[3] = stir;
         System.arraycopy(u, 4, cloth, 4, 9);
         cloth[13] = melt;
+        cloth[14] = ink;
         g.shaded(Shaders.CLOTH, cloth, noise, tex, tex.vol, xy, uv, colors, verts, idx, count, false);
     }
 
@@ -56,6 +59,7 @@ final class Soul {
         u[2] = time;
         u[3] = layer;
         u[13] = melt;
+        u[14] = ink;
         g.shaded(Shaders.SOUL, u, noise, tex, tex.vol, xy, uv, colors, verts, idx, count, false);
     }
 }
