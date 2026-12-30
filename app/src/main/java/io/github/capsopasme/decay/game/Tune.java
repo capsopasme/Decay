@@ -1,7 +1,7 @@
 package io.github.capsopasme.decay.game;
 
 /**
- * 声音，全部现场合成，不带一个音频文件。四处天地各有一套和声和琴音，跑得越久鼓点越满；
+ * 声音，全部现场合成，不带一个音频文件。每处天地各有一套和声和琴音，跑得越久鼓点越满；
  * 头目来了换成急促的低音，骑上坐骑多一条旋律。捡光屑弹的是当下和弦里的音，所以怎么捡都不跑调。
  * 纯 Java：{@link #render} 由外头的音频线程来要数据，{@link #play} 随便哪个线程都能叫。
  */
@@ -53,7 +53,7 @@ public final class Tune {
     // ---------------------------------------------------------------- 乐器：开头一次做好
 
     private static final int KEYS = 8, KEY_LOW = 40, KEY_STEP = 7;
-    private float[][] keys, plucks, bells;
+    private float[][] keys, plucks, bells, reeds;
     private float[] bass, saw, kick, snare, hat, tom, rim, shaker, boom, whoosh, slash, thud, crack, glassy, swell, growl;
     private volatile boolean built;
     private final Rng rng = new Rng(2024);
@@ -64,11 +64,13 @@ public final class Tune {
         keys = new float[KEYS][];
         plucks = new float[KEYS][];
         bells = new float[KEYS][];
+        reeds = new float[KEYS][];
         for (int i = 0; i < KEYS; i++) {
             float f = hz(KEY_LOW + i * KEY_STEP);
             keys[i] = piano(f, 2.6f - 0.16f * i);
             plucks[i] = kalimba(f);
             bells[i] = bell(f);
+            reeds[i] = accordion(f);
         }
         bass = lowSaw(55, 0.075f);
         saw = lowSaw(220, 0.16f);
@@ -131,6 +133,25 @@ public final class Tune {
             out[i] = (float) (Math.sin(2 * Math.PI * f * t) * Math.exp(-5 * t) + 0.30 * Math.sin(2 * Math.PI * f * 2.003 * t) * Math.exp(-9 * t) + 0.22 * Math.sin(2 * Math.PI * f * 5.42 * t) * Math.exp(-26 * t)) * Math.min(1, i / 40f);
         }
         return level(out, 0.85f);
+    }
+
+    /** 手风琴：每个音两三片略微走音的簧，一推一收 */
+    private float[] accordion(float f) {
+        int n = (int) (RATE * 0.52f);
+        float[] out = new float[n];
+        for (int k = 1; k <= 8; k++) {
+            if (f * k > 9000) break;
+            float g = (k % 2 == 1 ? 1 : 0.55f) / (float) Math.pow(k, 1.25);
+            for (int s = -1; s <= 1; s++) {
+                double p = rng.next() * 6, w = 2 * Math.PI * f * k * (1 + s * 0.0038) / RATE;
+                for (int i = 0; i < n; i++, p += w) out[i] += g * (float) Math.sin(p);
+            }
+        }
+        for (int i = 0; i < n; i++) {
+            float t = i / (float) RATE;
+            out[i] *= Math.min(1, t / 0.022f) * (t < 0.22f ? 1 : (float) Math.exp(-9 * (t - 0.22f)));
+        }
+        return level(out, 0.55f);
     }
 
     /** 冰铃 */
@@ -304,8 +325,8 @@ public final class Tune {
     // ---------------------------------------------------------------- 谱子
 
     /** 每处天地：主音、快慢、四小节的和弦（根音和三个和弦音，相对主音的半音数）、旋律（相对主音，-99 不响） */
-    private static final int[] HOME = {62, 58, 66, 64, 67, 57, 55, 53, 60};
-    private static final float[] PACE = {118, 104, 112, 108, 114, 110, 100, 116, 92};
+    private static final int[] HOME = {62, 58, 66, 64, 67, 57, 55, 53, 60, 65};
+    private static final float[] PACE = {118, 104, 112, 108, 114, 110, 100, 116, 92, 122};
     private static final int[][][] CHORD = {
             {{0, 4, 7, 14}, {-5, 2, 7, 11}, {-3, 4, 9, 12}, {-7, 0, 5, 9}},
             {{0, 7, 11, 16}, {-3, 4, 7, 12}, {-7, 0, 4, 9}, {-5, 2, 5, 9}},
@@ -315,7 +336,8 @@ public final class Tune {
             {{0, 4, 7, 12}, {1, 5, 8, 13}, {-2, 5, 8, 10}, {0, 4, 7, 12}},
             {{0, 3, 7, 12}, {-4, 3, 8, 12}, {-7, 0, 5, 8}, {-2, 2, 5, 10}},
             {{0, 7, 12, 14}, {-2, 5, 10, 14}, {-4, 3, 7, 12}, {-5, 2, 7, 11}},
-            {{0, 3, 7, 14}, {2, 6, 9, 14}, {-4, 3, 7, 11}, {-5, -1, 2, 7}}};
+            {{0, 3, 7, 14}, {2, 6, 9, 14}, {-4, 3, 7, 11}, {-5, -1, 2, 7}},
+            {{0, 4, 7, 12}, {-7, 0, 5, 9}, {-5, 2, 7, 11}, {0, 4, 7, 12}}};
     private static final int[][] TUNE = {
             {16, -99, -99, 14, -99, 12, -99, 14, 16, -99, 19, -99, -99, -99, 14, -99, 12, -99, -99, 9, -99, 12, -99, 14, 16, -99, -99, 14, 12, -99, -99, -99,
                     16, -99, -99, 14, -99, 12, -99, 16, 19, -99, 21, -99, -99, -99, 19, -99, 17, -99, -99, 16, -99, 14, -99, 12, 14, -99, -99, -99, -99, -99, -99, -99},
@@ -339,8 +361,11 @@ public final class Tune {
                     19, -99, 22, -99, -99, -99, 19, 17, 15, -99, -99, 17, 19, -99, -99, -99, 17, -99, 15, -99, 14, -99, -99, -99, 12, -99, -99, -99, -99, -99, -99, -99},
             // 禁页书库：八音盒似的慢曲
             {19, -99, -99, 15, -99, -99, 12, -99, 18, -99, -99, 14, -99, -99, -99, -99, 19, -99, -99, 15, -99, -99, 12, -99, 11, -99, -99, 14, -99, -99, -99, -99,
-                    22, -99, -99, 19, -99, -99, 15, -99, 21, -99, -99, 18, -99, -99, -99, -99, 20, -99, -99, 19, -99, -99, 15, -99, 14, -99, -99, -99, -99, -99, -99, -99}};
-    private static final int[][] FIGURE = {{0, 2, 3, 2, 1, 2, 3, 2}, {0, 1, 2, 3, 2, 1, 2, 1}, {0, 3, 1, 2, 0, 3, 2, 1}, {3, 2, 1, 2, 3, 1, 2, 0}, {0, 2, 1, 3, 2, 3, 1, 2}, {0, 1, 2, 3, 2, 3, 1, 2}, {0, 0, 2, 1, 0, 0, 3, 2}, {0, 0, 1, 2, 0, 0, 3, 2}, {0, 1, 2, 3, 1, 2, 3, 2}};
+                    22, -99, -99, 19, -99, -99, 15, -99, 21, -99, -99, 18, -99, -99, -99, -99, 20, -99, -99, 19, -99, -99, 15, -99, 14, -99, -99, -99, -99, -99, -99, -99},
+            // 水车镇：蹦蹦跳跳的集市小调
+            {12, -99, -99, 16, 19, -99, 16, -99, 12, -99, -99, 14, 16, -99, 12, -99, 17, -99, -99, 21, 17, -99, 16, -99, 17, -99, -99, 19, 21, -99, -99, -99,
+                    19, -99, -99, 23, 19, -99, 17, -99, 14, -99, -99, 16, 17, -99, 14, -99, 16, -99, -99, 14, 12, -99, 14, -99, 12, -99, -99, -99, -99, -99, -99, -99}};
+    private static final int[][] FIGURE = {{0, 2, 3, 2, 1, 2, 3, 2}, {0, 1, 2, 3, 2, 1, 2, 1}, {0, 3, 1, 2, 0, 3, 2, 1}, {3, 2, 1, 2, 3, 1, 2, 0}, {0, 2, 1, 3, 2, 3, 1, 2}, {0, 1, 2, 3, 2, 3, 1, 2}, {0, 0, 2, 1, 0, 0, 3, 2}, {0, 0, 1, 2, 0, 0, 3, 2}, {0, 1, 2, 3, 1, 2, 3, 2}, {0, 2, 1, 2, 3, 2, 1, 2}};
     /** 头目的低音 */
     private static final int[] RIFF = {0, 0, 12, 0, 0, 10, 0, 7, 0, 0, 12, 0, 13, 12, 7, 6};
     private static final int[] DOOM = {0, 0, -4, -2};
@@ -356,7 +381,7 @@ public final class Tune {
     }
 
     private float[][] bank() {
-        return place == Biome.GLOW || place == Biome.CITY || place == Biome.DUNES || place == Biome.LIBRARY ? plucks : place == Biome.FROST ? bells : keys;
+        return place == Biome.GLOW || place == Biome.CITY || place == Biome.DUNES || place == Biome.LIBRARY ? plucks : place == Biome.FROST ? bells : place == Biome.VILLAGE ? reeds : keys;
     }
 
     private void beat() {
@@ -370,6 +395,7 @@ public final class Tune {
         boolean ride = wantRide, idle = wantPlay == 0;
         int home = HOME[place];
         if (v > 0.03f) {
+            if (place == Biome.VILLAGE && (bar & 7) == 0 && (s == 0 || s == 8)) note(bells, home - 12, (s == 0 ? 0.20f : 0.13f) * v, 0.5f, 0.85f, 0); // 远处钟楼的钟
             if (fighting) battle(s, bar, v);
             else {
                 int[] c = CHORD[place][bar & 3];
@@ -381,9 +407,10 @@ public final class Tune {
                 if (s == 0) note(keys, home + c[0] - 12, 0.26f * v, -0.1f, 0.35f, 0);
                 if (!idle) {
                     // 低音
-                    int[] at = place == Biome.MIRROR ? new int[]{0, 7, 10} : place == Biome.DUNES ? new int[]{0, 3, 6, 8, 11} : place == Biome.FORGE ? new int[]{0, 4, 8, 12} : place == Biome.DOCK ? new int[]{0, 6, 8, 14} : place == Biome.LIBRARY ? new int[]{0, 8} : new int[]{0, 3, 6, 10, 14};
+                    int[] at = place == Biome.MIRROR ? new int[]{0, 7, 10} : place == Biome.DUNES ? new int[]{0, 3, 6, 8, 11} : place == Biome.FORGE ? new int[]{0, 4, 8, 12} : place == Biome.DOCK ? new int[]{0, 6, 8, 14} : place == Biome.LIBRARY || place == Biome.VILLAGE ? new int[]{0, 8} : new int[]{0, 3, 6, 10, 14};
                     if (place == Biome.FORGE && (s == 4 || s == 12)) note(bells, home + 36 + (s == 12 ? 3 : 0), 0.10f * v, s == 4 ? -0.4f : 0.4f, 0.12f, 0); // 远处的打铁声
-                    for (int q : at) if (q == s) tone(bass, 55, home + c[0] - 24 + (s == 10 ? 7 : 0), 0.20f, 0.30f * v, 0, 0.05f);
+                    for (int q : at) if (q == s) tone(bass, 55, home + c[0] - 24 + (s == 10 || place == Biome.VILLAGE && s == 8 ? 7 : 0), 0.20f, 0.30f * v, 0, 0.05f);
+                    if (place == Biome.VILLAGE && (s == 4 || s == 12)) for (int k = 1; k < 3; k++) note(reeds, home + c[k], 0.09f * v, k == 1 ? -0.3f : 0.3f, 0.2f, 0); // 嘣——嚓里的那个“嚓”
                     // 鼓
                     boolean half = place == Biome.MIRROR && heat < 0.5f;
                     if (s == 0 || s == 8 && !half || s == 10 && half || heat > 0.3f && s == 6 || heat > 0.7f && s == 14) voice(kick, 1, 0.50f * v, 0, 0.04f, 0);

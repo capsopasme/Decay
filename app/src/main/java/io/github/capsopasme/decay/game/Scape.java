@@ -43,11 +43,17 @@ final class Scape {
         settle(Biome.MOOR);
     }
 
+    /** 人走到哪儿了（鸽子看见他就飞） */
+    float heroX;
+    /** 水车镇此刻有几分黄昏；eveWant 是要往哪儿去（偶师在场就是 1） */
+    float eve, eveWant;
+
     /** 直接到某处 */
     void settle(int where) {
         here = next = where;
         turn = 0;
         veiled = 0;
+        eve = eveWant = 0;
         look.mix(where, where, 0);
     }
 
@@ -63,11 +69,21 @@ final class Scape {
     void step(float dt) {
         time += dt;
         ember = 0.72f + 0.28f * M.sin(time * 4.2f);
-        if (next == here) return;
-        turn += dt / TURN;
-        veiled = M.smooth(0, 0.42f, turn) * M.smooth(1, 0.55f, turn);
-        look.mix(here, next, M.smooth(0.12f, 0.88f, turn));
-        if (turn >= 1) settle(next);
+        // 天色是一点点暗下去的：约三秒走完
+        eve = eve < eveWant ? Math.min(eveWant, eve + dt / 3.0f) : Math.max(eveWant, eve - dt / 4.0f);
+        float s = 0;
+        if (next != here) {
+            turn += dt / TURN;
+            veiled = M.smooth(0, 0.42f, turn) * M.smooth(1, 0.55f, turn);
+            s = M.smooth(0.12f, 0.88f, turn);
+            if (turn >= 1) {
+                here = next;
+                turn = veiled = s = 0;
+            }
+        }
+        look.mix(here, next, s);
+        float village = (here == Biome.VILLAGE ? 1 - s : 0) + (next == Biome.VILLAGE ? s : 0);
+        if (village > 0 && eve > 0) look.tint(Biome.EVENING, village * M.smooth(0, 1, eve));
     }
 
     /** 此刻画的是哪一处的景：雾最浓的时候换 */
@@ -79,14 +95,14 @@ final class Scape {
         return M.hash(n);
     }
 
-    /** 画好的那四处里的第几处 */
+    /** 画好的几处里的第几处 */
     private int painted() {
         return shown() - Biome.RELIEF;
     }
 
     private final float[] sky = new float[23], veil = new float[8], sea = new float[13];
-    /** 画好的四处脚下那层雾：从多高起、多浓 */
-    private static final float[] MIST_TOP = {560, 600, 590, 596}, MIST_THICK = {0.34f, 0.42f, 0.40f, 0.34f};
+    /** 画好的几处脚下那层雾：从多高起、多浓 */
+    private static final float[] MIST_TOP = {560, 600, 590, 596, 650}, MIST_THICK = {0.34f, 0.42f, 0.40f, 0.34f, 0.14f};
 
     // ---------------------------------------------------------------- 天和远景
 
@@ -111,6 +127,8 @@ final class Scape {
             case Biome.FORGE:
             case Biome.DOCK:
             case Biome.LIBRARY:
+            case Biome.VILLAGE:
+                land.dusk = shown() == Biome.VILLAGE ? M.smooth(0, 1, eve) : 0;
                 land.back(g, painted(), w, ht, scroll, lift, time, gloom);
                 mist(g, w, ht, scroll * 0.7, MIST_TOP[painted()] + lift * 0.3f, 790, MIST_THICK[painted()]);
                 break;
@@ -484,6 +502,10 @@ final class Scape {
                 if (kind == Road.ISLE) land.isle(g, v, painted(), s, gloom);
                 else land.hill(g, v, painted(), s, left, right, origin, gloom);
             }
+            if (shown() == Biome.VILLAGE) for (int i = 0; i < road.size; i++) { // 鸽子站在路面上，要画在路之后
+                Road.Slab s = road.get(i);
+                if (s.kind == Road.HILL && s.seed >= 0) land.pigeons(g, v, s, left, right, origin, heroX, time, gloom);
+            }
             return;
         }
         near(g, shown() == Biome.GLOW || shown() == Biome.CITY ? 0.4f : 0.10f);
@@ -627,6 +649,10 @@ final class Scape {
             pages(g, w, ht, scroll, lift);
             return;
         }
+        if (b == Biome.VILLAGE) {
+            village(g, w, ht, scroll, lift);
+            return;
+        }
         boolean sparks = b == Biome.GLOW || b == Biome.CITY || b == Biome.FORGE;
         for (int i = 0; i < n; i++) {
             float par = 0.35f + 0.95f * h(i * 5 + 1), fall = b == Biome.FROST ? 64 : b == Biome.GLOW ? -16 : b == Biome.CITY ? -30 : b == Biome.FORGE ? -70 : 14;
@@ -639,6 +665,44 @@ final class Scape {
             int col = look.rgb(Biome.SPARK);
             if (sparks) g.glow((float) x - 80, (float) y - 40, r * 6, M.alpha(col, 0.5f * a), true);
             g.glow((float) x - 80, (float) y - 40, r * 1.9f, M.alpha(col, a), false);
+        }
+    }
+
+    /** 水车镇：白天几片打着旋的叶子，黄昏换成一闪一闪的萤火 */
+    private void village(Gfx g, float w, float ht, double scroll, float lift) {
+        float d = M.smooth(0, 1, eve);
+        for (int i = 0; i < 16; i++) {
+            float par = 0.45f + 0.9f * h(i * 5 + 1);
+            double span = w + 200, x = h(i * 3) * span * 7 - scroll * par * 0.6 - time * 70 * par;
+            x -= span * Math.floor(x / span);
+            double y = h(i * 7 + 3) * (ht + 80) * 5 + time * 46 * (0.6 + par) + lift * par;
+            y -= (ht + 80) * Math.floor(y / (ht + 80));
+            float sx = (float) x - 100 + 22 * M.sin(time * 1.7f + i), sy = (float) y - 40;
+            float turn = time * (1.4f + h(i + 2)) * (h(i + 3) < 0.5f ? -1 : 1) + i, flat = M.sin(time * 3.1f + i * 1.3f);
+            float ax = M.cos(turn) * 9 * par, ay = M.sin(turn) * 9 * par, bx = -M.sin(turn) * 4.5f * par * flat, by = M.cos(turn) * 4.5f * par * flat;
+            leaf[0] = sx - ax;
+            leaf[1] = sy - ay;
+            leaf[2] = sx + bx;
+            leaf[3] = sy + by;
+            leaf[4] = sx + ax;
+            leaf[5] = sy + ay;
+            leaf[6] = sx - bx;
+            leaf[7] = sy - by;
+            int c = M.mix(h(i + 8) < 0.7f ? 0xFF8CBC4C : 0xFFD8B44C, 0xFF2C2038, 0.55f * d + 0.5f * gloom);
+            leafC[0] = leafC[1] = leafC[2] = leafC[3] = M.alpha(c, 0.92f);
+            g.tris(null, leaf, null, leafC, 4, SHEET, 6, 0, false);
+        }
+        if (d <= 0.3f) return;
+        float on = M.smooth(0.3f, 1, d) * (1 - gloom);
+        for (int i = 0; i < 26; i++) {
+            float par = 0.4f + 0.8f * h(i * 9 + 4);
+            double span = w + 120, x = h(i * 11) * span * 5 - scroll * par * 0.5 - time * 8 * par;
+            x -= span * Math.floor(x / span);
+            float sx = (float) x - 60 + 30 * M.sin(time * 0.7f + i * 2.1f), sy = 330 + 350 * h(i * 13 + 1) + 22 * M.sin(time * 1.1f + i) + lift * par * 0.5f;
+            float a = Math.max(0, M.sin(time * (1.1f + h(i + 70)) + i * 1.9f)) * on;
+            if (a <= 0.02f) continue;
+            g.glow(sx, sy, 16 * par, M.alpha(0xFFD8FF70, 0.34f * a), true);
+            g.glow(sx, sy, 4 * par, M.alpha(0xFFF8FFD0, 0.95f * a), true);
         }
     }
 
@@ -744,7 +808,7 @@ final class Scape {
     /** 贴着镜头掠过去的草：没对上焦，只剩一团暗影 */
     void front(Gfx g, float w, float ht, double scroll, float drop) {
         int b = shown();
-        if (drop > 250 || b == Biome.MIRROR || b == Biome.FROST) return;
+        if (drop > 250 || b == Biome.MIRROR || b == Biome.FROST || b == Biome.VILLAGE) return;
         if (b == Biome.DUNES) { // 脚前扬起的沙尘
             mist(g, w, ht, scroll * 2.4, 672 + drop, 800 + drop, 0.26f);
             return;
@@ -819,7 +883,7 @@ final class Scape {
         u[21] = w * look.sunX;
         u[22] = time;
         u[23] = (float) (scroll % 100000);
-        u[24] = shown() == Biome.GLOW ? 0.6f : shown() == Biome.CITY || shown() == Biome.FORGE || shown() == Biome.LIBRARY ? 0.40f : 0.30f; // 整屏那层粗柔光收着点，层次交给只照发光物的那套
+        u[24] = shown() == Biome.GLOW ? 0.6f : shown() == Biome.CITY || shown() == Biome.FORGE || shown() == Biome.LIBRARY ? 0.40f : shown() == Biome.VILLAGE ? 0.24f + 0.20f * eve : 0.30f; // 整屏那层粗柔光收着点，层次交给只照发光物的那套
         u[25] = 0.34f + 0.20f * grey;
         u[26] = grey;
         System.arraycopy(u, 29, tmp, 0, 7);

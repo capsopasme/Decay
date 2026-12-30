@@ -496,8 +496,8 @@ public final class Skim implements Runner.Events, Course.Host, Mob.Host {
 
     /** 单挑八位里的哪一位，或者 RUSH：八位连着打 */
     static final int RUSH = Titan.KINDS;
-    /** 每位头目配的天地：月蛾在荧林的夜里，骸在霜境，天环在镜海的黄昏，甲皇在赤砂遗都，熔钟在熔炉深渊，偶师在灯城的夜戏里，渡雷在坠云港，书吏在禁页书库 */
-    static final int[] ARENA = {Biome.GLOW, Biome.FROST, Biome.MIRROR, Biome.DUNES, Biome.FORGE, Biome.CITY, Biome.DOCK, Biome.LIBRARY};
+    /** 每位头目配的天地：月蛾在荧林的夜里，骸在霜境，天环在镜海的黄昏，甲皇在赤砂遗都，熔钟在熔炉深渊，偶师在黄昏的水车镇，渡雷在坠云港，书吏在禁页书库 */
+    static final int[] ARENA = {Biome.GLOW, Biome.FROST, Biome.MIRROR, Biome.DUNES, Biome.FORGE, Biome.VILLAGE, Biome.DOCK, Biome.LIBRARY};
 
     boolean bossMode;
     int pick, round;
@@ -733,6 +733,9 @@ public final class Skim implements Runner.Events, Course.Host, Mob.Host {
         fx.step(dt);
         blades.step(dt);
         motes.step(dt);
+        // 偶师在场，水车镇就入黄昏；首领模式里单挑赢了他，灯就一直亮到结算
+        scape.eveWant = titan.live && titan == titans[Titan.PUPPETEER] || bossMode && pick == Titan.PUPPETEER && phase == WON ? 1 : 0;
+        scape.heroX = hero.x;
         scape.step(wdt);
         level();
         camera(dt);

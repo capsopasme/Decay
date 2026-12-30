@@ -89,8 +89,9 @@ from 16-comet 1 ride5 4 1
 from 17-rush 0 mode8 12 2
 from 19-scarab 5 boss3 14 3
 from 20-bell 6 boss4 14 3
-from 21-puppeteer 4 boss5 14 2
+from 21-puppeteer 9 boss5 14 2
 from 22-ship 7 boss6 14 2
 from 23-scribe 8 boss7 14 2
+from 24-village 9 ride0 8 2
 from 18-over 0 die 6 1
 adb logcat -d -s Decay:I | grep PERF | tail -12 || true
