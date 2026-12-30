@@ -77,6 +77,7 @@ public final class Host {
                 tap(s, t);
                 if (f("hands", 1) > 0 && s.knack.ready() && (s.boss() && i % 150 == 0 || i % 420 == 0)) s.knack.use();
                 s.update(1 / 60f); t += 1 / 60f;
+                if (o.containsKey("slay") && t >= f("slay", 0) && t - 1 / 60f < f("slay", 0)) s.summon("slay"); // 录像时也能打倒头目
                 if (f("trace", 0) > 0 && s.dodges != seenDodges) { seenDodges = s.dodges; System.out.println("dodge t=" + t); }
                 s.tune.render(buf, 800);
                 if (t <= from) continue;
