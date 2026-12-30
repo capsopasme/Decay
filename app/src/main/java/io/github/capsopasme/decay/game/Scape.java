@@ -79,12 +79,14 @@ final class Scape {
         return M.hash(n);
     }
 
-    /** 画好的那两处里的第几处 */
+    /** 画好的那四处里的第几处 */
     private int painted() {
         return shown() - Biome.RELIEF;
     }
 
     private final float[] sky = new float[23], veil = new float[8], sea = new float[13];
+    /** 画好的四处脚下那层雾：从多高起、多浓 */
+    private static final float[] MIST_TOP = {560, 600, 590, 596}, MIST_THICK = {0.34f, 0.42f, 0.40f, 0.34f};
 
     // ---------------------------------------------------------------- 天和远景
 
@@ -107,8 +109,10 @@ final class Scape {
         switch (shown()) {
             case Biome.DUNES:
             case Biome.FORGE:
+            case Biome.DOCK:
+            case Biome.LIBRARY:
                 land.back(g, painted(), w, ht, scroll, lift, time, gloom);
-                mist(g, w, ht, scroll * 0.7, (shown() == Biome.DUNES ? 560 : 600) + lift * 0.3f, 790, shown() == Biome.DUNES ? 0.34f : 0.42f);
+                mist(g, w, ht, scroll * 0.7, MIST_TOP[painted()] + lift * 0.3f, 790, MIST_THICK[painted()]);
                 break;
             case Biome.MIRROR:
                 mirror(g, w, ht, scroll, lift);
@@ -615,6 +619,14 @@ final class Scape {
             sand(g, w, ht, scroll, lift);
             return;
         }
+        if (b == Biome.DOCK) {
+            rain(g, w, ht, scroll, lift);
+            return;
+        }
+        if (b == Biome.LIBRARY) {
+            pages(g, w, ht, scroll, lift);
+            return;
+        }
         boolean sparks = b == Biome.GLOW || b == Biome.CITY || b == Biome.FORGE;
         for (int i = 0; i < n; i++) {
             float par = 0.35f + 0.95f * h(i * 5 + 1), fall = b == Biome.FROST ? 64 : b == Biome.GLOW ? -16 : b == Biome.CITY ? -30 : b == Biome.FORGE ? -70 : 14;
@@ -655,12 +667,94 @@ final class Scape {
         }
     }
 
+    /** 坠云港的雨：斜着刮过去的细丝，远近两层 */
+    private void rain(Gfx g, float w, float ht, double scroll, float lift) {
+        float dim = 1 - 0.6f * gloom;
+        for (int i = 0; i < 70; i++) {
+            float par = i < 48 ? 0.45f + 0.35f * h(i * 5 + 1) : 1.1f + 0.5f * h(i * 5 + 1), len = 34 + 52 * par;
+            double span = w + 420, x = h(i * 3) * span * 7 - scroll * par * 0.55 - time * 420 * par;
+            x -= span * Math.floor(x / span);
+            double fall = h(i * 7 + 3) * (ht + 160) * 5 + time * 1500 * par + lift * par * 0.4;
+            fall -= (ht + 160) * Math.floor(fall / (ht + 160));
+            float sx = (float) x - 180, sy = (float) fall - 120;
+            streaks[0] = sx;
+            streaks[1] = sy + len;
+            streaks[2] = sx + len * 0.34f - 1.1f * par;
+            streaks[3] = sy;
+            streaks[4] = sx + len * 0.34f + 1.1f * par;
+            streaks[5] = sy;
+            streakC[0] = M.alpha(0xFFC8DCFF, (i < 48 ? 0.24f : 0.34f) * dim);
+            streakC[1] = streakC[2] = 0x00C8DCFF;
+            g.tris(null, streaks, null, streakC, 3, TRI, 3, 0, true);
+        }
+    }
+
+    private final float[] leaf = new float[8];
+    private final int[] leafC = new int[4];
+    private static final short[] SHEET = {0, 1, 2, 0, 2, 3};
+
+    /** 书库里飘着的散页和烛光里的浮尘：纸一边往下落一边翻面 */
+    private void pages(Gfx g, float w, float ht, double scroll, float lift) {
+        float dim = 1 - 0.6f * gloom;
+        for (int i = 0; i < 26; i++) { // 浮尘
+            float par = 0.3f + 0.7f * h(i * 5 + 2);
+            double span = w + 160, x = h(i * 3 + 1) * span * 7 - scroll * par * 0.5 - time * 14 * par + 20 * Math.sin(time * 0.7 + i);
+            x -= span * Math.floor(x / span);
+            double y = h(i * 7 + 5) * (ht + 80) * 5 - time * 16 * par + lift * par;
+            y -= (ht + 80) * Math.floor(y / (ht + 80));
+            float a = 0.35f + 0.4f * M.sin(time * (0.8f + h(i)) + i * 2.3f);
+            if (a > 0.02f) g.glow((float) x - 80, (float) y - 40, 4.5f * par + 1.5f, M.alpha(0xFFFFE2A8, a * dim), true);
+        }
+        for (int i = 0; i < 9; i++) { // 散页：中间鼓一道弯，上头几行墨迹；翻到背面就暗下去
+            float par = 0.45f + 0.75f * h(i * 11 + 3), r = (11 + 9 * h(i * 13)) * (0.6f + 0.5f * par);
+            double span = w + 300, x = h(i * 3 + 7) * span * 7 - scroll * par * 0.6 - time * 46 * par + 34 * Math.sin(time * 0.9 + i * 1.7);
+            x -= span * Math.floor(x / span);
+            double y = h(i * 7 + 1) * (ht + 120) * 5 + time * (26 + 30 * h(i + 2)) + lift * par;
+            y -= (ht + 120) * Math.floor(y / (ht + 120));
+            float cx = (float) x - 140, cy = (float) y - 60, spin = 0.9f * M.sin(time * (0.7f + 0.5f * h(i + 9)) + i), face = M.sin(time * (1.2f + h(i + 4)) + i * 2.1f);
+            float ux = M.cos(spin), uy = M.sin(spin), wide = r * (0.22f + 0.60f * Math.abs(face)), tall = r, bow = r * 0.20f * M.sin(time * 2.6f + i);
+            boolean front = face > 0;
+            int paper = M.alpha(front ? 0xFFE6D6B4 : 0xFF8E84A4, 0.80f * dim), edge = M.alpha(front ? 0xFFBFAA86 : 0xFF6A6088, 0.80f * dim);
+            for (int half = 0; half < 2; half++) { // 左右两半，在中缝折一下
+                float u0 = half - 1, u1 = half, b0 = half == 0 ? 0 : bow, b1 = half == 0 ? bow : 0;
+                sheet(g, cx, cy, ux, uy, u0 * wide, -tall + b0, u1 * wide, -tall + b1, u1 * wide, tall + b1, u0 * wide, tall + b0, half == 0 ? paper : edge);
+            }
+            if (!front || Math.abs(face) < 0.35f) continue;
+            for (int line = 0; line < 4; line++) {
+                float v = -tall * 0.55f + line * tall * 0.36f, to = wide * (line == 3 ? 0.20f : 0.74f);
+                sheet(g, cx, cy, ux, uy, -wide * 0.74f, v + bow * 0.3f, to, v + bow * 0.5f, to, v + bow * 0.5f + 1.5f, -wide * 0.74f, v + bow * 0.3f + 1.5f, M.alpha(0xFF3A2C40, 0.55f * dim));
+            }
+        }
+    }
+
+    /** 以 (cx,cy) 为心、(ux,uy) 为横轴的一块四边形，四个角按局部坐标给 */
+    private void sheet(Gfx g, float cx, float cy, float ux, float uy, float x0, float y0, float x1, float y1, float x2, float y2, float x3, float y3, int c) {
+        leaf[0] = cx + ux * x0 - uy * y0;
+        leaf[1] = cy + uy * x0 + ux * y0;
+        leaf[2] = cx + ux * x1 - uy * y1;
+        leaf[3] = cy + uy * x1 + ux * y1;
+        leaf[4] = cx + ux * x2 - uy * y2;
+        leaf[5] = cy + uy * x2 + ux * y2;
+        leaf[6] = cx + ux * x3 - uy * y3;
+        leaf[7] = cy + uy * x3 + ux * y3;
+        leafC[0] = leafC[1] = leafC[2] = leafC[3] = c;
+        g.tris(null, leaf, null, leafC, 4, SHEET, 6, 0, false);
+    }
+
     /** 贴着镜头掠过去的草：没对上焦，只剩一团暗影 */
     void front(Gfx g, float w, float ht, double scroll, float drop) {
         int b = shown();
         if (drop > 250 || b == Biome.MIRROR || b == Biome.FROST) return;
         if (b == Biome.DUNES) { // 脚前扬起的沙尘
             mist(g, w, ht, scroll * 2.4, 672 + drop, 800 + drop, 0.26f);
+            return;
+        }
+        if (b == Biome.DOCK) { // 栈桥底下翻上来的云气
+            mist(g, w, ht, scroll * 1.9, 700 + drop, 830 + drop, 0.30f);
+            return;
+        }
+        if (b == Biome.LIBRARY) { // 书架脚下的一层薄雾
+            mist(g, w, ht, scroll * 1.6, 716 + drop, 830 + drop, 0.24f);
             return;
         }
         if (b == Biome.FORGE) { // 画面下沿一层热气的红
@@ -725,7 +819,7 @@ final class Scape {
         u[21] = w * look.sunX;
         u[22] = time;
         u[23] = (float) (scroll % 100000);
-        u[24] = shown() == Biome.GLOW ? 0.6f : shown() == Biome.CITY || shown() == Biome.FORGE ? 0.40f : 0.30f; // 整屏那层粗柔光收着点，层次交给只照发光物的那套
+        u[24] = shown() == Biome.GLOW ? 0.6f : shown() == Biome.CITY || shown() == Biome.FORGE || shown() == Biome.LIBRARY ? 0.40f : 0.30f; // 整屏那层粗柔光收着点，层次交给只照发光物的那套
         u[25] = 0.34f + 0.20f * grey;
         u[26] = grey;
         System.arraycopy(u, 29, tmp, 0, 7);

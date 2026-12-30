@@ -1,23 +1,33 @@
 package io.github.capsopasme.decay.game;
 
 /**
- * 画出来的两处天地：赤砂遗都、熔炉深渊。和雕刻出来的那几处不同，这里是整张画好的远景、中景、路面和摆件，
+ * 画出来的四处天地：赤砂遗都、熔炉深渊、坠云港、禁页书库。和雕刻出来的那几处不同，这里是整张画好的远景、中景、路面和摆件，
  * 只管摆放、接长、压暗；大招那一刻和别处一样整个沉下去。
  */
 final class Land {
-    private static final int DUNES = 0, FORGE = 1;
-    private final Tex[] far = new Tex[2], mid = new Tex[2], road = new Tex[2], items = new Tex[2];
-    /** 熔炉中景里发光的那部分 */
-    private final Tex glow;
+    private static final int DUNES = 0, FORGE = 1, DOCK = 2, LIBRARY = 3, LANDS = 4;
+    private final Tex[] far = new Tex[LANDS], mid = new Tex[LANDS], road = new Tex[LANDS], items = new Tex[LANDS];
+    /** 中景里发光的那部分（赤砂没有） */
+    private final Tex[] glow = new Tex[LANDS];
+
+    /** 中景：放大几倍、底边落在哪、跟着镜头起伏几成、横向挪几成 */
+    private static final float[] MID_K = {1.0f, 1.06f, 1.06f, 1.06f}, MID_BASE = {668, 722, 704, 718}, MID_LIFT = {0.14f, 0.12f, 0.13f, 0.12f};
+    private static final double[] MID_PX = {0.11, 0.09, 0.10, 0.09};
+    /** 中景脚下化进去的那团气：颜色、浓淡 */
+    private static final int[] HAZE = {0xB0785A, 0x3A201C, 0x2C3654, 0x222650};
+    private static final float[] HAZE_A = {0.82f, 0.70f, 0.66f, 0.74f};
+    /** 垂挂物的明暗、脚下那道沿的颜色、天堑深处的颜色 */
+    private static final float[] HANG_SHADE = {0.66f, 0.56f, 0.64f, 0.62f}, PROP_SHADE = {0.80f, 0.74f, 0.80f, 0.76f};
+    private static final int[] RIM = {0x57FFD49A, 0x6BFF9A58, 0x66A8C8FF, 0x52CFC0FF}, DEEP = {0x24100E, 0x180604, 0x070B18, 0x090718};
 
     Land(Assets.Loader l) {
-        for (int i = 0; i < 2; i++) {
+        for (int i = 0; i < LANDS; i++) {
             far[i] = l.load(LandCut.LANDS[i] + "_far");
             mid[i] = l.load(LandCut.LANDS[i] + "_mid");
             road[i] = l.load(LandCut.LANDS[i] + "_road_t");
             items[i] = l.load("s_" + LandCut.LANDS[i]);
+            if (i != DUNES) glow[i] = l.load(LandCut.LANDS[i] + "_glow");
         }
-        glow = l.load("forge_glow");
     }
 
     private final float[] xy = new float[8], uv = new float[8];
@@ -74,26 +84,28 @@ final class Land {
         float top = -(fh - ht) * 0.45f + lift * 0.03f;
         box(g, t, -pan, top, fw - pan, top + fh, 0, 0, t.w, t.h, tone(1, 1), tone(1, 1), false);
         if (top + fh < ht) g.rect(0, top + fh - 1, w, ht, tone(0.1f, 1));
+        if (land == DOCK) lightning(g, -pan + fw * 0.61f, top + fh * 0.36f, fh, w, ht, time);
         // 中景一正一反接着铺
         Tex m = mid[land];
-        float mk = land == DUNES ? 1.0f : 1.06f, tw = m.w * mk, mh = m.h * mk, base = (land == DUNES ? 668 : 722) + lift * (land == DUNES ? 0.14f : 0.12f);
-        double px = scroll * (land == DUNES ? 0.11f : 0.09f);
+        float mk = MID_K[land], tw = m.w * mk, mh = m.h * mk, base = MID_BASE[land] + lift * MID_LIFT[land];
+        double px = scroll * MID_PX[land];
         long i0 = (long) Math.floor(px / tw);
-        float flick = 0.40f + 0.06f * M.sin(time * 2.3f) + 0.04f * M.sin(time * 7.1f);
+        float flick = land == FORGE ? 0.40f + 0.06f * M.sin(time * 2.3f) + 0.04f * M.sin(time * 7.1f) : 0.55f + 0.05f * M.sin(time * 5.3f) * M.sin(time * 2.9f);
         for (long i = i0; (float) (i * (double) tw - px) < w; i++) {
             float x = (float) (i * (double) tw - px);
             boolean flip = (i & 1) != 0;
             float u0 = flip ? m.w : 0, u1 = flip ? 0 : m.w;
             box(g, m, x, base - mh, x + tw, base, u0, 0, u1, m.h - 0.5f, tone(1, 1), tone(1, 1), false);
-            if (land == FORGE) box(g, glow, x, base - mh, x + tw, base, flip ? glow.w : 0, 0, flip ? 0 : glow.w, glow.h - 0.5f, tone(1, flick), tone(1, flick), true);
+            Tex lit = glow[land];
+            if (lit != null) box(g, lit, x, base - mh, x + tw, base, flip ? lit.w : 0, 0, flip ? 0 : lit.w, lit.h - 0.5f, tone(1, flick), tone(1, flick), true);
         }
         // 中景脚下化进尘雾（铁水的热气）里
-        int haze = land == DUNES ? 0xB0785A : 0x3A201C;
+        int haze = HAZE[land];
         float d = 1 - 0.8f * gloom;
         int solid = 0xFF000000 | (int) ((haze >> 16 & 255) * d) << 16 | (int) ((haze >> 8 & 255) * d) << 8 | (int) ((haze & 255) * d);
-        box(g, null, 0, base - 90, w, base - 1, 0, 0, 0, 0, solid & 0xFFFFFF, M.alpha(solid, land == DUNES ? 0.82f : 0.70f), false);
+        box(g, null, 0, base - 90, w, base - 1, 0, 0, 0, 0, solid & 0xFFFFFF, M.alpha(solid, HAZE_A[land]), false);
         int deep = 0xFF000000 | (int) ((solid >> 16 & 255) * 0.20f) << 16 | (int) ((solid >> 8 & 255) * 0.16f) << 8 | (int) ((solid & 255) * 0.18f);
-        box(g, null, 0, base - 1, w, ht, 0, 0, 0, 0, M.alpha(solid, land == DUNES ? 0.82f : 0.70f), deep, false); // 只有天堑里看得到这一截：越往下越深
+        box(g, null, 0, base - 1, w, ht, 0, 0, 0, 0, M.alpha(solid, HAZE_A[land]), deep, false); // 只有天堑里看得到这一截：越往下越深
         hangers(g, land, w, scroll, lift, time);
         if (land == FORGE) for (int i = 0; i < 4; i++) { // 底下铁水映上来的红光
             double span = w + 500, x = h(i * 13 + 5) * span * 3 - scroll * 0.16;
@@ -102,9 +114,47 @@ final class Land {
         }
     }
 
+    /** 坠云港远处的闪电：隔一阵劈一下，连闪两回，云被照亮一大团 */
+    private void lightning(Gfx g, float x, float y, float fh, float w, float ht, float time) {
+        float period = 5.3f, at = time % period;
+        int n = (int) (time / period);
+        if (at > 0.5f || h(n * 17 + 3) < 0.25f) return;
+        float a = at < 0.07f ? 1 : at < 0.15f ? 0.25f : at < 0.22f ? 0.85f : M.clamp(1 - (at - 0.22f) / 0.28f, 0, 1) * 0.5f;
+        a *= 1 - 0.85f * gloom;
+        x += (h(n * 7) - 0.5f) * fh * 0.5f;
+        g.glow(x, y, fh * 0.42f, M.alpha(0xFF9AB8FF, 0.55f * a), true);
+        g.glow(x, y, fh * 0.16f, M.alpha(0xFFE8F0FF, 0.60f * a), true);
+        g.rect(0, 0, w, ht, M.alpha(0xFF8CA8E8, 0.10f * a));
+        if (at > 0.2f) return;
+        float px = x, py = y - fh * 0.34f; // 一道折来折去的细电光
+        for (int i = 0; i < 9; i++) {
+            float nx = px + (h(n * 31 + i) - 0.5f) * 56, ny = py + fh * 0.055f;
+            bolt(g, px, py, nx, ny, 5 - i * 0.4f, M.alpha(0xFFEAF2FF, a));
+            if (i == 3 || i == 6) bolt(g, nx, ny, nx + (h(n + i) - 0.5f) * 130, ny + 46, 2, M.alpha(0xFFBCD0FF, a * 0.8f));
+            px = nx;
+            py = ny;
+        }
+    }
+
+    private void bolt(Gfx g, float x0, float y0, float x1, float y1, float wide, int c) {
+        float dx = x1 - x0, dy = y1 - y0, l = M.hypot(dx, dy) + 1e-4f, nx = -dy / l * wide / 2, ny = dx / l * wide / 2;
+        corner(0, x0 + nx, y0 + ny, 0, 0);
+        corner(1, x1 + nx, y1 + ny, 0, 0);
+        corner(2, x0 - nx, y0 - ny, 0, 0);
+        corner(3, x1 - nx, y1 - ny, 0, 0);
+        col[0] = col[1] = col[2] = col[3] = c;
+        g.tris(null, xy, uv, col, 4, QUAD, 6, 0, true);
+    }
+
     /** 天堑里头：崖口以下一层层暗下去；熔炉的坑底还映着铁水的红 */
     void pit(Gfx g, int land, float x0, float y0, float x1, float y1, float dark) {
-        int deep = land == DUNES ? 0x24100E : 0x180604;
+        int deep = DEEP[land];
+        if (land == DOCK) { // 坠云港的栈桥悬在半空：底下是云海，只往下淡淡地暗
+            float t = Math.max(y0, y1) + 40;
+            box(g, null, x0, t, x1, t + 420, 0, 0, 0, 0, deep, 0xB0000000 | deep, false);
+            g.glow((x0 + x1) / 2, t + 300, Math.min(420, (x1 - x0) * 0.9f), M.alpha(0xFF6A88D0, 0.16f * (1 - dark)), true);
+            return;
+        }
         float top = Math.max(y0, y1), mid = top + 120;
         corner(0, x0, y0 + 8, 0, 0);
         corner(1, x1, y1 + 8, 0, 0);
@@ -129,7 +179,7 @@ final class Land {
             float x = (float) (i * gap - px) + h(n + 2) * 380, k = LandCut.ITEMS[land][cut][5] * (0.72f + 0.3f * h(n + 3));
             float clear = M.smooth(250, 440, x); // 别压着左上角的血和分数
             if (clear <= 0.01f) continue;
-            item(g, land, cut, x, -12 - 36 * h(n + 4) + M.clamp(lift * 0.12f, -24, 24), k, k, false, 0.035f * M.sin(time * (0.8f + 0.5f * h(n + 5)) + n), tone(land == DUNES ? 0.66f : 0.56f, clear));
+            item(g, land, cut, x, -12 - 36 * h(n + 4) + M.clamp(lift * 0.12f, -24, 24), k, k, false, (land == DOCK ? 0.085f : 0.035f) * M.sin(time * (0.8f + 0.5f * h(n + 5)) + n), tone(HANG_SHADE[land], clear));
         }
     }
 
@@ -137,7 +187,9 @@ final class Land {
 
     private static final float GAP = 520;
     /** 摆件里会发光的：{第几件, 横向几成, 从上往下几成, 半径} */
-    private static final float[][][] LIT = {{{2, 0.50f, 0.16f, 95}}, {{2, 0.50f, 0.14f, 90}, {4, 0.50f, 0.10f, 110}}};
+    private static final float[][][] LIT = {{{2, 0.50f, 0.16f, 95}}, {{2, 0.50f, 0.14f, 90}, {4, 0.50f, 0.10f, 110}},
+            {{0, 0.15f, 0.645f, 62}, {3, 0.89f, 0.36f, 74}, {4, 0.30f, 0.32f, 108}, {4, 0.885f, 0.44f, 68}},
+            {{0, 0.765f, 0.71f, 72}, {2, 0.46f, 0.12f, 82}, {4, 0.50f, 0.15f, 104}}};
 
     void props(Gfx g, View v, int land, Road.Slab s, float left, float right, double origin, float time, float dark) {
         gloom = dark;
@@ -149,10 +201,11 @@ final class Land {
             int q = (int) (h(n + 2) * LandCut.PROPS * 0.999f);
             float[] r = LandCut.ITEMS[land][LandCut.PROP + q];
             float k = r[5] * (0.85f + 0.28f * h(n + 3)), tall = (r[3] - r[1]) * k, sx = v.sx(x, 0), sy = v.sy(s.at(x), 0) + 9;
-            item(g, land, LandCut.PROP + q, sx, sy - tall + r[4] * k, k, k, h(n + 5) < 0.35f, 0, tone(land == DUNES ? 0.80f : 0.74f, 1));
+            boolean flip = h(n + 5) < 0.35f;
+            item(g, land, LandCut.PROP + q, sx, sy - tall + r[4] * k, k, k, flip, 0, tone(PROP_SHADE[land], 1));
             for (float[] lamp : LIT[land]) {
                 if ((int) lamp[0] != q) continue;
-                float lx = sx + (lamp[1] - 0.5f) * (r[2] - r[0]) * k, ly = sy - tall * (1 - lamp[2]);
+                float lx = sx + (lamp[1] - 0.5f) * (flip ? -1 : 1) * (r[2] - r[0]) * k, ly = sy - tall * (1 - lamp[2]);
                 float flick = (0.88f + 0.12f * M.sin(time * 9 + n) * M.sin(time * 5.3f + n * 2)) * (1 - 0.6f * gloom);
                 g.glow(lx, ly, lamp[3] * k * 1.5f, M.alpha(0xFFFF8A34, 0.26f * flick), true);
                 g.glow(lx, ly, lamp[3] * k * 0.42f, M.alpha(0xFFFFC874, 0.48f * flick), true);
@@ -240,7 +293,7 @@ final class Land {
         }
         g.tris(t, gxy, guv, gc, cols * ROWS, gi, m, 0, false);
         // 脚踩的那道沿上镶一线暖光：背景再花也看得清路
-        int rim = M.alpha(land == DUNES ? 0xFFFFD49A : 0xFFFF9A58, (land == DUNES ? 0.34f : 0.42f) * (1 - 0.6f * gloom));
+        int rim = M.alpha(RIM[land] | 0xFF000000, (RIM[land] >>> 24) / 255f * (1 - 0.6f * gloom));
         for (int i = 0; i < cols; i++) {
             gxy[i * 2] = v.sx(edgeX[i], 0);
             gxy[i * 2 + 1] = v.sy(edgeY[i], 0) - 1;
