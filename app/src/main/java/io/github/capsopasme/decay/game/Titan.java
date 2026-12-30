@@ -367,7 +367,15 @@ abstract class Titan {
         p.vx = game.hero.pace - 0.88f * Math.min(game.hero.pace, 940); // 迎面撞过来的快慢封顶：跑得再快，弹幕也不催命
         game.jolt(0.2f, 0);
         game.tune.play(Cue.FIRE, 1);
+        room(p);
         return p;
+    }
+
+    /** 身子凑到人跟前时放出来的弹，出手点往前挪够：从出手到打着人至少留零点四秒出头 */
+    void room(Peril p) {
+        Runner h = game.hero;
+        float need = h.x + (Math.max(h.vx, h.pace) - p.vx) * 0.43f + 17 * p.k + 30;
+        if (p.x < need) p.x = need;
     }
 
     // ---------------------------------------------------------------- 整个身子扑过来

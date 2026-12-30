@@ -132,6 +132,7 @@ final class Scarab extends Titan {
                 p.low = aim == LOW ? BALL - 4 : 142;
                 p.y = base + p.low;
                 p.vx = game.hero.pace - 0.74f * Math.min(game.hero.pace, 940); // 这么大一颗，滚得比寻常弹幕沉些，给人留出挥刀的工夫
+                room(p);
             }
             sun = 0;
             game.tune.play(Cue.WHOOSH, 1);
