@@ -315,7 +315,6 @@ final class Airship extends Titan {
         broke = Math.max(0, broke - dt);
         stun = Math.max(0, stun - dt);
         if (stun > 0 && game.rng.next() < 0.6f) game.motes.emit(Motes.SPARK, x + CORE_DX, y + CORE_DY, game.hero.vx + game.rng.range(-260, 260), game.rng.range(-100, 420), 4, 0.45f, 0xFF9AF4FF);
-        if (state == FALL && game.rng.next() < 0.5f) game.motes.burst(Motes.SPARK, x + game.rng.range(-220, 220), y + game.rng.range(-60, 90), 6, 600, game.hero.vx, 4.5f, 0.45f, 0xFFF4FFFF, 0xFF4AD8FF);
     }
 
     // ---------------------------------------------------------------- 模样
@@ -417,7 +416,6 @@ final class Airship extends Titan {
         g.glow(eyeX, eyeY, 13, M.alpha(angry ? 0xFFFF5AA0 : 0xFF8AF4FF, 0.95f * fade), true);
         if (roar > 0.3f) g.glow(jawX, jawY, 60 * roar, M.alpha(core, 0.55f * roar * fade), true);
         if (melt < 0.2f) arcs(g, sx, sy, coreX, coreY, hot);
-        if (state == FALL) wreck(g, sx, sy + drop * U, coreX, coreY);
         if (state == COME && t < 2.4f && M.hash((int) (t * 11)) > 0.55f) { // 从雷云里钻出来
             g.lumen(true);
             Mesh m = game.mesh.begin(g);
@@ -427,69 +425,8 @@ final class Airship extends Titan {
         }
     }
 
-    @Override
-    void crumble(float px, float py) {
-        game.motes.burst(Motes.CHIP, px, py, 9, 620, game.hero.vx, 12, 1.0f, 0xFF5A3A28, 0xFF1A1216);
-        game.motes.burst(Motes.SPARK, px, py, 8, 760, game.hero.vx, 5, 0.6f, 0xFFFFE0A0, 0xFFFF6A20);
-    }
-
     /** 第几处、什么时候炸 */
     private static final float[] BOOM = {0.05f, -190, 10, 0.28f, 130, -40, 0.52f, -40, 36, 0.76f, 230, 6, 0.98f, -240, -20, 1.20f, 40, -130, 1.42f, 170, 40, 1.62f, -130, -60, 1.82f, 0, -10};
-
-    /** 坠毁：船身上一处接一处地炸，火舌、黑烟；最后雷心崩开 */
-    private void wreck(Gfx g, float sx, float sy, float cx, float cy) {
-        for (int i = 0; i < BOOM.length; i += 3) {
-            float a = t - BOOM[i];
-            if (a < 0 || a > 1.1f) continue;
-            float px = sx + BOOM[i + 1], py = sy + BOOM[i + 2] + 120 * a * a, fire = M.smooth(0.75f, 0.1f, a), big = i == BOOM.length - 3 ? 1.6f : 1;
-            float r = (50 + 100 * M.smooth(0, 0.2f, a) + 40 * a) * big;
-            for (int k = 0; k < 4; k++) // 黑烟往上翻
-                g.glow(px + (k - 1.5f) * 44 * (0.5f + a) + 14 * M.sin(i + k * 2 + a * 5), py - 170 * a - 20 * (k % 2), (44 + 80 * a) * big, M.alpha(0xFF07080D, 0.9f * M.smooth(1.1f, 0.35f, a) * M.smooth(0, 0.2f, a)), false);
-            for (int k = 0; k < 6; k++) { // 火团挤在一块儿翻滚，不是一个圆
-                float an = M.hash(i + k * 5) * M.TAU + a * (k % 2 == 0 ? 1.4f : -1.1f), off = r * (0.25f + 0.45f * M.hash(i * 3 + k));
-                g.glow(px + M.cos(an) * off, py + M.sin(an) * off * 0.8f - 40 * a, r * (0.55f + 0.3f * M.hash(k * 7 + i)), M.alpha(k % 3 == 0 ? 0xFFB81E10 : 0xFFFF6410, fire), false);
-            }
-            g.glow(px, py - 30 * a, r * 1.7f, M.alpha(0xFFFF5A20, 0.55f * fire), true);
-            g.glow(px, py - 30 * a, r * 0.9f, M.alpha(0xFFFFC040, fire), true);
-            g.glow(px, py - 30 * a, r * 0.6f, M.alpha(0xFFFFF4D0, M.smooth(0.35f, 0, a)), true);
-            g.lumen(true);
-            Mesh m = game.mesh.begin(g);
-            for (int k = 0; k < 11; k++) { // 火舌
-                float an = M.hash(i * 7 + k) * M.TAU, far = (90 + 210 * M.hash(i + k * 13)) * big, r0 = far * M.smooth(0.05f, 0.5f, a) * 0.7f, r1 = far * M.smooth(0, 0.3f, a);
-                float nx = -M.sin(an) * 13 * fire * big, ny = M.cos(an) * 13 * fire * big;
-                m.tri(px + M.cos(an) * r0 + nx, py + M.sin(an) * r0 + ny, px + M.cos(an) * r0 - nx, py + M.sin(an) * r0 - ny, px + M.cos(an) * r1, py + M.sin(an) * r1, M.alpha(k % 3 == 0 ? 0xFFFF7A18 : 0xFFFFC850, fire * 0.9f));
-            }
-            m.end();
-            g.lumen(false);
-            m = game.mesh.begin(g);
-            float loose = M.smooth(0.12f, 0.28f, a);
-            for (int k = 0; loose > 0 && k < 7; k++) { // 炸飞的船板：断口参差，带着火星翻着跟头往下掉
-                float an = M.hash(i * 11 + k * 3) * M.TAU, far = (110 + 230 * M.hash(i * 5 + k)) * big, out = 0.3f + a * 1.25f;
-                float wx = px + M.cos(an) * far * out, wy = py + M.sin(an) * far * out * 0.75f + 360 * a * a, turn = a * (5 + 3 * M.hash(k + i)) + k * 1.7f;
-                float len = (20 + 30 * M.hash(k * 5 + i)) * big, wide = len * 0.22f, ux = M.cos(turn), uy = M.sin(turn);
-                int wood = M.alpha(0xFF2E2226, loose * M.smooth(1.1f, 0.7f, a)), lit = M.alpha(0xFF8A4A28, loose * M.smooth(1.1f, 0.7f, a));
-                m.quad(wx - ux * len - uy * wide, wy - uy * len + ux * wide, wx + ux * len * 0.7f - uy * wide, wy + uy * len * 0.7f + ux * wide,
-                        wx + ux * len * 0.9f + uy * wide, wy + uy * len * 0.9f - ux * wide, wx - ux * len * 0.8f + uy * wide, wy - uy * len * 0.8f - ux * wide, wood);
-                m.tri(wx + ux * len * 0.7f - uy * wide, wy + uy * len * 0.7f + ux * wide, wx + ux * len * 1.35f, wy + uy * len * 1.35f, wx + ux * len * 0.9f + uy * wide * 0.2f, wy + uy * len * 0.9f - ux * wide * 0.2f, wood);
-                m.line(wx - ux * len * 0.8f - uy * wide * 0.7f, wy - uy * len * 0.8f + ux * wide * 0.7f, wx + ux * len * 0.7f - uy * wide * 0.7f, wy + uy * len * 0.7f + ux * wide * 0.7f, 3, 3, lit, lit);
-                m.tri(wx - ux * len * 0.8f - uy * wide, wy - uy * len * 0.8f + ux * wide, wx - ux * len * 0.8f + uy * wide, wy - uy * len * 0.8f - ux * wide, wx - ux * len * 1.3f, wy - uy * len * 1.3f - 14 * fire, M.alpha(0xFFFF8A20, loose * fire));
-            }
-            m.end();
-            g.lumen(false);
-        }
-        float burst = M.smooth(1.2f, 2.2f, t);
-        if (burst <= 0) return;
-        g.glow(cx, cy, 90 + 260 * burst, M.alpha(0xFF5AE4FF, 0.75f * burst), true); // 雷心要崩了
-        g.lumen(true);
-        Mesh m = game.mesh.begin(g);
-        int tick = (int) (age * 20);
-        for (int i = 0; i < 7; i++) {
-            float an = M.hash(tick * 3 + i) * M.TAU, r = (90 + 320 * M.hash(tick * 7 + i)) * burst;
-            game.gear.bolt(m, cx, cy, cx + M.cos(an) * r, cy + M.sin(an) * r * 0.8f, tick * 5 + i, 24, 5 * burst, M.alpha(0xFFC8FBFF, burst));
-        }
-        m.end();
-        g.lumen(false);
-    }
 
     /** 雷心往外蹿的细电 */
     private void arcs(Gfx g, float sx, float sy, float cx, float cy, float hot) {

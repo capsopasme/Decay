@@ -36,6 +36,9 @@ final class Puppet {
     /** 轮廓外描一圈多宽的亮边：小怪身子深，夜景里靠它认出来 */
     float outline;
 
+    /** 不为空：这一回画的不上屏，原样交给它（首领倒下时拓样子用） */
+    Wreck capture;
+
     Puppet(Assets.Loader l) {
         int a = PuppetArt.SHEETS.length, b = a + MobArt.SHEETS.length, c = b + TitanArt.SHEETS.length;
         for (int i = 0; i < sheets.length; i++) sheets[i] = l.load(i < a ? PuppetArt.SHEETS[i] : i < b ? MobArt.SHEETS[i - a] : i < c ? TitanArt.SHEETS[i - b] : ChiefArt.SHEETS[i - c]);
@@ -59,6 +62,11 @@ final class Puppet {
     }
 
     void end() {
+        if (capture != null) {
+            if (ni > 0) capture.take(tex, xy, uv, col, idx, ni);
+            nv = ni = 0;
+            return;
+        }
         if (ni > 0) {
             if (outline > 0) for (int s = 0; s < 4; s++) {
                 float ox = s == 0 ? -outline : s == 1 ? outline : 0, oy = s == 2 ? -outline : s == 3 ? outline : 0;
@@ -176,6 +184,7 @@ final class Puppet {
 
     void put(int part, float shade, float opacity) {
         room(4, 6);
+        if (capture != null) capture.mark(ni / 3, part);
         float[] p = table[part];
         float k = 1 / p[8], l = (p[0] - p[4]) * k, r = (p[2] - p[4]) * k, t = (p[5] - p[1]) * k, w = (p[5] - p[3]) * k;
         int q = tint(shade, opacity), i = v(l, t, p[0], p[1], q), j = v(r, t, p[2], p[1], q), m = v(l, w, p[0], p[3], q), n = v(r, w, p[2], p[3], q);
@@ -203,6 +212,7 @@ final class Puppet {
      */
     void strip(int part, float[] line, int n, float wide, boolean lying, float shade) {
         room(n * 2, (n - 1) * 6);
+        if (capture != null) capture.mark(ni / 3, part);
         float[] p = table[part];
         float k = 1 / p[8];
         int first = nv, q = tint(shade, 1);
@@ -240,6 +250,7 @@ final class Puppet {
 
     void grid(int part, int nx, int ny, Warp w) {
         room(nx * ny, (nx - 1) * (ny - 1) * 6);
+        if (capture != null) capture.mark(ni / 3, part);
         float[] p = table[part];
         float k = 1 / p[8];
         int first = nv;

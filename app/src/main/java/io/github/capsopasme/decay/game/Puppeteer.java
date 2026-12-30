@@ -372,10 +372,6 @@ final class Puppeteer extends Titan {
         d.pop();
         d.end();
 
-        if (state == FALL) {
-            unstrung(g, maskX, maskY);
-            return;
-        }
         if (melt > 0.15f) return;
         // 指尖垂下的丝
         m.begin(g);
@@ -389,55 +385,6 @@ final class Puppeteer extends Titan {
         // 面具后的眼
         float hot = (act >= 0 && at < wind ? charge : 0.25f) * fade;
         g.glow(maskX, maskY, 18 + 34 * hot, M.alpha(angry ? 0xFFFF4A80 : 0xFFC8A8FF, 0.35f + 0.5f * hot), true);
-    }
-
-    @Override
-    void crumble(float px, float py) {
-        game.motes.burst(Motes.SPARK, px, py, 9, 520, game.hero.vx, 4.4f, 0.7f, 0xFFFFF0FF, 0xFFC890FF);
-        game.motes.burst(Motes.CHIP, px, py, 5, 360, game.hero.vx, 9, 1.0f, 0xFF3A2C4A, 0xFF150E20);
-    }
-
-    @Override
-    void shatter() {
-        game.motes.burst(Motes.CHIP, x, y - 90, 34, 760, game.hero.vx, 14, 1.2f, 0xFF4A3A5C, 0xFF150E20);
-        game.motes.burst(Motes.SPARK, x, y - 40, 40, 1000, game.hero.vx, 5, 0.9f, 0xFFF4ECFF, 0xFFB070FF);
-    }
-
-    /** 散架：提架上的丝一根根崩断、甩开，两个小偶摔下去，瓷面具碎成片 */
-    private void unstrung(Gfx g, float maskX, float maskY) {
-        Mesh m = game.mesh.begin(g);
-        for (int i = 0; i < 12; i++) {
-            float a = t - i * 0.11f;
-            if (a <= 0 || a > 0.9f) continue;
-            boolean left = i % 2 == 0;
-            float ax = M.lerp(crossLX, crossRX, M.hash(i * 3 + 1)), ay = M.lerp(crossLY, crossRY, M.hash(i * 3 + 1));
-            float len = 200 + 240 * M.hash(i), side = left ? -1 : 1, fade = M.smooth(0.9f, 0.35f, a), px = ax, py = ay;
-            for (int k = 1; k <= 10; k++) { // 崩断的丝像鞭子一样抽一下再垂下来
-                float q = k / 10f, whip = M.sin(q * 7 - a * 22) * 90 * q * M.smooth(0.7f, 0, a);
-                float qx = ax + side * len * q * M.smooth(0, 0.3f, a) * 0.7f + whip, qy = ay + len * q * (0.2f + 0.8f * M.smooth(0.1f, 0.8f, a)) - 150 * q * M.smooth(0.3f, 0, a);
-                m.line(px, py, qx, qy, 3.0f * (1 - q) + 1, 3.0f * (1 - q) + 0.8f, M.alpha(0xFFF4ECFF, 0.95f * fade), M.alpha(0xFFF4ECFF, 0.95f * fade));
-                px = qx;
-                py = qy;
-            }
-            if (a < 0.16f) m.disc(ax, ay, 16 * (1 - a / 0.16f), M.alpha(0xFFFFFFFF, 1));
-        }
-        float shatter = t - 0.9f;
-        if (shatter > 0) for (int i = 0; i < 22; i++) { // 面具的碎片
-            float an = M.hash(i * 5) * M.TAU, far = 90 + 260 * M.hash(i * 7 + 2), px = maskX + M.cos(an) * far * shatter, py = maskY + M.sin(an) * far * shatter * 0.7f + 330 * shatter * shatter;
-            float turn = shatter * (5 + 8 * M.hash(i)) + i, r = 7 + 13 * M.hash(i * 11), fade = M.smooth(1.4f, 0.7f, shatter);
-            m.tri(px + r * M.cos(turn), py + r * M.sin(turn), px + r * M.cos(turn + 2.3f), py + r * M.sin(turn + 2.3f), px + r * 0.6f * M.cos(turn + 4.2f), py + r * 0.6f * M.sin(turn + 4.2f), M.alpha(i % 4 == 0 ? 0xFFB89CC8 : 0xFFF8F0FF, fade));
-        }
-        m.end();
-        if (shatter > 0) g.glow(maskX, maskY, 60 + 300 * shatter, M.alpha(0xFFD8B0FF, 0.8f * M.smooth(0.5f, 0, shatter)), true);
-        for (int i = 0; i < 2; i++) { // 两个小偶没了线，打着转摔下去
-            float a = Math.max(0, t - 0.25f - 0.3f * i);
-            if (a > 1.4f) continue;
-            float px = (i == 0 ? crossLX : crossRX) + (i == 0 ? -110 : 120) * a, py = (i == 0 ? crossLY : crossRY) + 150 + 50 * i - 90 * a + 460 * a * a;
-            Puppet d = puppet(g, Puppet.PUPPETEER, px, py, 34, 0);
-            d.at(0, 0, (i == 0 ? 4.5f : -5.5f) * a);
-            figure(d, t * 2.4f + i * 3, 1.1f, 0.8f);
-            d.end();
-        }
     }
 
     /** 提架两端吊着的两个小偶，一荡一荡 */

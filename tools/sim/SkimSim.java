@@ -156,6 +156,44 @@ public final class SkimSim {
         }
     }
 
+    /** 三样自己飞的：机器人开着和人乱划着各飞几回，换层、扇翅、按住、半道换坐骑；不许跑飞、卡住、飞没了影 */
+    private static void flights() {
+        String[] name = {"风鸢", "鹤翼", "御剑"};
+        for (int k = 0; k < Loot.FLIGHTS; k++) for (int hand = 0; hand < 2; hand++) {
+            Skim s = fresh(1300 + k * 11L + hand);
+            s.begin(hand == 0 ? 60 : 300, -1, -1, true);
+            s.auto = hand == 0;
+            java.util.Random r = new java.util.Random(77 + k);
+            int flown = 0, flaps = 0;
+            float still = 0, top = 0, aloft = 0;
+            for (float t = 0; t < 150; t += 1 / 60f) {
+                s.hearts = Skim.START;
+                if (t % 12 < 1 / 60f && t > 1) {
+                    s.summon("soar" + k);
+                    flown++;
+                }
+                if (t % 37 < 1 / 60f && t > 20) s.summon("ride" + (flaps % Loot.RIDES)); // 飞着的时候换坐骑
+                if (r.nextInt(30) == 0) {
+                    s.summon(r.nextInt(3) == 0 ? "dn" : r.nextBoolean() ? "up" : "hold");
+                    flaps++;
+                }
+                if (t % 29 < 1 / 60f && t > 9) s.summon("soar" + (k + 1) % Loot.FLIGHTS); // 换另一样
+                s.update(1 / 60f);
+                check(s, name[k]);
+                if (s.soar.on()) {
+                    aloft += 1 / 60f;
+                    float g = s.road.hill(s.hero.x);
+                    if (g > Road.NONE) top = Math.max(top, s.hero.y - g);
+                }
+                if (!s.soar.on() && s.hero.aero != 0 && s.hero.state != Runner.DEAD) throw new IllegalStateException(name[k] + "收了劲还在 " + t);
+                still = s.hero.vx < 20 && s.hero.state != Runner.RISEN && s.knack.rite < 0 ? still + 1 / 60f : 0;
+                if (still > 3) throw new IllegalStateException("卡住不动了：" + name[k] + " 在 " + t + " 秒");
+            }
+            if (top > 1600) throw new IllegalStateException(name[k] + "飞没了影：离地 " + top);
+            System.out.printf("%s（%s）：起飞 %d 回，在天上 %.0f 秒，最高离地 %.0f，挨 %d 下，掉 %d 回%n", name[k], hand == 0 ? "机器人" : "乱划", flown, aloft, top, s.wounds, s.falls);
+        }
+    }
+
     public static void main(String[] a) {
         int games = a.length > 0 ? Integer.parseInt(a[0]) : 20, bad = 0;
         float seconds = a.length > 1 ? Float.parseFloat(a[1]) : 180;
@@ -236,6 +274,7 @@ public final class SkimSim {
         bad += tells();
         bad += modes();
         extras();
+        flights();
         if (slain == 0) {
             System.out.println("一个头目都没打下来");
             bad++;

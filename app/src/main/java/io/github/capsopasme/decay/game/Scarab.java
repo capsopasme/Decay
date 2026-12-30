@@ -292,6 +292,19 @@ final class Scarab extends Titan {
         m.end();
     }
 
+    /** 倒下那一刻日头在画面上哪儿、多大 */
+    float sunSX(View v) {
+        return v.sx(x, 0) + sunX * U;
+    }
+
+    float sunSY(View v) {
+        return v.sy(y, 0) - sunY * U;
+    }
+
+    float sunSize() {
+        return 2.3f * U * Math.max(0.6f, sun);
+    }
+
     @Override
     void draw(Gfx g, View v) {
         float c = act >= 0 && at < wind ? charge : charge * 0.5f, melt = melt(), sx = v.sx(x, 0), sy = v.sy(y, 0), fade = 1 - M.smooth(0.55f, 1, melt);

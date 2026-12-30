@@ -12,7 +12,8 @@ final class Gear {
             0xFFA486FF, 0xFFA6D8FF, 0xFFDB88FF, 0xFF74F2C6, 0xFFFF9A6A, 0xFFD8E8FF, 0xFFFF8CC0,
             0xFF4AC8FF, 0xFF8CE6B8, 0xFFB8A0FF, // 怒潮、镇岳印、悬镜
             0xFFFFCB66, // 蚀日
-            0xFF4CF0C8, 0xFFFFA83C, 0xFF9CD8FF, 0xFF8CA8FF}; // 四种飞行道具
+            0xFF4CF0C8, 0xFFFFA83C, 0xFF9CD8FF, 0xFF8CA8FF, // 四种飞行道具
+            0xFFFF7458, 0xFFFFC2DA, 0xFF52CCFF}; // 风鸢、鹤翼、御剑
 
     Gear(Skim game) {
         this.game = game;
@@ -1206,7 +1207,7 @@ final class Gear {
             float x = v.sx(o.x, 0), y = v.sy(o.y, 0) + 7 * M.sin(game.time * 2.4f + o.seed * 9), pop = 1 + 0.05f * M.sin(game.time * 5);
             if (x < left - 120 || x > right + 120) continue;
             int hue = HUE[o.kind];
-            boolean skill = o.kind >= Loot.FAN && !Loot.dart(o.kind);
+            boolean flight = Loot.flight(o.kind), skill = o.kind >= Loot.FAN && !Loot.dart(o.kind) && !flight;
             pool(g, v, o.x, o.y, 120, M.alpha(hue, 0.50f));
             g.glow(x, y, 134 * pop, M.alpha(hue, 0.48f), false);
             g.glow(x, y, 86 * pop, M.alpha(hue, 0.34f), true);
@@ -1220,7 +1221,18 @@ final class Gear {
             m.at(x, y, 0, pop, pop);
             int ink = M.mix(hue, 0xFF0A0618, 0.84f);
             if (!skill) m.disc(0, 0, 53, ink);
-            if (Loot.dart(o.kind)) { // 飞行道具套一圈六角框，六个角上各亮一点
+            if (flight) { // 能飞的：两侧生着一对小翅膀，一扇一扇
+                float flap = 0.16f * M.sin(game.time * 6 + o.seed * 9);
+                for (int s = -1; s <= 1; s += 2) for (int i = 3; i >= 0; i--) {
+                    float a = -0.52f + i * 0.27f + flap * (1.3f - i * 0.25f), len = 96 - i * 13, ux = s * M.cos(a), uy = M.sin(a), x0 = s * 40, y0 = -6 + i * 9;
+                    float x1 = x0 + ux * len * 0.55f, y1 = y0 + uy * len * 0.55f, x2 = x0 + ux * len * 0.82f, y2 = y0 + uy * len * 0.82f;
+                    m.quad(x0, y0 - 11, x1, y1 - 12, x1, y1 + 8, x0, y0 + 9, ink);
+                    m.tri(x1, y1 - 12, x2 + ux * 9, y2 + uy * 9, x1, y1 + 8, ink);
+                    m.quad(x0, y0 - 7, x1, y1 - 8, x1, y1 + 4, x0, y0 + 5, M.mix(hue, 0xFFFFFFFF, 0.85f - i * 0.12f));
+                    m.tri(x1, y1 - 8, x2, y2, x1, y1 + 4, M.mix(hue, 0xFFFFFFFF, 0.6f - i * 0.12f));
+                }
+                m.arc(0, 0, 49, 6, 0, M.TAU, true, M.mix(hue, 0xFFFFFFFF, 0.75f));
+            } else if (Loot.dart(o.kind)) { // 飞行道具套一圈六角框，六个角上各亮一点
                 for (int i = 0; i < 6; i++) {
                     float a = -game.time * 0.9f + i * M.TAU / 6, b = a + M.TAU / 6;
                     m.line(M.cos(a) * 62, M.sin(a) * 62, M.cos(b) * 62, M.sin(b) * 62, 11, ink);
@@ -1256,6 +1268,33 @@ final class Gear {
         m.push();
         m.at(x, y, 0, r / 20, r / 20);
         switch (kind) {
+            case Loot.KITE: // 一只燕子风筝，拖两条尾
+                m.quad(0, -19, 7, -3, 0, 9, -7, -3, c);
+                for (int s = -1; s <= 1; s += 2) {
+                    m.tri(s * 4, -8, s * 21, -13, s * 15, 3, c);
+                    m.tri(s * 4, -2, s * 15, 3, s * 5, 4, c);
+                    m.bend(s * 3, 6, s * 12, 11, s * 6, 21, 3.6f, 1.4f, c);
+                }
+                m.disc(0, -15, 3.6f, c);
+                break;
+            case Loot.CRANE: // 一对张开的翅膀
+                for (int s = -1; s <= 1; s += 2) {
+                    m.bend(s * 2, 8, s * 8, -10, s * 21, -15, 5, 2, c);
+                    for (int i = 0; i < 4; i++) m.tri(s * (4 + i * 4.4f), -3.4f - i * 3.1f, s * (9 + i * 4.4f), -7 - i * 2.8f, s * (8 + i * 4.6f), 13 - i * 4.6f, c);
+                }
+                m.disc(0, 8, 4, c);
+                break;
+            case Loot.SWORD: // 斜着的一口剑
+                m.push();
+                m.at(0, 0, -0.78f, 1, 1);
+                m.quad(-6, -4.4f, 15, -3.6f, 23, 0, -6, 0, c);
+                m.quad(-6, 4.4f, 15, 3.6f, 23, 0, -6, 0, c);
+                m.quad(-10, -10, -6, -8, -6, 8, -10, 10, c);
+                m.line(-19, 0, -10, 0, 4.4f, c);
+                m.disc(-21, 0, 3.6f, c);
+                m.pop();
+                for (int i = 0; i < 3; i++) m.line(-20 + i * 3, 6 + i * 6, -7 + i * 3, -7 + i * 6, 1.8f, c & 0x00FFFFFF | (c >>> 1 & 0x7F000000));
+                break;
             case Loot.FLOCK: // 三只鸟
                 bird(m, -2, -2, 1.25f, c);
                 bird(m, 11, -11, 0.62f, c);

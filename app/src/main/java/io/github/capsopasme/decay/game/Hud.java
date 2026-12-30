@@ -271,7 +271,7 @@ final class Hud {
             knowsWard = true;
             game.learnedWard();
         }
-        int slots = Math.max(Skim.START, game.hearts); // 多攒出来的命往右接着排
+        int slots = Skim.HEARTS; // 上限几条就摆几个位置，空着的是还能补回来的
         m.begin(g);
         for (int i = 0; i < slots; i++) heart(m, l + i * HEART_GAP, 54, i < game.hearts, i == game.hearts && hurt < 0.6f ? hurt / 0.6f : 1, i == game.hearts - 1 && heal < 0.5f ? heal / 0.5f : 1);
         breath(m, l - 14);
@@ -311,7 +311,7 @@ final class Hud {
             shownTenths = tenths;
             clockText = Menu.time(tenths);
         }
-        text(g, clockText, l + Math.max(Skim.START, game.hearts) * HEART_GAP + 8, 68, 36, 0xF2FFFFFF, Gfx.LEFT);
+        text(g, clockText, l + Skim.HEARTS * HEART_GAP + 8, 68, 36, 0xF2FFFFFF, Gfx.LEFT);
         if (game.pick != Skim.RUSH) return;
         m.begin(g);
         for (int i = 0; i < Titan.KINDS; i++) {
@@ -372,16 +372,24 @@ final class Hud {
 
     private void ride(Gfx g, Mesh m, float l) {
         Ride r = game.ride;
-        if (r.kind < 0) return;
-        float u = M.clamp(1 - r.t / r.span, 0, 1);
-        int c = Gear.HUE[r.kind];
+        Soar s = game.soar;
+        if (r.kind < 0 && s.kind < 0) return;
+        int kind = r.kind >= 0 ? r.kind : s.kind;
+        float u = M.clamp(r.kind >= 0 ? 1 - r.t / r.span : 1 - s.t / s.span, 0, 1);
+        int c = Gear.HUE[kind];
         m.begin(g);
         float y = game.bossMode ? 160 : 132;
-        Gear.icon(m, r.kind, l, y, 15, 0xFFFFFFFF);
+        Gear.icon(m, kind, l, y, 15, 0xFFFFFFFF);
         m.rect(l + 26, y - 3, l + 206, y + 3, 0x60140A20);
         m.rect(l + 26, y - 3, l + 26 + 180 * u, y + 3, c);
         m.end();
+        if (r.kind < 0 && s.t < 3.2f) { // 刚拿到手：一句话说清楚怎么飞
+            float a = M.smooth(0.15f, 0.5f, s.t) * M.smooth(3.2f, 2.6f, s.t);
+            text(g, HOW[kind - Loot.KITE], game.width / 2, 676, 30, M.alpha(M.mix(c, 0xFFFFFFFF, 0.7f), a), Gfx.CENTER);
+        }
     }
+
+    private static final String[] HOW = {"上划按住往上飞 · 松手缓缓落", "半空里上划就扇一下 · 按住平滑", "上划下划换高低 · 剑锋过处尽斩"};
 
     /** 一个尖角，朝 deg 度（0 右、90 上） */
     private static void chevron(Mesh m, float x, float y, float deg, float s, float w, int c) {

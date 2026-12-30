@@ -439,12 +439,12 @@ abstract class Titan {
         t = 0;
         act = -1;
         queued = 0;
-        for (Peril p : game.perils) if (p.live && p.kind >= Peril.FIRE) game.shatter(p, false);
+        for (Peril p : game.perils) if (p.live && p.kind >= Peril.FIRE) game.quench(p);
         game.stop(0.16f);
         if (game.phase == Skim.PLAY) game.cine.play(Cine.BOSS, x, y);
         else game.slow(0.22f, 1.1f);
         game.lens.split(12);
-        game.lens.wave(x, y, 320, 50);
+        game.wreck.arm(kind);
         game.scape.flashColor = 0xFFFFF4E0;
         game.scape.flash = 0.85f;
         game.jolt(1, 3);
@@ -458,15 +458,8 @@ abstract class Titan {
         shade = M.approach(shade, 0, 4, dt);
         off = M.approach(off, 620, 1.2f, dt);
         lift = Math.max(lift, 120) - (30 + 80 * t) * dt;
-        if (game.rng.next() < 0.22f) {
-            crumble(x + game.rng.range(-150, 150), y + game.rng.range(-130, 130));
-            game.jolt(0.35f, 1);
-            game.tune.play(Cue.SMASH, 1);
-        }
         if (t < 2.3f) return;
         live = false;
-        game.jolt(1, 3);
-        shatter();
         for (int i = 0; i < 26; i++) game.loot(Loot.GLINT, game.hero.x + 620 + i * 46, game.footing + 100 + 150 * (0.5f + 0.5f * M.sin(i * 0.5f)));
         if (!game.bossMode) { // 首领模式里打完就收场，不再发坐骑
             game.loot(Loot.HEART, game.hero.x + 1250, game.footing + 150);
@@ -474,19 +467,6 @@ abstract class Titan {
         }
         game.course.release(true);
         game.course.bossIn = 72;
-    }
-
-    /** 倒下的时候身上这儿那儿迸开一下。各人迸的东西不一样 */
-    void crumble(float px, float py) {
-        game.motes.burst(Motes.GLOW, px, py, 7, 460, game.hero.vx, 9, 0.8f, 0xFFFFA04A, 0xFFFFF0C0);
-        game.motes.ring(px, py, 110, 0.35f, 9, game.hero.vx, 0xFFFFD8A0);
-    }
-
-    /** 最后彻底散掉的那一下 */
-    void shatter() {
-        game.motes.burst(Motes.CHIP, x, y, 50, 1050, game.hero.vx, 20, 1.2f, 0xFF4A3A54, 0xFF1C1424);
-        game.motes.burst(Motes.GLOW, x, y, 46, 900, game.hero.vx, 12, 1.2f, 0xFFFFC060, 0xFFFFFFFF);
-        game.motes.ring(x, y, 700, 0.7f, 30, game.hero.vx, 0xFFFFE8C0);
     }
 
     /** 散掉了几成 */
