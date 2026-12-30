@@ -57,7 +57,7 @@ public final class SkimSim {
                 float[] b = new float[4];
                 int act = -1;
                 for (float t = 0; t < 75; t += 1 / 60f) {
-                    s.hearts = 3;
+                    s.hearts = Skim.START;
                     boolean there = k > 1 ? s.titan.live : s.elite();
                     if (t > 5.5f && !there) {
                         s.summon(k < 2 ? "mob" + (3 + k) : "boss" + (k - 2));
@@ -110,7 +110,7 @@ public final class SkimSim {
             float t = 0;
             int casts = 0;
             for (; t < 1500 && s.phase != Skim.WON; t += 1 / 60f) {
-                s.hearts = 3;
+                s.hearts = Skim.START;
                 s.update(1 / 60f);
                 check(s, name[k]);
                 if (s.knack.ready() && t % 4 < 0.02f) s.knack.use();
@@ -126,15 +126,15 @@ public final class SkimSim {
         return bad;
     }
 
-    /** 六样坐骑和七样技能轮着来：不许跑飞、不许卡住 */
+    /** 六样坐骑和十样技能、四种飞行道具、护体死气轮着来：不许跑飞、不许卡住 */
     private static void extras() {
         for (int k = 0; k < Loot.RIDES; k++) {
             Skim s = fresh(900 + k * 7L);
             s.begin(90, -1, -1, true);
-            int rides = 0, casts = 0;
+            int rides = 0, casts = 0, arms = 0, wards = 0;
             float still = 0, next = 2;
             for (float t = 0; t < 120; t += 1 / 60f) {
-                s.hearts = 3;
+                s.hearts = Skim.START;
                 if (s.ride.kind < 0 && t % 13 < 1 / 60f && t > 1) {
                     s.summon("ride" + k);
                     rides++;
@@ -145,12 +145,14 @@ public final class SkimSim {
                     if (casts % 5 == 0) s.summon("fly");
                     next += 3.3f;
                 }
+                if (s.ride.kind < 0 && t % 9 < 1 / 60f) s.summon("dart" + arms++ % Loot.DARTS);
+                if (t % 2.6f < 1 / 60f && s.ward.raise()) wards++;
                 s.update(1 / 60f);
                 check(s, "坐骑" + k);
                 still = s.hero.vx < 20 && s.hero.state != Runner.RISEN && s.knack.rite < 0 ? still + 1 / 60f : 0;
                 if (still > 3) throw new IllegalStateException("卡住不动了：坐骑" + k + " 在 " + t + " 秒");
             }
-            System.out.printf("坐骑%d：骑了 %d 回，放技能 %d 回，挨 %d 下，掉 %d 回%n", k, rides, casts, s.wounds, s.falls);
+            System.out.printf("坐骑%d：骑了 %d 回，放技能 %d 回，飞行道具扔出 %d 发（打中 %d），护体 %d 回，弹回火弹 %d，挨 %d 下，掉 %d 回%n", k, rides, casts, s.darts.thrown, s.darts.struck, wards, s.arcana.reflected, s.wounds, s.falls);
         }
     }
 
@@ -158,7 +160,7 @@ public final class SkimSim {
         int games = a.length > 0 ? Integer.parseInt(a[0]) : 20, bad = 0;
         float seconds = a.length > 1 ? Float.parseFloat(a[1]) : 180;
         // 一、每一种路单拎出来，三档难度各跑一分钟
-        for (int k = 0; k < 19; k++) {
+        for (int k = 0; k < Course.KINDS; k++) {
             StringBuilder line = new StringBuilder(String.format("路%-3d", k));
             for (float lived : new float[]{5, 90, 240, 420}) { // 420 秒时已经是顶速
                 int hurt = 0, fell = 0;
@@ -169,7 +171,7 @@ public final class SkimSim {
                     s.course.noFoes = true;
                     float x = s.hero.x, still = 0;
                     for (float t = 0; t < 60; t += 1 / 60f) {
-                        s.hearts = 3;
+                        s.hearts = Skim.START;
                         s.update(1 / 60f);
                         check(s, "路" + k);
                         still = s.hero.vx < 20 && s.hero.state != Runner.RISEN ? still + 1 / 60f : 0;
@@ -183,6 +185,25 @@ public final class SkimSim {
                 if ((hurt + fell) / minutes > 9) bad++;
             }
             System.out.println(line);
+        }
+        // 荡环不用按任何键也得一环接一环过去
+        for (float lived : new float[]{5, 90, 240, 420}) {
+            int hurt = 0, fell = 0;
+            for (int seed = 1; seed <= 3; seed++) {
+                Skim s = fresh(seed * 53);
+                s.begin(lived, 0, 25, true);
+                s.course.noFoes = true;
+                s.auto = false;
+                for (float t = 0; t < 30; t += 1 / 60f) {
+                    s.hearts = Skim.START;
+                    s.update(1 / 60f);
+                    check(s, "荡环不按键");
+                }
+                hurt += s.wounds;
+                fell += s.falls;
+            }
+            System.out.printf("荡环不按键 难度%3.0f秒：伤 %d 掉 %d%n", lived, hurt, fell);
+            if (hurt + fell > 0) bad++;
         }
         // 二、完整地跑
         Map<String, Integer> why = new TreeMap<>();

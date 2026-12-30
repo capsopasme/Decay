@@ -699,6 +699,82 @@ public final class Tune {
                 for (int i = 0; i < 8; i++) note(keys, HOME[place] + new int[]{0, 4, 7, 12, 16, 19, 24, 28}[i], 0.30f, -0.5f + i * 0.14f, 0.7f, i * 0.09f);
                 for (int i = 0; i < 4; i++) note(bells, HOME[place] + 24 + new int[]{0, 7, 12, 16}[i], 0.24f, 0, 0.8f, 0.75f + i * 0.12f);
                 break;
+            case Cue.WARD: // 死气：a=0 翻起来（一声倒吸），a=1 挡下一下（闷响带碎裂）
+                if (a == 0) {
+                    voice(swell, 2.4f, 0.55f, 0, 0.5f, 0);
+                    voice(growl, 1.5f, 0.30f, 0, 0.4f, 0);
+                    note(bells, 50, 0.16f, -0.2f, 0.7f, 0.02f);
+                    note(bells, 51, 0.14f, 0.2f, 0.7f, 0.02f);
+                } else {
+                    voice(boom, 1.25f, 0.66f, 0, 0.4f, 0);
+                    voice(glassy, 0.62f, 0.45f, 0.1f, 0.5f, 0);
+                    voice(slash, 0.45f, 0.35f, -0.1f, 0.4f, 0);
+                    note(bells, 62, 0.20f, 0, 0.8f, 0.05f);
+                }
+                break;
+            case Cue.DART: // 四样飞行道具出手各一种声
+                if (a == 0) {
+                    voice(slash, 1.35f, 0.22f, 0.1f, 0.1f, 0);
+                    note(plucks, chordNote(bar, 5), 0.22f, 0.1f, 0.3f, 0);
+                } else if (a == 1) {
+                    voice(whoosh, 1.9f, 0.28f, 0.1f, 0.1f, 0);
+                    voice(shaker, 1.4f, 0.22f, 0.1f, 0.2f, 0);
+                } else if (a == 2) {
+                    voice(slash, 2.1f, 0.18f, 0.1f, 0.3f, 0);
+                    note(bells, chordNote(bar, 11), 0.14f, 0.2f, 0.6f, 0);
+                } else {
+                    voice(crack, 2.4f, 0.26f, 0.1f, 0.2f, 0);
+                    voice(slash, 1.6f, 0.26f, 0, 0.2f, 0);
+                }
+                break;
+            case Cue.BURST: // 爆开：a=0 焚符，a=1 裂棱，a=2 跳星落地
+                if (a == 0) {
+                    voice(boom, 1.7f, 0.46f, 0.2f, 0.3f, 0);
+                    voice(crack, 1.1f, 0.24f, 0.2f, 0.3f, 0);
+                } else if (a == 1) {
+                    voice(glassy, 1.5f, 0.30f, 0.2f, 0.4f, 0);
+                    note(bells, chordNote(bar, 10), 0.14f, 0.3f, 0.6f, 0.01f);
+                    note(bells, chordNote(bar, 12), 0.12f, -0.1f, 0.6f, 0.05f);
+                } else {
+                    voice(thud, 2.3f, 0.24f, 0.2f, 0.1f, 0);
+                    note(plucks, chordNote(bar, 7), 0.18f, 0.2f, 0.4f, 0);
+                }
+                break;
+            case Cue.ZAP:
+                voice(crack, 1.8f, 0.34f, rng.range(-0.3f, 0.3f), 0.3f, 0);
+                tone(saw, 220, 74, 0.10f, 0.12f, 0.3f, 0.3f);
+                break;
+            case Cue.TIDE:
+                voice(whoosh, 0.34f, 0.70f, -0.4f, 0.5f, 0);
+                voice(whoosh, 0.55f, 0.55f, 0.3f, 0.5f, 0.14f);
+                voice(boom, 0.7f, 0.55f, 0, 0.5f, 0.05f);
+                voice(shaker, 0.45f, 0.40f, 0.2f, 0.6f, 0.22f);
+                break;
+            case Cue.SEAL: // a=0 落下来的风声，a=1 盖下去
+                if (a == 0) {
+                    voice(whoosh, 0.4f, 0.5f, 0, 0.4f, 0);
+                    voice(swell, 1.4f, 0.3f, 0, 0.4f, 0);
+                } else {
+                    voice(boom, 0.62f, 0.90f, 0, 0.5f, 0);
+                    voice(thud, 0.45f, 0.75f, 0, 0.3f, 0);
+                    voice(crack, 0.5f, 0.40f, 0, 0.4f, 0.02f);
+                    note(bells, 43, 0.34f, 0, 0.7f, 0.03f);
+                }
+                break;
+            case Cue.DISC: // a=0 镜出来，a=1 照回去一下
+                if (a == 0) {
+                    voice(glassy, 0.75f, 0.30f, 0, 0.7f, 0);
+                    for (int i = 0; i < 3; i++) note(bells, chordNote(bar, 7 + 2 * i), 0.20f, -0.2f + 0.2f * i, 0.8f, i * 0.07f);
+                } else {
+                    voice(rim, 2.4f, 0.30f, 0.3f, 0.3f, 0);
+                    note(bells, chordNote(bar, 12), 0.20f, 0.3f, 0.7f, 0);
+                }
+                break;
+            case Cue.SWING:
+                voice(whoosh, 1.1f, 0.30f, -0.2f, 0.2f, 0);
+                note(plucks, chordNote(bar, 6), 0.26f, 0, 0.4f, 0);
+                note(plucks, chordNote(bar, 9), 0.18f, 0, 0.4f, 0.09f);
+                break;
             default:
                 break;
         }

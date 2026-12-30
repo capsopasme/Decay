@@ -9,7 +9,10 @@ final class Gear {
     private static final short[] QUAD = {0, 1, 2, 2, 1, 3};
 
     static final int[] HUE = {0xFFFFE6A0, 0xFF8A6CFF, 0xFF4CEBC4, 0xFF5AA0FF, 0xFFB45CFF, 0xFF8CE8FF, 0xFFFF9A48, 0xFFF4EEFF, 0xFFCDB2FF, 0xFFFF6E8E, 0xFFC8F060,
-            0xFFA486FF, 0xFFA6D8FF, 0xFFDB88FF, 0xFF74F2C6, 0xFFFF9A6A, 0xFFD8E8FF, 0xFFFF8CC0, 0xFFFFCB66};
+            0xFFA486FF, 0xFFA6D8FF, 0xFFDB88FF, 0xFF74F2C6, 0xFFFF9A6A, 0xFFD8E8FF, 0xFFFF8CC0,
+            0xFF4AC8FF, 0xFF8CE6B8, 0xFFB8A0FF, // 怒潮、镇岳印、悬镜
+            0xFFFFCB66, // 蚀日
+            0xFF4CF0C8, 0xFFFFA83C, 0xFF9CD8FF, 0xFF8CA8FF}; // 四种飞行道具
 
     Gear(Skim game) {
         this.game = game;
@@ -72,7 +75,7 @@ final class Gear {
         Mesh m = game.mesh;
         float beat = 0.82f + 0.18f * M.sin(game.worldTime * 4.2f);
         for (Peril p : game.perils) {
-            if (!p.live || p.kind != Peril.THORN && p.kind != Peril.GATE) continue;
+            if (!p.live || p.kind != Peril.THORN && p.kind != Peril.GATE || p.kind == Peril.GATE && p.note == 1) continue;
             float x = v.sx(p.x, 0), y = v.sy(p.y, 0);
             if (x < left - 220 || x > right + 220) continue;
             int seed = (int) (p.seed * 997);
@@ -132,7 +135,7 @@ final class Gear {
         for (int i = 0; i < game.road.size; i++) {
             Road.Slab s = game.road.get(i);
             float l = v.sx(s.x0, 0), r = v.sx(s.x1, 0);
-            if (r < left - 200 || l > right + 200 || s.kind == Road.HILL || s.kind == Road.RAIL || s.seed < 0) continue; // 首领搭的台子自己画
+            if (r < left - 200 || l > right + 200 || s.kind == Road.HILL || s.kind == Road.RAIL || s.kind == Road.BRIDGE || s.seed < 0) continue; // 首领搭的台子、索桥自己画
             float y = v.sy(s.y[0] + s.press - s.drop, 0);
             if (s.kind == Road.SPRING) spring(g, m, (l + r) / 2, y, s);
             else if (s.kind == Road.CRUMB) crumb(g, m, l, r, y, s);
@@ -1203,7 +1206,7 @@ final class Gear {
             float x = v.sx(o.x, 0), y = v.sy(o.y, 0) + 7 * M.sin(game.time * 2.4f + o.seed * 9), pop = 1 + 0.05f * M.sin(game.time * 5);
             if (x < left - 120 || x > right + 120) continue;
             int hue = HUE[o.kind];
-            boolean skill = o.kind >= Loot.FAN;
+            boolean skill = o.kind >= Loot.FAN && !Loot.dart(o.kind);
             pool(g, v, o.x, o.y, 120, M.alpha(hue, 0.50f));
             g.glow(x, y, 134 * pop, M.alpha(hue, 0.48f), false);
             g.glow(x, y, 86 * pop, M.alpha(hue, 0.34f), true);
@@ -1217,7 +1220,14 @@ final class Gear {
             m.at(x, y, 0, pop, pop);
             int ink = M.mix(hue, 0xFF0A0618, 0.84f);
             if (!skill) m.disc(0, 0, 53, ink);
-            if (skill) { // 技能外头套一只转着的菱框，坐骑是一圈细环
+            if (Loot.dart(o.kind)) { // 飞行道具套一圈六角框，六个角上各亮一点
+                for (int i = 0; i < 6; i++) {
+                    float a = -game.time * 0.9f + i * M.TAU / 6, b = a + M.TAU / 6;
+                    m.line(M.cos(a) * 62, M.sin(a) * 62, M.cos(b) * 62, M.sin(b) * 62, 11, ink);
+                    m.line(M.cos(a) * 62, M.sin(a) * 62, M.cos(b) * 62, M.sin(b) * 62, 5, M.mix(hue, 0xFFFFFFFF, i % 2 == 0 ? 0.65f : 0.15f));
+                    m.disc(M.cos(a) * 62, M.sin(a) * 62, 6, M.mix(hue, 0xFFFFFFFF, 0.8f));
+                }
+            } else if (skill) { // 技能外头套一只转着的菱框，坐骑是一圈细环
                 for (int k = 0; k < 2; k++) {
                     float a = game.time * 0.7f + k * M.PI / 4, r = 61, in = 43;
                     for (int i = 0; i < 4; i++) { // 两层切角的菱片叠成一颗八角星，每条边都有亮有暗
@@ -1352,6 +1362,52 @@ final class Gear {
                     m.pop();
                 }
                 m.disc(0, 0, 4.6f, c & 0xFF000000 | 0x20102C);
+                break;
+            case Loot.TIDE: // 一道卷过来的浪
+                m.bend(-18, 10, -6, -22, 12, -10, 3, 8, c);
+                m.bend(12, -10, 22, -1, 9, 3, 8, 1.5f, c);
+                m.bend(-18, 14, -8, 6, 0, 13, 3, 3, c);
+                m.bend(0, 13, 9, 20, 18, 11, 3, 3, c);
+                m.disc(17, -13, 2.6f, c);
+                break;
+            case Loot.SEAL: // 一方印
+                m.rect(-15, 3, 15, 13, c);
+                m.rect(-17, 15.5f, 17, 19, c);
+                m.quad(-8, -7, 8, -7, 11, 3, -11, 3, c);
+                m.disc(0, -13, 7.5f, c);
+                break;
+            case Loot.DISC: // 一面镜子带着穗
+                m.arc(0, -3, 14, 5, 0, M.TAU, false, c);
+                m.arc(0, -3, 7, 2.4f, -2.7f, -1.0f, true, c);
+                m.line(0, 12, -3, 20, 3.4f, 1, c, c);
+                m.line(0, 12, 4, 19, 3, 1, c, c);
+                break;
+            case Loot.STAR: // 八角星
+                for (int i = 0; i < 8; i++) {
+                    float a = i * M.TAU / 8, len = i % 2 == 0 ? 20 : 11.5f;
+                    m.tri(M.cos(a) * len, M.sin(a) * len, M.cos(a - 1.25f) * 6, M.sin(a - 1.25f) * 6, M.cos(a + 1.25f) * 6, M.sin(a + 1.25f) * 6, c);
+                }
+                m.disc(0, 0, 6, c);
+                break;
+            case Loot.FUSE: // 一张符
+                m.quad(-9, -18, 10, -16, 8, 18, -11, 16, c);
+                m.line(-4, -11, 5, -10, 2.6f, c & 0xFF000000 | 0xC02818);
+                m.line(0, -13, -1, 10, 2.6f, c & 0xFF000000 | 0xC02818);
+                m.line(-5, -3, 4, 1, 2.6f, c & 0xFF000000 | 0xC02818);
+                m.line(4, 1, -5, 9, 2.6f, c & 0xFF000000 | 0xC02818);
+                break;
+            case Loot.PRISM: // 一枚棱晶分出三道
+                for (int i = 0; i < 3; i++) {
+                    float a = -M.PI / 2 + i * M.TAU / 3, b = a + M.TAU / 3;
+                    m.line(M.cos(a) * 16 - 3, M.sin(a) * 16, M.cos(b) * 16 - 3, M.sin(b) * 16, 3.6f, c);
+                    m.line(-3, 0, M.cos(a) * 16 - 3, M.sin(a) * 16, 1.8f, c);
+                }
+                for (int i = -1; i <= 1; i++) m.line(11, i * 3.5f, 21, i * 10, 2.8f, 1, c, c);
+                break;
+            case Loot.BOLT: // 一道电
+                m.tri(4, -20, -12, 4, 1, 2, c);
+                m.tri(-4, 20, 12, -4, -1, -2, c);
+                m.quad(-12, 4, 1, 2, 12, -4, -1, -2, c);
                 break;
             case Loot.NIGHT: // 月牙和一把剑
                 m.arc(0, 0, 12, 9, 0.6f, 5.0f, true, c);

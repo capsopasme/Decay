@@ -249,7 +249,7 @@ abstract class Titan {
             gift(Loot.NIGHT);
         } else if ((giftIn -= dt) < 0) {
             giftIn = 13;
-            gift(Loot.FAN + game.rng.below(4));
+            gift(!game.darts.armed() && game.rng.next() < 0.55f ? Loot.STAR + game.rng.below(Loot.DARTS) : Loot.FAN + game.rng.below(Loot.SKILLS));
         }
         if (act >= 0) {
             at += dt;

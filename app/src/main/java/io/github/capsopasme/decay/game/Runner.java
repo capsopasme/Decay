@@ -8,7 +8,9 @@ package io.github.capsopasme.decay.game;
  */
 final class Runner {
     static final int RUN = 0, JUMP = 1, FLIP = 2, GLIDE = 3, SLIDE = 4, WINDUP = 5, DIVE = 6, LAND = 7, SOFT = 8, GRIND = 9,
-            TWIRL = 10, VAULT = 11, RIDE = 12, REEL = 13, RISEN = 14, DEAD = 15;
+            TWIRL = 10, VAULT = 11, RIDE = 12, REEL = 13, RISEN = 14, DEAD = 15, SWING = 16;
+    /** 吊在荡环上的时候，手比脚高多少 */
+    static final float HANDS = 130;
 
     static final float GRAVITY = 2900, JUMP_V = 1220, FLIP_V = 1390, DIVE_V = -2700, TALL = 108, LOW = 44;
     private static final float CADENCE = 2.05f, COYOTE = 0.10f, BUFFER = 0.14f;
@@ -44,6 +46,12 @@ final class Runner {
 
         /** 从底下被扔回来，站稳了 */
         void returned();
+
+        /** 一把抓住了荡环 */
+        void swung(Road.Loop loop);
+
+        /** 荡到头，撒手飞出去 */
+        void flung();
     }
 
     /** 替机器人探路的那个：谁也不惊动 */
@@ -83,6 +91,12 @@ final class Runner {
 
         public void returned() {
         }
+
+        public void swung(Road.Loop loop) {
+        }
+
+        public void flung() {
+        }
     };
 
     float x, y, vx, vy;
@@ -108,6 +122,9 @@ final class Runner {
     boolean aloft;
 
     private float fromX, fromY, lipX, lipY, vaultTime, homeX, homeY, riseTime;
+    /** 手里攥着的（或者刚撒开的）那一只荡环；起落的摆角、荡一下多久 */
+    Road.Loop loop;
+    private float swingFrom, swingTo, swingTime;
     /** 掷刃：出手多久了、用哪只手 */
     private float flick = 9;
     private int hand;
@@ -153,6 +170,7 @@ final class Runner {
         art = Arms.NONE;
         combo = 0;
         holding = crouching = aloft = false;
+        loop = null;
         roll = yaw = pitch = 0;
         fresh();
         set(RUN);
@@ -195,6 +213,10 @@ final class Runner {
         homeX = o.homeX;
         homeY = o.homeY;
         riseTime = o.riseTime;
+        loop = o.loop;
+        swingFrom = o.swingFrom;
+        swingTo = o.swingTo;
+        swingTime = o.swingTime;
     }
 
     void set(int s) {
@@ -225,8 +247,13 @@ final class Runner {
             buffer = BUFFER + 0.06f;
             return;
         }
+        if (grounded && road.ceiling(x, y) < y + TALL + 60) return; // 头顶就是石头，蹦不起来
         jumpAge = 0;
-        if (grounded || coyote > 0) {
+        if (state == SWING) { // 半道上撒手：往上蹿
+            letGo(1150);
+            high = false;
+            events.jumped();
+        } else if (grounded || coyote > 0) {
             vy = JUMP_V + M.clamp(slope * vx * 0.30f, 0, 120); // 上坡时借一点坡势；下坡不扣
             grounded = false;
             feet = null;
@@ -254,9 +281,17 @@ final class Runner {
         vy = Math.min(vy, -700);
     }
 
+    /** 上划紧接着下划是护体，不是要跳：刚离地的那一跳收回来 */
+    void retract() {
+        if (state != JUMP || jumpAge > 0.3f || high) return;
+        cut = true;
+        vy = Math.min(vy, -900);
+    }
+
     /** 往下：地上是滑铲，空中是坠地 */
     void down() {
         if (locked()) return;
+        if (state == SWING) letGo(0);
         if (grounded) {
             if (state != SLIDE) {
                 set(SLIDE);
@@ -377,6 +412,7 @@ final class Runner {
         if (art != Arms.NONE && artT > total()) settleArms();
         boost = M.approach(boost, 0, grounded ? 1.1f : 0.5f, dt);
         if (state == RISEN) risen(dt);
+        else if (state == SWING) swing(dt);
         else if (state == VAULT) climb(dt);
         else if (state != RIDE) move(dt);
         slope = M.approach(slope, grounded && feet != null ? feet.slope(x) : 0, 20, dt);
@@ -406,6 +442,62 @@ final class Runner {
         }
     }
 
+    /** 半空里够得着一只环：抓住 */
+    private boolean grab() {
+        if (state == DIVE || state == WINDUP || state == DEAD || state == REEL || crouching) return false;
+        for (Road.Loop q : road.loops) {
+            if (!q.live || q.used || q == loop) continue;
+            float over = y + HANDS - (q.y - q.len); // 手够着环，或者够着环上头那截绳子都算
+            if (x < q.x - 200 || x > q.x + 80 || over < -210 || over > 340) continue;
+            loop = q;
+            if (!scout) q.used = true;
+            swingFrom = M.clamp((float) Math.atan2(x - q.x, Math.max(40, q.y - y - HANDS)), -0.9f, 0.2f);
+            swingTo = 0.82f;
+            swingTime = M.clamp(q.len * (M.sin(swingTo) - M.sin(swingFrom)) / Math.max(300, pace), 0.24f, 0.60f);
+            fromX = x;
+            fromY = y;
+            grounded = false;
+            feet = null;
+            coyote = buffer = 0;
+            aloft = false;
+            fresh();
+            set(SWING);
+            events.swung(q);
+            return true;
+        }
+        return false;
+    }
+
+    /** 绳子眼下偏了多少（弧度） */
+    float swingAngle() {
+        float u = M.clamp(t / swingTime, 0, 1);
+        return M.lerp(swingFrom, swingTo, M.lerp(u, M.smooth(0, 1, u), 0.5f));
+    }
+
+    private void swing(float dt) {
+        float th = swingAngle(), px = x, py = y, k = M.smooth(0, 0.10f, t);
+        x = M.lerp(fromX + pace * t, loop.x + loop.len * M.sin(th), k);
+        y = M.lerp(fromY, loop.y - loop.len * M.cos(th) - HANDS, k);
+        vx = (x - px) / dt;
+        vy = (y - py) / dt;
+        if (t >= swingTime) {
+            letGo(900);
+            set(TWIRL);
+            events.flung();
+        }
+    }
+
+    private void letGo(float up) {
+        vx = pace * 1.1f;
+        vy = up;
+        grounded = false;
+        feet = null;
+        fresh();
+        high = cut = true;
+        mirror = false;
+        set(JUMP);
+    }
+
     private void climb(float dt) {
         float u = M.clamp(t / vaultTime, 0, 1), reach = M.smooth(0, 0.42f, u), over = M.smooth(0.36f, 1, u);
         x = M.lerp(fromX, lipX - 8, 1 - (1 - reach) * (1 - reach)) + 110 * over;
@@ -426,6 +518,11 @@ final class Runner {
     }
 
     private void move(float dt) {
+        boolean roofed = grounded && road.ceiling(x, y) < y + TALL + 8;
+        if (roofed && (state == RUN || state == SOFT || state == JUMP || state == LAND || state == TWIRL || state == FLIP)) { // 头顶压下来了，自己矮身滑过去
+            set(SLIDE);
+            events.slid();
+        }
         float down = M.clamp(-slope, -0.5f, 0.7f);
         float go = pace * (1 + (down > 0 ? 0.42f : 0.22f) * down) + boost, ease = grounded ? 4 : 1.6f;
         switch (state) {
@@ -433,7 +530,7 @@ final class Runner {
                 go *= 1.12f + 0.5f * M.clamp(-slope * 1.6f, 0, 0.6f);
                 ease = 6;
                 if (slope < -0.10f) boost = Math.min(340, boost + 460 * dt);
-                if (t > SLIDE_MIN && !(crouching && t < SLIDE_MOST) && slope > -0.16f) set(rest());
+                if (!roofed && t > SLIDE_MIN && !(crouching && t < SLIDE_MOST) && slope > -0.16f) set(rest());
                 break;
             case GRIND:
                 go *= 1.14f;
@@ -503,6 +600,7 @@ final class Runner {
             takeoff(0);
             return;
         }
+        if (feet.move != Road.STILL) x += feet.dx; // 台子带着人走
         float was = feet.slope(px) * vx;
         if (feet.kind == Road.CRUMB && feet.drop > 26) { // 脚下塌了
             takeoff(0);
@@ -517,6 +615,10 @@ final class Runner {
             }
             feet = n;
             if (n.kind == Road.CRUMB && n.worn < 0 && !scout) n.worn = 0;
+        }
+        if (feet.kind == Road.BRIDGE && !scout) {
+            feet.loadX = x;
+            feet.loaded = true;
         }
         float g = feet.at(x), now = feet.slope(x) * vx;
         if (!crouching && state != REEL && state != DEAD && state != SLIDE && road.windy(x, g + 20) != null) { // 跑进风口，脚就离了地
@@ -553,6 +655,17 @@ final class Runner {
             vy = Math.max(vy, -2400);
         }
         y += vy * dt;
+        Road.Roof rock = road.roofAt(x, y);
+        if (rock != null && y + LOW > rock.under - 2) { // 撞在石头的迎面上：高处的翻上去，低处的压下来
+            if (y > rock.under + 34) {
+                y = rock.top;
+                vy = Math.max(vy, 0);
+            } else {
+                y = rock.under - LOW - 4;
+                vy = Math.min(vy, -240);
+            }
+        }
+        if (grab()) return;
         if (gusty(dt)) return;
         for (int i = 0; i < road.size; i++) {
             Road.Slab s = road.get(i);
@@ -679,7 +792,8 @@ final class Runner {
             SURF = Pose.of(10, 12, 26, 6, -30, 74, 40, 10, -64, 46, 12, 58, 16, 66, 2, -30, 16, 70, 8),
             OPEN = Pose.of(-8, -12, 10, 16, 2, 30, 66, 10, -40, 66, 10, 18, 8, 16, 20, -12, 8, 22, 26),
             CARVE = Pose.of(22, 16, -20, 0, -44, 40, 60, 16, 96, 40, 6, 76, 16, 88, 0, -14, 16, 96, 12),
-            GRAB = Pose.of(30, 34, 12, -10, -26, 24, 6, 24, -96, 30, 8, 96, 14, 104, 10, 66, 14, 108, 14);
+            GRAB = Pose.of(30, 34, 12, -10, -26, 24, 6, 24, -96, 30, 8, 96, 14, 104, 10, 66, 14, 108, 14),
+            HANG = Pose.of(6, -16, 10, -8, 0, 168, 8, 10, 150, 18, 22, 26, 6, 36, 34, -10, 6, 52, 56);
 
     private void animate(float dt, float time) {
         float omega = 16, spin = 14;
@@ -757,6 +871,13 @@ final class Runner {
                 aim[Pose.PY] += 1.2f * M.sin(t * 74);
                 omega = t < 0.14f ? 54 : 30;
                 break;
+            case SWING:
+                System.arraycopy(HANG, 0, aim, 0, Pose.COUNT);
+                aim[Pose.PITCH] = -(float) Math.toDegrees(swingAngle()) * 0.9f;
+                aim[Pose.YAW] = 10;
+                omega = 28;
+                spin = 60;
+                break;
             case VAULT:
                 Hero.VAULT_CLIP.sample(M.clamp(t / vaultTime, 0, 1), aim);
                 omega = 38;
@@ -795,7 +916,7 @@ final class Runner {
             default:
                 break;
         }
-        boolean free = state != DEAD && state != REEL && state != VAULT && state != RIDE;
+        boolean free = state != DEAD && state != REEL && state != VAULT && state != RIDE && state != SWING;
         if (art != Arms.NONE && free) {
             striking();
             omega = Math.max(omega, art == Arms.MELEE ? 58 : 48);
@@ -807,6 +928,17 @@ final class Runner {
         rig.solve(pose.v, x, y);
         settle(dt);
         if (state == VAULT) plant();
+        else if (state == SWING) hang();
+    }
+
+    /** 整个人挂到环上：手对着环 */
+    private void hang() {
+        float th = swingAngle(), k = M.smooth(0, 0.09f, t);
+        float dx = (loop.x + loop.len * M.sin(th) - rig.x(Rig.HAND_N)) * k, dy = (loop.y - loop.len * M.cos(th) - rig.y(Rig.HAND_N)) * k;
+        for (int i = 0; i < Rig.COUNT; i++) {
+            rig.p[i * 3] += dx;
+            rig.p[i * 3 + 1] += dy;
+        }
     }
 
     /** 上身甩一下手，脚下照旧 */
@@ -868,7 +1000,7 @@ final class Runner {
         x += dx;
         fromX += dx;
         lipX += dx;
-        homeX += dx;
+        homeX += dx; // 荡环自己跟着路一起挪
         for (int i = 0; i < Rig.COUNT; i++) rig.p[i * 3] += dx;
     }
 }

@@ -187,10 +187,12 @@ final class Course {
 
     // ---------------------------------------------------------------- 一段一段
 
-    private static final int KINDS = 19;
-    /** 每种路多难才放出来、多常见 */
-    private static final float[] FROM = {0, 0, 0, 0, 0.12f, 0.05f, 0.05f, 0.10f, 0.15f, 0.10f, 0.05f, 0, 0.15f, 0.2f, 0.1f, 0.28f, 0.14f, 0.04f, 0.10f},
-            WEIGHT = {1.1f, 1, 1, 1.0f, 1, 1.1f, 1.2f, 1.1f, 1, 1.2f, 0.8f, 1, 0.8f, 0.8f, 1, 1, 1.1f, 1, 0.9f};
+    static final int KINDS = 27;
+    /** 每种路多难才放出来、多常见。后八种：山岭、升降台、渡台、转轮、秋千台、索桥、荡环、甬道 */
+    private static final float[] FROM = {0, 0, 0, 0, 0.06f, 0, 0, 0.04f, 0.06f, 0.03f, 0, 0, 0.08f, 0.10f, 0.05f, 0.12f, 0.07f, 0, 0.05f,
+            0, 0.03f, 0.06f, 0.10f, 0.08f, 0, 0.03f, 0.05f},
+            WEIGHT = {1.1f, 1, 1, 1.0f, 1, 1.1f, 1.2f, 1.1f, 1, 1.2f, 0.8f, 1, 0.8f, 0.8f, 1, 1, 1.1f, 1, 0.9f,
+                    1.1f, 0.9f, 0.8f, 0.8f, 0.8f, 1.0f, 1.0f, 0.9f};
 
     private void segment() {
         if (arena) {
@@ -550,13 +552,179 @@ final class Course {
                 }
                 break;
             }
-            default: { // 天堑：宽得要翻一次，或者张开大氅飘过去
+            case 18: { // 天堑：宽得要翻一次，或者张开大氅飘过去
                 roll(0.5f, 14);
                 float w = r(1.00f, 1.18f), x0 = x, y0 = y;
                 gap(w, r(-90, 10));
                 glints(x0 + s(0.06f), y0 + 170, x - s(0.06f), y + 150, 340, 11);
                 roll(0.6f, 14);
+                break;
             }
+            case 19: { // 山岭：翻一道梁、下一道谷，崖上崖下接着走
+                roll(0.3f, 10);
+                int n = 2 + rng.below(2);
+                for (int i = 0; i < n; i++) {
+                    to(0.90f, r(252, 330) - y);
+                    flat(0.24f);
+                    float crest = x;
+                    if (rng.next() < 0.45f) { // 梁到头是一道崖：跳下去
+                        float top = y;
+                        gapTo(x + s(0.34f), -r(160, 230));
+                        glints(crest + s(0.02f), top + 90, x + s(0.16f), y + 120, 120, 6);
+                        flat(0.5f);
+                    } else {
+                        to(0.95f, r(16, 70) - y);
+                        glints(crest + s(0.10f), road.hill(crest + s(0.10f)) + 44, crest + s(0.60f), road.hill(crest + s(0.60f)) + 44, 30, 4);
+                        float px = x + s(0.34f);
+                        flat(0.62f);
+                        if (rng.next() < 0.5f + 0.4f * tight) {
+                            thorn(rng.below(2), px);
+                            hop(px, road.hill(px), 4);
+                        }
+                    }
+                    if (i == n / 2 && !treat(x, y + 150)) glints(x - s(0.1f), y + 120, x + s(0.1f), y + 120, 30, 3);
+                }
+                gapTo(x + 2, r(96, 140)); // 最后一步蹬上崖去
+                flat(0.6f);
+                break;
+            }
+            case 20: { // 升降台：断崖上几块上上下下的，看准了再跳
+                roll(0.5f, 14);
+                if (y > 200) to(0.8f, 150 - y);
+                flat(0.2f);
+                int n = 3 + rng.below(2);
+                float y0 = y, px = x + s(0.20f), w = s(0.66f), amp = r(66, 94), rate = r(1.6f, 2.2f), phase = r(0, M.TAU);
+                for (int i = 0; i < n; i++) {
+                    road.mover(Road.LIFT, px + w / 2, y0, w / 2, amp, rate, phase + i * 2.4f, 0, rng.next());
+                    if (i != n / 2 || !treat(px + w / 2, y0 + amp + 130)) glints(px + w * 0.25f, y0 + 140, px + w * 0.75f, y0 + 140, 40, 3);
+                    px += w + s(0.20f);
+                }
+                gapTo(px, r(-30, 30));
+                roll(0.5f, 10);
+                break;
+            }
+            case 21: { // 渡台：几块来回摆渡的
+                roll(0.5f, 14);
+                if (y > 220) to(0.8f, 160 - y);
+                flat(0.2f);
+                float y0 = y, w = s(0.60f), amp = s(0.13f), px = x + s(0.34f), rate = r(1.3f, 1.7f), phase = r(0, M.TAU);
+                for (int i = 0; i < 3; i++) {
+                    float h = y0 + (i == 1 ? r(40, 90) : r(-20, 20));
+                    road.mover(Road.FERRY, px + w / 2, h, w / 2, amp, rate, phase + i * M.PI, 0, rng.next());
+                    if (i != 1 || !treat(px + w / 2, h + 170)) glints(px + w * 0.2f, h + 50, px + w * 0.8f, h + 50, 0, 4);
+                    if (i < 2) glints(px + w + s(0.06f), h + 160, px + w + s(0.28f), h + 160, 60, 3);
+                    px += w + s(0.32f);
+                }
+                gapTo(px, r(-30, 20));
+                roll(0.5f, 10);
+                break;
+            }
+            case 22: { // 转轮：一圈台子绕着轴转，两只轮子反着来
+                roll(0.5f, 14);
+                if (y > 210) to(0.8f, 180 - y);
+                if (y < 140) to(0.6f, 180 - y);
+                flat(0.2f);
+                float y0 = y, radius = M.clamp(s(0.26f), 170, 230), half = 112, hub = x + s(0.12f) + radius + half, edge = hub;
+                int wheels = heat > 0.2f || rng.next() < 0.4f ? 2 : 1;
+                for (int i = 0; i < wheels; i++) {
+                    float rate = (i % 2 == 0 ? 1 : -1) * r(0.85f, 1.15f), phase = r(0, M.TAU);
+                    for (int j = 0; j < 4; j++) road.mover(Road.WHEEL, hub, y0 - 30, half, radius, rate, phase + j * M.PI / 2, 0, i * 0.5f + j * 0.1f);
+                    if (i > 0 || !treat(hub, y0 + 20)) glints(hub - 50, y0 + 20, hub + 50, y0 + 20, 0, 3);
+                    glints(hub - radius * 0.75f, y0 + radius + 20, hub + radius * 0.75f, y0 + radius + 20, 90, 6);
+                    edge = hub + radius + half;
+                    hub += 2 * radius + half + s(0.22f);
+                }
+                gapTo(edge + s(0.14f), r(-20, 20));
+                roll(0.5f, 10);
+                break;
+            }
+            case 23: { // 秋千台：吊在高处荡来荡去
+                roll(0.5f, 14);
+                if (y > 210) to(0.8f, 160 - y);
+                flat(0.2f);
+                int n = 3 + rng.below(2);
+                float y0 = y, half = Math.max(125, s(0.20f)), arm = 520, amp = 0.24f, rate = r(1.5f, 1.9f), phase = r(0, M.TAU);
+                float px = x + s(0.18f) + half + 60, step = 2 * half + s(0.22f);
+                for (int i = 0; i < n; i++) {
+                    road.mover(Road.SWAY, px, y0 + 14, half, amp, rate, phase + i * M.PI, arm, rng.next());
+                    if (i != n - 1 || !treat(px, y0 + 210)) glints(px - half * 0.6f, y0 + 74, px + half * 0.6f, y0 + 74, 0, 3);
+                    if (i + 1 < n) glints(px + half * 0.8f, y0 + 190, px + step - half * 0.8f, y0 + 190, 60, 3);
+                    px += step;
+                }
+                gapTo(px - step + half + s(0.24f), r(-30, 20));
+                roll(0.5f, 10);
+                break;
+            }
+            case 24: { // 索桥：踩上去往下一坠，一截接一截
+                roll(0.4f, 14);
+                if (y < 110) to(0.7f, 150 - y);
+                if (y > 260) to(0.7f, 220 - y);
+                flat(0.2f);
+                int n = 2 + rng.below(2);
+                float y0 = y;
+                for (int i = 0; i < n; i++) {
+                    float x0 = x, w = s(r(1.25f, 1.75f)), deep = r(46, 70);
+                    Road.Slab q = road.bridge(x0, x0 + w, y0, deep, rng.next());
+                    float mid = x0 + w / 2;
+                    boolean prize = i == n - 1 && treat(mid, y0 + 190);
+                    for (int j = 0; j < 9; j++) {
+                        float u = (j + 0.5f) / 9, gx = x0 + w * u;
+                        if (!prize || Math.abs(u - 0.5f) > 0.12f) host.loot(Loot.GLINT, gx, q.at(gx) + 30);
+                    }
+                    x = x0 + w;
+                    if (i + 1 < n) {
+                        float from = x;
+                        gapTo(from + s(0.30f), 0); // 桥墩之间断一截
+                        glints(from + s(0.04f), y0 + 150, x - s(0.04f), y0 + 150, 70, 4);
+                        flat(0.30f);
+                    } else {
+                        seed = rng.next();
+                        road.open(x, y, 0, seed);
+                    }
+                }
+                roll(0.5f, 10);
+                break;
+            }
+            case 25: { // 荡环：深涧上头挂着一串环，抓住了荡过去
+                roll(0.5f, 10);
+                if (y > 200) to(0.8f, 140 - y);
+                flat(0.3f);
+                float y0 = y, len = 260, px = x + 210, step = len * 0.73f + 150 + v * 0.38f;
+                int n = 3 + rng.below(2);
+                float x0 = x;
+                for (int i = 0; i < n; i++) {
+                    road.loop(px, y0 + Runner.HANDS + len, len);
+                    glints(px + len * 0.2f, y0 + 60, px + len * 0.75f, y0 + 110, -60, 4);
+                    if (i + 1 < n) glints(px + len * 0.8f, y0 + 200, px + step - 120, y0 + 190, 70, 3);
+                    else treat(px + len * 0.8f + v * 0.25f, y0 + 250);
+                    px += step;
+                }
+                float land = px - step + len * 0.73f + v * 0.36f;
+                gapTo(Math.max(x0 + s(1.3f), land), r(-40, 0));
+                flat(0.5f);
+                roll(0.4f, 10);
+                break;
+            }
+            case 26: { // 甬道：头顶压着整块石头，矮身滑过去；胆大的从上头走
+                roll(0.4f, 10);
+                flat(0.7f);
+                float x0 = x, y0 = y, w = s(r(1.6f, 2.2f)), under = y0 + 84, top = y0 + 196;
+                road.roof(x0, x0 + w, under, top);
+                road.ledge(Road.ISLE, x0, x0 + w, top, -1);
+                Peril p = host.peril(Peril.GATE, x0, y0);
+                if (p != null) p.note = 1;
+                flat(w / v);
+                glints(x0 + w * 0.12f, y0 + 30, x0 + w * 0.88f, y0 + 30, 0, 9);
+                if (!treat(x0 + w * 0.55f, top + 90)) glints(x0 + w * 0.30f, top + 44, x0 + w * 0.70f, top + 44, 0, 5);
+                if (heat > 0.2f && rng.next() < 0.6f) {
+                    Peril q = host.peril(Peril.THORN, x0 + w * r(0.55f, 0.75f), top);
+                    if (q != null) q.note = 0;
+                }
+                flat(0.7f);
+                break;
+            }
+            default:
+                break;
         }
     }
 

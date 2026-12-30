@@ -21,18 +21,38 @@ public final class Host {
         if (o.containsKey("rec")) { rec(g, s, begin, end, call, callAt, from); return; }
         while (saved < n) {
             if (o.containsKey("rite") && !rited && t >= f("rite", 0)) { rited = true; s.summon("rite"); } if (!called && call != null && t >= callAt) { called = true; for (String c : call.split(",")) s.summon(c); }
-            if (god) s.hearts = 3;
+            if (god) s.hearts = Skim.START;
+            if (o.containsKey("then") && t >= f("thenat", 6) && t - 1 / 60f < f("thenat", 6)) for (String c : o.get("then").split(",")) s.summon(c);
             if (o.containsKey("pause") && t >= f("pause", 0) && !s.paused) { s.auto = false; s.sleep(); }
             long n0 = System.nanoTime(); s.update(dt); upd += System.nanoTime() - n0; ups++; t += dt;
             if (f("calm", 0) > 0) s.arms.clear(); // 不出手，好看清敌人
-            tap(s, t);
-            if (f("trace", 0) > 0 && s.dodges != seenDodges) { seenDodges = s.dodges; System.out.println("dodge t=" + t); }
+            tap(s, t); calls(s, t); watch(s, t);
             if (o.containsKey("slay") && t >= f("slay", 0) && t - 1 / 60f < f("slay", 0)) s.summon("slay");
             if (t >= next - 1e-4f) { begin.run(); s.render(g); end.accept(out + String.format("%03d", saved) + ".ppm"); int q = io.github.capsopasme.decay.app.Desktop.draws(); dr += q; drMax = Math.max(drMax, q); saved++; next += every; }
             else if (f("drawall", 0) > 0) { begin.run(); s.render(g); }
         }
         if (o.containsKey("icon")) { icon(g, s, begin, end); return; }
         System.out.println("t=" + t + " x=" + s.hero.x + " wounds=" + s.wounds + " falls=" + s.falls + " biome=" + s.scape.here + " boss=" + s.titan.live + " hp=" + s.titan.hp + " update=" + upd / ups / 1000 + "us draws=" + dr / saved + "/" + drMax);
+    }
+
+    /** calls=名字@时刻;名字@时刻…，到点叫一次（时刻按秒） */
+    static void calls(Skim s, float t) {
+        String all = o.get("calls");
+        if (all == null) return;
+        for (String one : all.split(";")) {
+            String[] p = one.split("@");
+            float at = Float.parseFloat(p[1]);
+            if (t >= at && t - 1 / 60f < at) s.summon(p[0]);
+        }
+    }
+
+    /** trace=1：挨打、被死气挡下的时刻都报出来，好对着排镜头 */
+    static int seenWounds, seenBlocks;
+    static void watch(Skim s, float t) {
+        if (f("trace", 0) <= 0) return;
+        if (s.dodges != seenDodges) { seenDodges = s.dodges; System.out.println("dodge t=" + t); }
+        if (s.wounds != seenWounds) { seenWounds = s.wounds; System.out.println("wound t=" + t); }
+        if (s.blocks() != seenBlocks) { seenBlocks = s.blocks(); System.out.println("block t=" + t); }
     }
 
     /** tap=时刻:x:y;时刻:x:y…，到点在那儿点一下（时刻按秒） */
@@ -72,13 +92,13 @@ public final class Host {
             for (int i = 0; t < from + len; i++) {
                 if (!called && call != null && t >= callAt) { called = true; for (String c : call.split(",")) s.summon(c); }
                 if (o.containsKey("rite") && !rited && t >= f("rite", 0)) { rited = true; s.summon("rite"); }
-                if (f("god", 0) > 0) s.hearts = 3;
+                if (f("god", 0) > 0) s.hearts = Skim.START;
                 if (f("calm", 0) > 0) s.arms.clear();
-                tap(s, t);
+                tap(s, t); calls(s, t);
                 if (f("hands", 1) > 0 && s.knack.ready() && (s.boss() && i % 150 == 0 || i % 420 == 0)) s.knack.use();
                 s.update(1 / 60f); t += 1 / 60f;
                 if (o.containsKey("slay") && t >= f("slay", 0) && t - 1 / 60f < f("slay", 0)) s.summon("slay"); // 录像时也能打倒头目
-                if (f("trace", 0) > 0 && s.dodges != seenDodges) { seenDodges = s.dodges; System.out.println("dodge t=" + t); }
+                watch(s, t);
                 s.tune.render(buf, 800);
                 if (t <= from) continue;
                 bb.clear(); for (float v : buf) bb.putFloat(v); au.write(bb.array());

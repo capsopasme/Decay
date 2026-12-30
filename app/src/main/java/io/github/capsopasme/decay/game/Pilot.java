@@ -31,7 +31,7 @@ final class Pilot {
             }
         }
         if (crouch <= 0) h.crouching = false;
-        if (h.state == Runner.RIDE || h.state == Runner.RISEN || h.state == Runner.DEAD) return;
+        if (h.state == Runner.RIDE || h.state == Runner.RISEN || h.state == Runner.DEAD || h.state == Runner.SWING) return; // 荡环上什么都不用做
         if (--beat > 0) return;
         beat = 5;
         float top = trial(IDLE, 0);
@@ -124,7 +124,9 @@ final class Pilot {
             if (g.vx < 40 && !g.grounded) return s - 0.1f;
             if (g.state != Runner.VAULT && g.state != Runner.RISEN && struck(g, s)) return s;
         }
-        if (g.grounded || game.road.under(g.x + 60, g.y + 40) != null) return SPAN;
+        if (g.grounded || g.state == Runner.SWING || game.road.under(g.x + 60, g.y + 40) != null) return SPAN;
+        for (Road.Loop q : game.road.loops) // 前头有还没荡过的环，够得着
+            if (q.live && !q.used && q.x > g.x && q.x < g.x + 520 && g.y + Runner.HANDS > q.y - q.len - 120) return SPAN - 0.04f;
         for (int i = 0; i < game.road.size; i++) { // 到时候还悬着：前头够得着的地方有没有落脚处
             Road.Slab q = game.road.get(i);
             if (q.x0 > g.x && q.x0 < g.x + 420 && q.y[0] < g.y + (g.vy > 0 ? 60 : -20)) return SPAN - 0.06f;

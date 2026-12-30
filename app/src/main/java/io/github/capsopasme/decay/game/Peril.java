@@ -60,7 +60,8 @@ final class Peril {
                 set(o, x - THORN_W[note], y - 30, x + THORN_W[note], y + THORN_H[note]);
                 return true;
             case GATE:
-                set(o, x - GATE_W, y + GATE_LOW, x + GATE_W, y + GATE_TOP);
+                if (note == 1) set(o, x - 44, y + 86, x + 6, y + 188); // 甬道口的石檐：迎面撞上才疼
+                else set(o, x - GATE_W, y + GATE_LOW, x + GATE_W, y + GATE_TOP);
                 return true;
             case BALL: {
                 float a = angle(s), cx = x + CHAIN * M.sin(a), cy = y - CHAIN * M.cos(a), r = BALL_R * 0.84f;
@@ -154,6 +155,6 @@ final class Peril {
 
     /** 打得碎的 */
     boolean brittle() {
-        return kind != BEAM && kind != PILLAR && kind != SHOCK && kind != ANCHOR && kind != POOL;
+        return kind != BEAM && kind != PILLAR && kind != SHOCK && kind != ANCHOR && kind != POOL && !(kind == GATE && note == 1); // 甬道口的石檐打不碎
     }
 }

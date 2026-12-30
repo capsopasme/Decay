@@ -7,7 +7,7 @@ final class Knack {
     static final int SLOTS = 4;
     /** 捡到的技能各占一格：是哪样（-1 空着）、还能用几回 */
     final int[] slot = new int[SLOTS], count = new int[SLOTS];
-    static final int[] USES = {2, 1, 1, 2, 1, 2, 1};
+    static final int[] USES = {2, 1, 1, 2, 1, 2, 1, 1, 2, 1};
     final float[] usedAge = new float[SLOTS], gotAge = new float[SLOTS];
 
     private float stillLeft, twinLeft, twinRest;
@@ -138,6 +138,15 @@ final class Knack {
                 break;
             case Loot.BLOOM:
                 game.wonders.spring();
+                break;
+            case Loot.TIDE:
+                game.arcana.tide();
+                break;
+            case Loot.SEAL:
+                game.arcana.seal();
+                break;
+            case Loot.DISC:
+                game.arcana.mirror();
                 break;
             case Loot.RIFT:
                 riftX = h.x + 60;
@@ -422,7 +431,7 @@ final class Knack {
         if (game.phase == Skim.PLAY) gain(TRICKLE * dt);
         if (rite >= 0) rite(dt);
         dark = rite >= 0 ? Eclipse.dusk(rite) : M.approach(dark, 0, 5, dt);
-        game.scape.gloom = Math.max(Math.max(dark, Math.max(game.flair.gloom(), Math.max(game.wonders.gloom(), game.ride.gloom()))), game.titan.live ? 0.9f * game.titan.shade : 0);
+        game.scape.gloom = Math.max(Math.max(dark, Math.max(game.flair.gloom(), Math.max(game.wonders.gloom(), Math.max(game.arcana.gloom(), game.ride.gloom())))), game.titan.live ? 0.9f * game.titan.shade : 0);
         shots(dt);
         for (int i = 0; i < TEETH; i++) toothAge[i] += dt;
         if (stillLeft > 0 && (stillLeft -= dt) <= 0) {
@@ -496,7 +505,7 @@ final class Knack {
     /** 大招那一阵天色往下沉 */
     void night(Gfx g, float w, float h) {
         if (dark > 0.01f) g.rect(-60, -60, w + 60, h + 60, M.alpha(0xFF080414, dark * 0.9f));
-        float deep = game.wonders.gloom(), dusk = game.ride.gloom(), hush = game.flair.gloom();
+        float deep = Math.max(game.wonders.gloom(), game.arcana.gloom()), dusk = game.ride.gloom(), hush = game.flair.gloom();
         if (hush > 0.01f) g.rect(-60, -60, w + 60, h + 60, M.alpha(0xFF0A1238, hush * 0.8f)); // 时停：天色像浸进了深水
         if (deep > 0.01f) g.rect(-60, -60, w + 60, h + 60, M.alpha(0xFF0C0A34, deep * 0.42f)); // 归墟、落月弓：连天一起压下去
         if (dusk > 0.01f) g.rect(-60, -60, w + 60, h + 60, M.alpha(0xFF160C40, dusk)); // 流星划过的那一阵是夜里

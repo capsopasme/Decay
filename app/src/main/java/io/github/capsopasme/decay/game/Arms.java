@@ -43,6 +43,7 @@ final class Arms implements Combat.Hooks {
 
     /** 最近一招的名字、报出来多久了 */
     String name = "";
+    private static final String[] TOSS_NAMES = {"掷影·跳星", "掷影·焚符", "掷影·裂棱", "掷影·引雷"};
     float nameAge = 9;
 
     Arms(Skim game, long seed) {
@@ -101,6 +102,7 @@ final class Arms implements Combat.Hooks {
         near = near(205);
         int k = near ? MELEE : CUT;
         combo = keep > 0 && k == lastKind ? (combo + 1) % chain(k) : 0;
+        if (k == CUT && game.darts.armed()) combo %= 2; // 扔飞行道具只有左右手两段
         start(k);
     }
 
@@ -114,7 +116,7 @@ final class Arms implements Combat.Hooks {
         fired = queued = false;
         beat = 0;
         game.hero.art(k, combo);
-        name = k == MELEE ? Hero.MELEE_NAMES[combo] : Hero.CUT_NAMES[combo];
+        name = k == MELEE ? Hero.MELEE_NAMES[combo] : game.darts.armed() ? TOSS_NAMES[game.darts.kind - Loot.STAR] : Hero.CUT_NAMES[combo];
         nameAge = 0;
     }
 
@@ -122,7 +124,7 @@ final class Arms implements Combat.Hooks {
     private void follow() {
         near = near(205);
         int k = near ? MELEE : CUT;
-        combo = Math.min(combo + 1, chain(k) - 1);
+        combo = k == CUT && game.darts.armed() ? (combo + 1) % 2 : Math.min(combo + 1, chain(k) - 1);
         start(k);
     }
 
@@ -297,6 +299,12 @@ final class Arms implements Combat.Hooks {
 
     private void struck(int n) {
         Runner h = game.hero;
+        if (game.darts.armed() && n < 2) { // 揣着飞行道具：扔出去的是它
+            game.darts.launch(h);
+            game.fx.pop(h.x + 74 * U, h.y + 100 * U, 58);
+            game.surge(0.5f, -300, 90);
+            return;
+        }
         if (n == 0) {
             kit.single(h.x, h.y);
             game.fx.pop(h.x + 78 * U, h.y + 104 * U, 46);
