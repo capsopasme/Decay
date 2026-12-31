@@ -134,8 +134,10 @@ final class Kid extends Nemesis {
         float k = bare() ? 1.0f : act == TILT ? 0.8f : 0.52f, took = amount > 800 ? 1300 : amount * k; // 蚀日只有这么一下，按整数算
         float floor = stage == 0 ? GATES[1] : 40;
         hp = Math.max(floor, hp - took);
-        flash = 1;
-        body.squash(-2.2f);
+        if (flash < 0.15f) { // 连着挨的时候不能一直白着、扁着
+            flash = 1;
+            body.squash(-2.2f);
+        }
         if (took > 300) duel.ouch();
         burstRest = 1.1f;
         if (!bare()) hurtBurst += took;
@@ -351,7 +353,7 @@ final class Kid extends Nemesis {
         }
         things(dt);
         motion(dt);
-        body.flash = flash;
+        body.flash = 0.16f * flash;
         body.step(dt, vx, vy, (vx - lastVX) / dt * 0.02f, (vy - lastVY) / dt * 0.02f);
         lastVX = vx;
         lastVY = vy;

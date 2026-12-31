@@ -50,6 +50,8 @@ final class Combat {
     /** 墨莲：正中心和最外缘的伤害、波前走完全程的时间 */
     private static final float LOTUS_CORE = 165, LOTUS_RIM = 24, LOTUS_SPREAD = 0.52f;
     /** 三种小怪崩出来的碎屑颜色 */
+    /** 打在对面身上崩出来的屑换一套颜色（芥子掉的是玻璃珠子的屑，不是「晦」的暗红壳） */
+    int[] glass;
     private static final int[][] CHIPS = {{0xFFF0E4CC, 0xFF7C4C9C, 0xFFC9A878, 0xFF50306E},
             {0xFFE8FBFF, 0xFF8ED4E4, 0xFF4A9CC0, 0xFFC4F0F4}, {0xFF9CD08C, 0xFF4E9A68, 0xFFDCE8B0, 0xFF2C5A40},
             {0xFFE83850, 0xFF6A1428, 0xFFFFB8B4, 0xFF2A0A14}};
@@ -62,9 +64,9 @@ final class Combat {
     final float[] cool = new float[3];
     float energy = 1;
 
-    /** 一枚影刃：苦无或千本。悬停 -> 平射 -> 扎住 -> 炸开 */
+    /** 一枚影刃：苦无或千本。悬停 -> 平射 -> 扎住 -> 炸开；扎不进去的弹开 */
     static final class Blade {
-        static final int NONE = 0, HOVER = 1, FLY = 2, STUCK = 3;
+        static final int NONE = 0, HOVER = 1, FLY = 2, STUCK = 3, BOUNCE = 4;
         int phase;
         boolean needle;
         /** wait 是还要悬多久才发出去；fuse 是扎住后还有多久自己炸 */
@@ -240,7 +242,15 @@ final class Combat {
                     if (!d.alive || Math.abs(d.y + d.mid() - b.y) > d.ry) continue;
                     if (d.x + d.rx > lo && d.x - d.rx < hi && (hit == null || (d.x - hit.x) * way < 0)) hit = d;
                 }
-                if (hit != null) {
+                if (hit != null && hit.kind == Foe.CORE && glass != null) { // 扎不进去：在珠子壳上磕一下，打着转弹开
+                    b.phase = Blade.BOUNCE;
+                    b.fuse = 0.42f;
+                    b.x = hit.x + (rng.range(0, 16) - hit.rx * 0.8f) * way;
+                    b.vx = -way * rng.range(140, 420);
+                    b.oy = rng.range(180, 560);
+                    b.ox = rng.range(14, 26) * (rng.next() < 0.5f ? 1 : -1);
+                    damage(hit, b.needle ? 12 : 46, b.needle ? 0 : 1, (b.needle ? 26 : 120) * way, 0);
+                } else if (hit != null) {
                     b.phase = Blade.STUCK;
                     b.target = hit;
                     b.age = 0;
@@ -256,6 +266,12 @@ final class Combat {
                     b.phase = Blade.NONE;
                     hooks.burst(b.x - way * 14, b.y, false);
                 }
+            } else if (b.phase == Blade.BOUNCE) {
+                b.oy -= 1900 * dt;
+                b.x += b.vx * dt;
+                b.y += b.oy * dt;
+                b.tilt += b.ox * dt;
+                if ((b.fuse -= dt) <= 0) b.phase = Blade.NONE;
             } else {
                 b.x = b.target.x + b.ox;
                 b.y = b.target.y + b.oy;
@@ -603,7 +619,7 @@ final class Combat {
             float took = hooks.carved(Math.min(amount, 900), d.head, px, py, Math.signum(knock), weight);
             if (took <= 0) return;
             energy = Math.min(1, energy + (ultAge < 0 ? 0.00042f * Math.min(60, amount) : 0));
-            burst(Foe.CORE, px, py, 2 + 3 * weight);
+            burst(Foe.CORE, px, py, glass != null ? weight : 2 + 3 * weight);
             hooks.hit(px, py, false, weight);
             return;
         }
@@ -643,7 +659,7 @@ final class Combat {
             slife[k] = rng.range(0.45f, 1.1f);
             boolean sharp = kind == Foe.FROST || kind == Foe.CORE;
             ssize[k] = (sharp ? 1 : -1) * rng.range(3, sharp ? 12 : 7); // 负数画成圆点
-            scol[k] = CHIPS[kind][rng.below(4)];
+            scol[k] = (kind == Foe.CORE && glass != null ? glass : CHIPS[kind])[rng.below(4)];
         }
     }
 

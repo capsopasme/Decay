@@ -36,7 +36,7 @@ final class Arts {
         for (Combat.Blade b : c.blades) {
             if (b.phase == Combat.Blade.NONE || b.phase == Combat.Blade.HOVER && b.needle || b.age < 0 || !b.needle) continue;
             float x = v.sx(b.x, 0), y = v.sy(b.y, 0), turn = b.vx < 0 ? M.PI + b.tilt : b.tilt;
-            float ct = M.cos(turn), st = M.sin(turn);
+            float k = b.phase == Combat.Blade.BOUNCE ? M.smooth(0, 0.16f, b.fuse) : 1, ct = k * M.cos(turn), st = k * M.sin(turn);
             batch.line(x + 17 * ct, y + 17 * st, x - 17 * ct, y - 17 * st, 0.5f, 2.3f, 0xFF1C1230, 0xFF120B20);
             batch.line(x + 17 * ct, y + 17 * st - 0.6f, x - 12 * ct, y - 12 * st - 0.6f, 0.4f, 0.9f, 0xFFF4ECFF, 0xC0A880F0);
         }
@@ -50,7 +50,7 @@ final class Arts {
             } else if (b.phase == Combat.Blade.STUCK) {
                 float hot = 1 - M.clamp(b.fuse / 0.25f, 0, 1);
                 if (hot > 0) g.glow(x, y, 16 + 22 * hot, M.alpha(0xF0C8A0FF, hot), true);
-            }
+            } else if (b.phase == Combat.Blade.BOUNCE) form = M.smooth(0, 0.16f, b.fuse); // 弹开的越转越小，化掉
             if (!b.needle) {
                 float turn = b.vx < 0 ? M.PI + b.tilt : b.tilt;
                 kunai(g, x, y, turn, b.spin, form);

@@ -113,6 +113,7 @@ final class Duel implements Hero.Events, Combat.Hooks {
         world = yard.world;
         hero = new Hero(world, this);
         combat = new Combat(seed, this);
+        combat.glass = new int[]{0xFFEAF3FF, 0xFFBFD0FF, 0xFFE4D8FF, 0xFFFFF0C8};
         marbles = new Marbles(l);
         kid = new Kid(this, yard, l, seed + 3);
         giant = new Giant(kid.body.p);
@@ -889,7 +890,7 @@ final class Duel implements Hero.Events, Combat.Hooks {
         float best = 0, dx = kid.x * world.side - hero.x;
         if (dx < 30 || dx > 1500) return;
         for (Combat.Blade b : combat.blades) {
-            if (b.phase == Combat.Blade.NONE || b.phase == Combat.Blade.STUCK || b.age > STEP * 1.5f && n < 6) continue;
+            if (b.phase == Combat.Blade.NONE || b.phase >= Combat.Blade.STUCK || b.age > STEP * 1.5f && n < 6) continue;
             float want = kid.y + 62 - b.y;
             if (Math.abs(want) < 260) b.y += M.clamp(want, -150, 150) * (n == 9 ? 0.75f : 1);
             if (b.phase == Combat.Blade.HOVER) b.oy += M.clamp(want, -150, 150) * 0.6f;
@@ -2036,13 +2037,25 @@ final class Duel implements Hero.Events, Combat.Hooks {
         if (hitRest <= 0) {
             cue(Cue.HIT, weight > 1 ? 1 : 0);
             hitRest = 0.06f;
+            float rx = x * world.side;
+            if (tough) { // 护着他的是一层珠子壳：叮的一声，荡开一圈，掉几粒玻璃屑
+                motes.ring(rx, y, 40 + 12 * weight, 0.24f, 3.5f, 0, 0xB0D2E2FF);
+                motes.burst(Motes.CHIP, rx, y, 2 + weight, 260, 60, 3, 0.40f, 0xFFEAF3FF, 0xFFB4C8FF);
+                g0(rx, y, 0x70BFD4FF);
+            } else { // 打实了：迸一把星子
+                motes.ring(rx, y, 64 + 18 * weight, 0.28f, 5, 0, 0xD0FFF0C0);
+                motes.burst(Motes.SPARK, rx, y, 5 + 3 * weight, 480, 0, 4, 0.32f, 0xFFFFF6D8, 0xFFFFC27A);
+                motes.burst(Motes.GLOW, rx, y, weight, 200, 120, 4, 0.5f, 0xC0FFE6A0, 0xC0FFB8D0);
+                g0(rx, y, 0xA0FFE6B0);
+            }
         }
-        fx.ember = true;
-        fx.pop(x, y, tough ? 26 : (head ? 62 : 46) + 13 * weight);
-        fx.splash(x, y, tough ? 3 : 3 + 3 * weight, tough ? 300 : 500, 1, tough ? 0.2f : 0.75f);
-        fx.ember = false;
         if (head && weight > 1) lens.split(5);
         return took;
+    }
+
+    /** 命中那一下的亮点 */
+    private void g0(float x, float y, int c) {
+        motes.emit(Motes.GLOW, x, y, 0, 0, 15, 0.11f, c);
     }
 
     // ---------------------------------------------------------------- 「朔」
