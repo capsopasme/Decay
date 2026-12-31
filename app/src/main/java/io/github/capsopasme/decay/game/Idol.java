@@ -526,7 +526,7 @@ final class Idol {
         }
         p.begin(g, Puppet.LION, sx, sy + 10, LK);
         p.charge = c;
-        p.flash = m.flash * 0.55f;
+        p.flash = m.flash * 0.26f; // 石头本来就浅，闪重了一片白
         p.outline = 2.4f * lit;
         p.at(0, 0, 0, face, 1);
         p.at(pivot, 0, 0);
@@ -636,7 +636,7 @@ for (int k = -7; k < 7; k++) { // 前沿亮、后头化开的一弯气
         }
         p.begin(g, Puppet.STELE, sx, sy + 8, k);
         p.charge = c;
-        p.flash = m.flash * 0.55f;
+        p.flash = m.flash * 0.26f; // 石头本来就浅，闪重了一片白
         p.outline = 2.2f;
         p.push(); // 树桩：根须一屈一伸，像在走
         p.at(0, feet, 0, 0.66f, 0.62f);
