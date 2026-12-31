@@ -1,7 +1,7 @@
 package io.github.capsopasme.decay.game;
 
 /**
- * 烘好的摆件和长条（素材表 {@link DecorCut}，怎么烘的见 tools/art/bake）：地貌、幽洞、甬道的石梁、风鸢、鹤羽、飞剑都从这儿画。
+ * 烘好的摆件和长条（素材表 {@link DecorCut}，怎么烘的见 tools/art/bake）：地貌、幽洞、甬道的石梁、鹤羽都从这儿画。
  * 同一批素材要在十来张图里都像长在那儿的，所以每张图有自己的一束光：乘上去的颜色，加上隔着的那点雾。
  */
 final class Decor {
@@ -116,44 +116,6 @@ final class Decor {
             vert(a + i, x + cs * dx - sn * dy, y + sn * dx + cs * dy, M.lerp(q[0], q[2], fx), M.lerp(q[1], q[3], fy), c);
         }
         n++;
-    }
-
-    interface Bend {
-        /** p：图里横竖各几成；改成画面上的位置，第三格是明暗 */
-        void at(float[] p);
-    }
-
-    private static final int GX = 15, GY = 11;
-    private final float[] gxy = new float[GX * GY * 2], guv = new float[GX * GY * 2], spot = new float[3];
-    private final int[] gc = new int[GX * GY];
-    private final short[] gi = new short[(GX - 1) * (GY - 1) * 6];
-
-    /** 整件当一块布来弯（风鸢） */
-    void sheet(Gfx gfx, int cut, Bend f, int lift, float a) {
-        float[] q = DecorCut.AT[cut];
-        for (int j = 0; j < GY; j++) for (int i = 0; i < GX; i++) {
-            int o = j * GX + i;
-            spot[0] = i / (GX - 1f);
-            spot[1] = j / (GY - 1f);
-            spot[2] = 1;
-            guv[o * 2] = M.lerp(q[0], q[2], spot[0]);
-            guv[o * 2 + 1] = M.lerp(q[1], q[3], spot[1]);
-            f.at(spot);
-            gxy[o * 2] = spot[0];
-            gxy[o * 2 + 1] = spot[1];
-            gc[o] = tone(spot[2], a);
-        }
-        int m = 0;
-        for (int j = 0; j + 1 < GY; j++) for (int i = 0; i + 1 < GX; i++) {
-            int o = j * GX + i;
-            gi[m++] = (short) o;
-            gi[m++] = (short) (o + 1);
-            gi[m++] = (short) (o + GX);
-            gi[m++] = (short) (o + GX);
-            gi[m++] = (short) (o + 1);
-            gi[m++] = (short) (o + GX + 1);
-        }
-        gfx.tris(props, gxy, guv, gc, GX * GY, gi, m, lift, false);
     }
 
     // ---------------------------------------------------------------- 长条

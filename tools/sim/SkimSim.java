@@ -171,7 +171,7 @@ public final class SkimSim {
     /** 跑远了坐标要往回挪一大截（{@link Skim} 里的 rebase）：飞着跨过那道线，一步都不许忽然窜出去 */
     private static int crossing() {
         int bad = 0;
-        String[] name = {"风鸢", "鹤翼", "御剑"};
+        String[] name = {"鹤翼", "御剑", "墨龙", "踏雁", "云鲲"};
         for (int k = 0; k < Loot.FLIGHTS; k++) {
             Skim s = fresh(5 + k);
             s.begin(60, 0, 0, true);
@@ -199,9 +199,9 @@ public final class SkimSim {
         return bad;
     }
 
-    /** 三样自己飞的：机器人开着和人乱划着各飞几回，换层、扇翅、按住、半道换坐骑；不许跑飞、卡住、飞没了影 */
+    /** 自己飞的几样：机器人开着和人乱划着各飞几回，换层、扇翅、按住、半道换坐骑；不许跑飞、卡住、飞没了影 */
     private static void flights() {
-        String[] name = {"风鸢", "鹤翼", "御剑"};
+        String[] name = {"鹤翼", "御剑", "墨龙", "踏雁", "云鲲"};
         for (int k = 0; k < Loot.FLIGHTS; k++) for (int hand = 0; hand < 2; hand++) {
             Skim s = fresh(1300 + k * 11L + hand);
             s.begin(hand == 0 ? 60 : 300, -1, -1, true);

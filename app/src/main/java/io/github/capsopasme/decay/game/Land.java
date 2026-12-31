@@ -42,6 +42,15 @@ final class Land {
         mill = l.load("village_mill");
     }
 
+    /** 某处天地的远景、中景（芥子园「倒珠」借去用）；{@link Biome} 里从赤砂遗都起，次序和这儿一样 */
+    Tex far(int biome) {
+        return far[biome - Biome.DUNES];
+    }
+
+    Tex mid(int biome) {
+        return mid[biome - Biome.DUNES];
+    }
+
     /** 图集里的那些件、路面那张图的尺寸：前五处在 {@link LandCut}，后两处在 {@link LandCut2} */
     private static float[][] cuts(int land) {
         return land < PALACE ? LandCut.ITEMS[land] : LandCut2.ITEMS[land - PALACE];

@@ -13,7 +13,7 @@ final class Gear {
             0xFF4AC8FF, 0xFF8CE6B8, 0xFFB8A0FF, // 怒潮、镇岳印、悬镜
             0xFFFFCB66, // 蚀日
             0xFF4CF0C8, 0xFFFFA83C, 0xFF9CD8FF, 0xFF8CA8FF, // 四种飞行道具
-            0xFFFF7458, 0xFFFFC2DA, 0xFF52CCFF}; // 风鸢、鹤翼、御剑
+            0xFFFFC2DA, 0xFFC8D4F0, 0xFF6AE8D0, 0xFFE8C48A, 0xFF74D4E8}; // 鹤翼、御剑、墨龙、踏雁、云鲲
 
     Gear(Skim game) {
         this.game = game;
@@ -1326,14 +1326,26 @@ final class Gear {
         m.push();
         m.at(x, y, 0, r / 20, r / 20);
         switch (kind) {
-            case Loot.KITE: // 一只燕子风筝，拖两条尾
-                m.quad(0, -19, 7, -3, 0, 9, -7, -3, c);
-                for (int s = -1; s <= 1; s += 2) {
-                    m.tri(s * 4, -8, s * 21, -13, s * 15, 3, c);
-                    m.tri(s * 4, -2, s * 15, 3, s * 5, 4, c);
-                    m.bend(s * 3, 6, s * 12, 11, s * 6, 21, 3.6f, 1.4f, c);
-                }
-                m.disc(0, -15, 3.6f, c);
+            case Loot.DRAGON: // 一条弯过来的龙
+                m.bend(-20, 13, -12, -10, -1, 3, 2, 7, c);
+                m.bend(-1, 3, 8, 15, 12, -4, 7, 6, c);
+                m.tri(8, -8, 22, -5, 11, 3, c);
+                m.line(11, -7, 4, -18, 2.8f, 1, c, c);
+                m.line(14, -7, 10, -19, 2.4f, 1, c, c);
+                for (int i = 0; i < 3; i++) m.tri(-14 + i * 7, 1 - i * 1.5f, -10 + i * 7, -8 - i, -8 + i * 7, 1 - i, c);
+                break;
+            case Loot.GOOSE: // 一只展翅的雁
+                m.bend(-19, 4, -4, 10, 9, 1, 2, 7, c);
+                m.line(8, 1, 21, -5, 4, 3, c, c);
+                m.tri(-6, 3, 6, 2, -13, -19, c);
+                m.tri(0, 3, 8, 1, 3, -13, c & 0xB0FFFFFF);
+                break;
+            case Loot.KUN: // 一头鲸跃在浪上
+                m.bend(-15, -3, 2, -17, 20, 2, 5, 11, c);
+                m.tri(-13, -3, -23, -13, -17, 0, c);
+                m.tri(-13, -2, -24, 4, -15, 3, c);
+                m.tri(6, 2, 13, 2, 3, 13, c);
+                for (int i = 0; i < 3; i++) m.arc(-14 + i * 14, 17, 7, 3, 3.4f, 6.0f, false, c);
                 break;
             case Loot.CRANE: // 一对张开的翅膀
                 for (int s = -1; s <= 1; s += 2) {

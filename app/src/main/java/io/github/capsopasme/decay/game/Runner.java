@@ -9,8 +9,8 @@ package io.github.capsopasme.decay.game;
 final class Runner {
     static final int RUN = 0, JUMP = 1, FLIP = 2, GLIDE = 3, SLIDE = 4, WINDUP = 5, DIVE = 6, LAND = 7, SOFT = 8, GRIND = 9,
             TWIRL = 10, VAULT = 11, RIDE = 12, REEL = 13, RISEN = 14, DEAD = 15, SWING = 16;
-    /** 自己飞的两样（见 {@link Soar}）：风鸢按住升、松手落；鹤翼半空里想扇几下扇几下 */
-    static final int KITE = 1, CRANE = 2;
+    /** 借着一双翅膀自己飞（见 {@link Soar}）：半空里想扇几下扇几下 */
+    static final int CRANE = 2;
     /** 吊在荡环上的时候，手比脚高多少 */
     static final float HANDS = 130;
 
@@ -122,7 +122,7 @@ final class Runner {
     float guard;
     /** 正乘着风 */
     boolean aloft;
-    /** 眼下靠什么飞：0 没有；{@link #KITE}、{@link #CRANE}。最高飞到哪儿、翅膀扇过几下 */
+    /** 眼下靠什么飞：0 没有；{@link #CRANE}。最高飞到哪儿、翅膀扇过几下 */
     int aero, flaps;
     float aeroTop = 1e9f;
 
@@ -277,10 +277,6 @@ final class Runner {
             high = cut = true;
             coyote = buffer = 0;
             flaps++;
-            if (state != GLIDE) set(GLIDE);
-        } else if (aero == KITE) { // 提一把线：往上蹿一点，再往后全看按不按着
-            vy = Math.max(vy, 420);
-            high = cut = true;
             if (state != GLIDE) set(GLIDE);
         } else if (flips > 0) {
             flips--;
@@ -543,10 +539,6 @@ final class Runner {
         }
         float down = M.clamp(-slope, -0.5f, 0.7f);
         float go = pace * (1 + (down > 0 ? 0.42f : 0.22f) * down) + boost, ease = grounded ? 4 : 1.6f;
-        if (aero == KITE && grounded && holding && !crouching && (state == RUN || state == SOFT) && road.ceiling(x, y) >= y + TALL + 60) { // 站在地上提着：风筝把人带起来
-            takeoff(0);
-            vy = 560;
-        }
         if (aero != 0 && !grounded && (state == JUMP && t > 0.14f || state == TWIRL && t > 0.5f)) set(GLIDE);
         switch (state) {
             case SLIDE:
@@ -720,14 +712,11 @@ final class Runner {
         }
     }
 
-    /** 靠风鸢、鹤翼飞着：风鸢提着升、松手缓缓落；鹤翼落得轻，按着就平平地滑 */
+    /** 靠鹤翼飞着：落得轻，按着就平平地滑 */
     private void flying(float dt) {
-        if (aero == KITE) vy = M.approach(vy, holding ? 600 : -250, holding ? (vy > 600 ? 2.4f : 5.5f) : 3.2f, dt);
-        else {
-            vy -= GRAVITY * (vy < 0 ? 0.55f : 0.72f) * dt;
-            if (holding && vy < -110) vy = M.approach(vy, -110, 12, dt);
-            vy = Math.max(vy, -760);
-        }
+        vy -= GRAVITY * (vy < 0 ? 0.55f : 0.72f) * dt;
+        if (holding && vy < -110) vy = M.approach(vy, -110, 12, dt);
+        vy = Math.max(vy, -760);
         if (vy > 0 && y > aeroTop) vy = M.approach(vy, 0, 6 + (y - aeroTop) / 12, dt);
     }
 
@@ -884,13 +873,6 @@ final class Runner {
                 break;
             }
             case GLIDE:
-                if (aero == KITE) { // 两手攥着线吊在风筝底下，身子跟着升降前后摆
-                    System.arraycopy(HANG, 0, aim, 0, Pose.COUNT);
-                    aim[Pose.PITCH] = M.clamp(vy / 40, -8, 16) + 3 * M.sin(time * 2.2f);
-                    aim[Pose.YAW] = 12;
-                    omega = 12;
-                    break;
-                }
                 System.arraycopy(Pose.GLIDE, 0, aim, 0, Pose.COUNT);
                 aim[Pose.PITCH] = 2 * M.sin(time * 1.4f);
                 aim[Pose.YAW] = 8;

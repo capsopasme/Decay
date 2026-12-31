@@ -35,3 +35,6 @@ tools/art/spire_*.png
 tools/art/bake/out/
 tools/art/bake/kite.png
 tools/art/bake/kite.json
+tools/art/kid_*.png
+tools/art/yard_*.png
+tools/art/fly_*.png

@@ -422,6 +422,40 @@ final class GlPaint {
               outColor = vec4(min(c, vec3(1.3)) * a, a * (1.0 - 0.60 * ember));
             }
             """,
+            // ORB
+            """
+            #version 300 es
+            precision highp float;
+            uniform sampler2D u_content;
+            uniform vec2 u_invContent;
+            uniform vec4 u_frame, u_orb;
+            uniform float u_k, u_time;
+            uniform mediump vec3 u_rim;
+            in vec2 v_uv;
+            in mediump vec4 v_col;
+            out mediump vec4 outColor;
+            vec2 cu(vec2 q) { vec2 c = q * u_frame.x + u_frame.yz; return vec2(c.x * u_invContent.x, 1.0 - c.y * u_invContent.y); }
+            void main() {
+              vec2 q = (v_uv - u_frame.yz) / u_frame.x, d = q - u_orb.xy;
+              float r = length(d) / u_orb.z;
+              if (r > 1.12) { outColor = vec4(0.0); return; }
+              float in6 = pow(min(r, 1.0), 6.0), f = 1.0 - 0.30 * in6 * u_k;
+              vec2 s = d / u_orb.w * f, e = d / u_orb.w * 0.020 * in6 * u_k;
+              mediump vec3 c = vec3(texture(u_content, cu(u_orb.xy + s + e)).r, texture(u_content, cu(u_orb.xy + s)).g, texture(u_content, cu(u_orb.xy + s - e)).b);
+              vec2 n = d / u_orb.z;
+              mediump float fres = pow(min(r, 1.0), 9.0), up = 0.5 - 0.5 * n.y;
+              c = mix(c, u_rim * (0.35 + 0.65 * up), fres * 0.72 * u_k);
+              vec2 h = n - vec2(-0.40, -0.60), h2 = mat2(0.83, 0.55, -0.55, 0.83) * h;
+              mediump float shine = exp(-(h2.x * h2.x * 22.0 + h2.y * h2.y * 150.0)) * 0.80;
+              vec2 g = n - vec2(0.52, 0.62);
+              shine += exp(-dot(g, g) * 26.0) * 0.22;
+              shine += smoothstep(0.035, 0.0, abs(r - 0.93)) * smoothstep(0.2, 0.9, dot(n, vec2(0.58, 0.81))) * 0.55;
+              c += shine * u_k;
+              mediump float a = smoothstep(1.0, 1.0 - 2.4 / u_orb.z, r);
+              mediump float halo = smoothstep(1.12, 1.0, r) * (1.0 - a) * 0.45 * u_k;
+              outColor = vec4(c * a + u_rim * halo, a + halo * 0.4);
+            }
+            """,
     };
 
     private GlPaint() {

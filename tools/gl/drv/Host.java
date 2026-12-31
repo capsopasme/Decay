@@ -8,7 +8,8 @@ public final class Host {
     public static void main(String[] a) throws Exception { io.github.capsopasme.decay.app.Desktop.run(a); }
     public static void frames(Gfx g, Assets.Loader l, Runnable begin, java.util.function.Consumer<String> end, String[] a) {
         for (String s : a) { int i = s.indexOf('='); o.put(s.substring(0, i), s.substring(i + 1)); }
-        Skim.Platform p = new Skim.Platform() { public void haptic(int s) {} public int load(String k) { return k.equals("learned") ? (int) f("learned", 1) : k.equals("best") ? 1840 : 0; } public void save(String k, int v) {} };
+        if (o.containsKey("view")) { try { Class.forName("io.github.capsopasme.decay.game." + o.get("view")).getDeclaredMethod("run", Gfx.class, Assets.Loader.class, Runnable.class, java.util.function.Consumer.class, String.class).invoke(null, g, l, begin, end, o.get("out")); } catch (Exception e) { throw new RuntimeException(e); } return; }
+        Skim.Platform p = new Skim.Platform() { public void haptic(int s) {} public int load(String k) { return k.equals("learned") ? (int) f("learned", 1) : k.equals("best") ? 1840 : k.equals("kidseen") ? (f("hints", 0) > 0 ? 0 : 9) : 0; } public void save(String k, int v) {} };
         Skim s = new Skim(p, (long) f("seed", 7), new Assets(l, true), l);
         s.resize(1600, 60, 0);
         boolean title = f("title", 0) > 0;

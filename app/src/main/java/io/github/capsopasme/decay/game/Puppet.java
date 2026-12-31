@@ -14,10 +14,11 @@ final class Puppet {
     private final int[] col = new int[VERTS], rimCol = new int[VERTS];
     private final short[] idx = new short[IDX];
     private int nv, ni;
-    private final Tex[] sheets = new Tex[PuppetArt.SHEETS.length + MobArt.SHEETS.length + TitanArt.SHEETS.length + ChiefArt.SHEETS.length + LordArt.SHEETS.length];
+    private final Tex[] sheets;
     /** 甲皇推的小太阳、熔钟的链子：不走骨架，单独两张 */
     final Tex sun, chain;
-    private final float[][][] tables = {PuppetArt.KNIGHT, PuppetArt.REAPER, PuppetArt.MOTH, PuppetArt.WYRM, PuppetArt.RING, MobArt.WRAITH, MobArt.PIG, MobArt.FISH, TitanArt.SCARAB, TitanArt.BELL,
+    private final float[][][] tables;
+    private static final float[][][] ALL = {PuppetArt.KNIGHT, PuppetArt.REAPER, PuppetArt.MOTH, PuppetArt.WYRM, PuppetArt.RING, MobArt.WRAITH, MobArt.PIG, MobArt.FISH, TitanArt.SCARAB, TitanArt.BELL,
         ChiefArt.PUPPETEER, ChiefArt.FLATS, ChiefArt.SHIP, ChiefArt.SCRIBE, LordArt.WORM, LordArt.DEMON, LordArt.LION, LordArt.STELE};
     private float[][] table;
     private Tex tex;
@@ -41,7 +42,34 @@ final class Puppet {
     /** 不为空：这一回画的不上屏，原样交给它（首领倒下时拓样子用） */
     Wreck capture;
 
+    /** 自带图集的一套（芥子、小院、飞行道具）：表是 tools/art/sheets.py 写的那种七格的 */
+    Puppet(Assets.Loader l, String[] names, float[][][] art) {
+        sheets = new Tex[names.length];
+        tables = new float[names.length][][];
+        for (int i = 0; i < names.length; i++) {
+            sheets[i] = l.load(names[i]);
+            tables[i] = new float[art[i].length][];
+            for (int j = 0; j < art[i].length; j++) {
+                float[] a = art[i][j];
+                tables[i][j] = new float[]{a[0], a[1], a[2], a[3], a[4], a[5], a[4], a[5], 1 / a[6]};
+            }
+        }
+        sun = chain = null;
+    }
+
+    /** 亮边的颜色和浓淡；墨色的东西不要那圈冷白 */
+    int rimColor = 0xFFC8BCFF;
+    float rimGain = 1, rimK = 1;
+    /** 整套素材染一层色：黄昏里压暖，影子里压黑 */
+    int wash = 0xFFFFFFFF;
+
+    Tex sheet(int i) {
+        return sheets[i];
+    }
+
     Puppet(Assets.Loader l) {
+        tables = ALL;
+        sheets = new Tex[PuppetArt.SHEETS.length + MobArt.SHEETS.length + TitanArt.SHEETS.length + ChiefArt.SHEETS.length + LordArt.SHEETS.length];
         int a = PuppetArt.SHEETS.length, b = a + MobArt.SHEETS.length, c = b + TitanArt.SHEETS.length, d = c + ChiefArt.SHEETS.length;
         for (int i = 0; i < sheets.length; i++) sheets[i] = l.load(i < a ? PuppetArt.SHEETS[i] : i < b ? MobArt.SHEETS[i - a] : i < c ? TitanArt.SHEETS[i - b] : i < d ? ChiefArt.SHEETS[i - c] : LordArt.SHEETS[i - d]);
         sun = l.load("p_sun");
@@ -86,14 +114,14 @@ final class Puppet {
                 }
                 g.tris(tex, back, uv, rimCol, nv, idx, ni, M.mix(0xFFB4A0FF, 0xFFFF9A4A, charge) & 0xFFFFFF, false);
             }
-            float rim = 0.62f * alpha * (1 - melt);
+            float rim = 0.62f * alpha * (1 - melt) * rimGain;
             if (rim > 0.02f) {
                 for (int i = 0; i < nv; i++) {
-                    back[i * 2] = xy[i * 2] + RIM_X;
-                    back[i * 2 + 1] = xy[i * 2 + 1] + RIM_Y;
+                    back[i * 2] = xy[i * 2] + RIM_X * rimK;
+                    back[i * 2 + 1] = xy[i * 2 + 1] + RIM_Y * rimK;
                     rimCol[i] = M.alpha(0xFF000000, rim * (col[i] >>> 24) / 255f);
                 }
-                g.tris(tex, back, uv, rimCol, nv, idx, ni, M.mix(0xFFC8BCFF, 0xFFFFA24A, charge) & 0xFFFFFF, false);
+                g.tris(tex, back, uv, rimCol, nv, idx, ni, M.mix(rimColor, 0xFFFFA24A, charge) & 0xFFFFFF, false);
             }
             float white = flash * 105, heat = pure ? 0 : charge, hot = melt * 200 + heat * 24 + rage * 26;
             int lift = (int) Math.min(255, white + hot) << 16 | (int) Math.min(255, white + melt * 90 + heat * 8) << 8 | (int) Math.min(255, white + melt * 20);
@@ -120,6 +148,13 @@ final class Puppet {
         d = stack[o + 3];
         e = stack[o + 4];
         f = stack[o + 5];
+    }
+
+    /** 回到 {@link #begin} 时的坐标系 */
+    void pop0() {
+        a = d = 1;
+        b = c = e = f = 0;
+        top = 0;
     }
 
     void at(float x, float y, float rot, float kx, float ky) {
@@ -161,7 +196,8 @@ final class Puppet {
 
     private int tint(float shade, float a) {
         float k = M.clamp(shade, 0, 1) * 255;
-        return M.alpha(0xFF000000, M.clamp(a * alpha, 0, 1)) | (int) (k * (1 - 0.93f * soak)) << 16 | (int) (k * (1 - 0.16f * rage) * (1 - 0.80f * soak)) << 8 | (int) (k * (1 - 0.20f * rage) * (1 - 0.77f * soak));
+        int c = M.alpha(0xFF000000, M.clamp(a * alpha, 0, 1)) | (int) (k * (1 - 0.93f * soak)) << 16 | (int) (k * (1 - 0.16f * rage) * (1 - 0.80f * soak)) << 8 | (int) (k * (1 - 0.20f * rage) * (1 - 0.77f * soak));
+        return wash == -1 ? c : c & 0xFF000000 | (c >> 16 & 255) * (wash >> 16 & 255) / 255 << 16 | (c >> 8 & 255) * (wash >> 8 & 255) / 255 << 8 | (c & 255) * (wash & 255) / 255;
     }
 
     private int v(float x, float y, float s, float t, int k) {

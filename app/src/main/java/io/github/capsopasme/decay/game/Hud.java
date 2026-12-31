@@ -399,11 +399,11 @@ final class Hud {
         if (r.kind < 0 && s.t < 3.2f) { // 刚拿到手：一句话说清楚怎么飞
             float a = M.smooth(0.15f, 0.5f, s.t) * M.smooth(3.2f, 2.6f, s.t);
             veil(g, m, game.width / 2, 666, 460, 36, 0.60f * a);
-            text(g, HOW[kind - Loot.KITE], game.width / 2, 676, 30, M.alpha(M.mix(c, 0xFFFFFFFF, 0.7f), a), Gfx.CENTER);
+            text(g, HOW[kind - Loot.CRANE], game.width / 2, 676, 30, M.alpha(M.mix(c, 0xFFFFFFFF, 0.7f), a), Gfx.CENTER);
         }
     }
 
-    private static final String[] HOW = {"上划按住往上飞 · 松手缓缓落", "半空里上划就扇一下 · 按住平滑", "上划下划换高低 · 剑锋过处尽斩"};
+    private static final String[] HOW = {"半空里上划就扇一下 · 按住平滑", "上划下划换高低 · 剑散了再聚", "拖动手指，龙头跟着走 · 吃光屑身子变长", "落上雁背的那一下点 · 踩准了跃得更远", "按住潜下去蓄势 · 松手一跃而起"};
 
     /** 一个尖角，朝 deg 度（0 右、90 上） */
     private static void chevron(Mesh m, float x, float y, float deg, float s, float w, int c) {
@@ -508,10 +508,10 @@ final class Hud {
         return menu.buttonAt(x, y);
     }
 
-    private void pause(Gfx g, Mesh m, float w, float h) {
+    void pause(Gfx g, Mesh m, float w, float h) {
         g.rect(0, 0, w, h, 0xA00C0618);
         text(g, "停一停", w / 2, 320, 84, 0xFFFFFFFF, Gfx.CENTER);
-        text(g, game.bossMode ? "点一下接着打　　返回键回去选对手" : "点一下接着跑　　返回键回到标题", w / 2, 384, 27, 0xC0FFFFFF, Gfx.CENTER);
+        text(g, game.bossMode || game.phase == Skim.DUEL ? "点一下接着打　　返回键回去选对手" : "点一下接着跑　　返回键回到标题", w / 2, 384, 27, 0xC0FFFFFF, Gfx.CENTER);
         text(g, game.tune.muted() ? "声音 关" : "声音 开", w / 2, 520, 34, 0xFFFFFFFF, Gfx.CENTER);
         m.begin(g);
         m.line(w / 2 - 80, 538, w / 2 + 80, 538, 2, 0x90FFFFFF);

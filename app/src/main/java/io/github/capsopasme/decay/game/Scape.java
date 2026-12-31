@@ -895,6 +895,19 @@ final class Scape {
         return shown() == Biome.MIRROR;
     }
 
+    /** 眼下这片天中间那一段的颜色 */
+    float[] tone() {
+        return look.c[Biome.MID];
+    }
+
+    Tex far(int biome) {
+        return land.far(biome);
+    }
+
+    Tex mid(int biome) {
+        return land.mid(biome);
+    }
+
     float[] grade(Lens lens, float focusX, float focusY, float waveX, float waveY, float zoom, float line, float w, double scroll) {
         float[] u = post, c = look.c[Biome.MID], s = look.c[Biome.SUN];
         lens.into(u, focusX, focusY, waveX, waveY, zoom);

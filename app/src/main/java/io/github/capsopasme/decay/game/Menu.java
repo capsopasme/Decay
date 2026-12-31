@@ -11,7 +11,9 @@ final class Menu {
     private static final String[] NAME = {"月 蛾", "骸", "天 环", "甲 皇", "熔 钟", "偶 师", "渡 雷", "书 吏", "霜 蠕", "剑 魔", "十连战"},
             LINE = {"蚀日之翼", "熔骨之龙", "戴冠石面", "负日而行", "裂响之炉", "线在他手里", "驮雷的空船", "抄你的影子", "吞风吐雪", "独翼双刃", "一口气，十位"};
     private static final int CARDS = Titan.KINDS + 1;
-    /** 挑对手：十位排成两排五列，连战单独占最右一整列 */
+    /** 终极一战单独一张牌，排在最后 */
+    static final int CHILD = CARDS;
+    /** 挑对手：十位排成两排五列，最右一列上头是连战，底下是芥子 */
     private static final float CARD_GAP = 14, CARD_TOP = 146, ROW = 262;
     private final float[] links = new float[24];
 
@@ -50,15 +52,15 @@ final class Menu {
 
     private float cardX(int i) {
         float cw = cardW(), all = 6 * cw + 5 * CARD_GAP, l = game.safeLeft + (game.width - game.safeLeft - game.safeRight - all) / 2;
-        return l + (i == Skim.RUSH ? 5 : i % 5) * (cw + CARD_GAP) + cw / 2;
+        return l + (i >= Skim.RUSH ? 5 : i % 5) * (cw + CARD_GAP) + cw / 2;
     }
 
     private static float cardTop(int i) {
-        return i == Skim.RUSH ? CARD_TOP : CARD_TOP + (i / 5) * (ROW + CARD_GAP);
+        return i == Skim.RUSH ? CARD_TOP : CARD_TOP + (i == CHILD ? 1 : i / 5) * (ROW + CARD_GAP);
     }
 
     private static float cardH(int i) {
-        return i == Skim.RUSH ? ROW * 2 + CARD_GAP : ROW;
+        return ROW;
     }
 
     private float backX() {
@@ -76,7 +78,7 @@ final class Menu {
                 return NONE;
             case Skim.SELECT:
                 if (Math.hypot((x - backX()) * 0.6f, y - 70) < 60) return BACK;
-                for (int i = 0; i < CARDS; i++) if (Math.abs(x - cardX(i)) < cardW() / 2 + CARD_GAP / 2 && y > cardTop(i) - CARD_GAP / 2 && y < cardTop(i) + cardH(i) + CARD_GAP / 2) return CARD + i;
+                for (int i = 0; i <= CHILD; i++) if (Math.abs(x - cardX(i)) < cardW() / 2 + CARD_GAP / 2 && y > cardTop(i) - CARD_GAP / 2 && y < cardTop(i) + cardH(i) + CARD_GAP / 2) return CARD + i;
                 return NONE;
             case Skim.WON:
             case Skim.OVER:
@@ -94,7 +96,7 @@ final class Menu {
     // ---------------------------------------------------------------- 牌子
 
     /** 一块切角的墨牌：细边、两头各嵌一颗小菱晶 */
-    private static void plaque(Mesh m, float x, float y, float hw, float hh, int accent, float a, float lift) {
+    static void plaque(Mesh m, float x, float y, float hw, float hh, int accent, float a, float lift) {
         float c = Math.min(22, hh * 0.55f);
         int edge = M.alpha(accent, a), ink = M.alpha(0xFF140C24, 0.66f * a), ink2 = M.alpha(0xFF2A1C48, 0.72f * a);
         m.quad(x - hw + c, y - hh, x + hw - c, y - hh, x + hw, y - hh + c, x - hw, y - hh + c, ink2, ink2, ink2, ink2);
@@ -118,7 +120,7 @@ final class Menu {
     }
 
     /** 从 (x,y) 往两边拉开的细线，中间嵌一颗菱晶 */
-    private static void rule(Mesh m, float x, float y, float half, int c, float a) {
+    static void rule(Mesh m, float x, float y, float half, int c, float a) {
         m.line(x - 12, y, x - half, y, 2.2f, 0.3f, M.alpha(c, a), c & 0xFFFFFF);
         m.line(x + 12, y, x + half, y, 2.2f, 0.3f, M.alpha(c, a), c & 0xFFFFFF);
         diamond(m, x, y, 9, M.alpha(c, a));
@@ -184,11 +186,11 @@ final class Menu {
             m.begin(g);
             plaque(m, cx, top + h2 / 2, cw / 2, h2 / 2, M.alpha(c, 0.85f), k, 0);
             m.end();
-            if (rush) { // 十位的小像排成两列
+            if (rush) { // 十位的小像排成两行
                 for (int j = 0; j < Titan.KINDS; j++) {
-                    float px = cx + (j % 2 == 0 ? -0.23f : 0.23f) * cw, py = top + 54 + (j / 2) * 78;
-                    g.glow(px, py, 48, M.alpha(ACCENT[j], 0.24f * k), true);
-                    portrait(g, j, px, py, pw * 0.48f, k);
+                    float px = cx + (j % 5 - 2) * 0.178f * cw, py = top + 56 + (j / 5) * 70;
+                    g.glow(px, py, 34, M.alpha(ACCENT[j], 0.24f * k), true);
+                    portrait(g, j, px, py, pw * 0.27f, k);
                 }
             } else {
                 g.glow(cx, top + 92, cw * 0.56f, M.alpha(c, 0.30f * k), true);
@@ -203,7 +205,48 @@ final class Menu {
             int best = game.bestTime(i);
             Hud.text(g, best > 0 ? "最快 " + time(best) : "尚未交手", cx, base - 9, 18, M.alpha(best > 0 ? 0xFFFFE6A8 : 0x90FFFFFF, k), Gfx.CENTER);
         }
+        child(g, m, cw);
     }
+
+    private final float[] pane = new float[16], patch = new float[16];
+    private final int[] shade = new int[8];
+    /** 八个角：左右、上下，和它是不是横边上的那一个 */
+    private static final float[] OCT = {-1, 0, 1, 0, 1, 0, 1, 1, 1, 1, -1, 1, -1, 1, -1, 0}, OCT_X = {1, 1, 0, 0, 1, 1, 0, 0};
+    private static final short[] FAN = {0, 1, 2, 0, 2, 3, 0, 3, 4, 0, 4, 5, 0, 5, 6, 0, 6, 7};
+
+    /** 芥子的牌子：整张牌就是他凑近了看你的那张脸 */
+    private void child(Gfx g, Mesh m, float cw) {
+        float k = M.smooth(0.42f, 0.86f, game.phaseAge), cx = cardX(CHILD), top = cardTop(CHILD) + 44 * (1 - k), base = top + ROW, hw = cw / 2 - 4;
+        if (k <= 0.01f) return;
+        int c = 0xFFA8C0FF;
+        g.glow(cx, top + ROW / 2, cw * 0.95f, M.alpha(c, (0.26f + 0.08f * M.sin(clock * 1.7f)) * k), true);
+        m.begin(g);
+        plaque(m, cx, top + ROW / 2, cw / 2, ROW / 2, M.alpha(c, 0.95f), k, 0.8f);
+        m.end();
+        float tall = ROW - 8, u = SHOT_X + 10 * M.sin(clock * 0.5f), px = SHOT_H / tall, chop = 20; // 照着牌子的八个角裁
+        for (int i = 0; i < 8; i++) {
+            float ex = OCT[i * 2] * hw - Math.signum(OCT[i * 2]) * OCT_X[i] * chop, ey = tall * OCT[i * 2 + 1] + (OCT[i * 2 + 1] < 0.5f ? 1 : -1) * (1 - OCT_X[i]) * chop;
+            pane[i * 2] = cx + ex;
+            pane[i * 2 + 1] = top + 4 + ey;
+            patch[i * 2] = u + ex * px;
+            patch[i * 2 + 1] = SHOT_Y - SHOT_H / 2 + ey * px;
+            shade[i] = M.alpha(M.mix(0xFFFFFFFF, 0xFF5A5480, ey / tall), k);
+        }
+        g.tris(game.kidShot, pane, patch, shade, 8, FAN, FAN.length, 0, false);
+        m.begin(g);
+        int dark = M.alpha(0xE60C0618, k), mid = M.alpha(0xD00C0618, k);
+        m.quad(cx - hw, base - 120, cx + hw, base - 120, cx + hw, base - 4 - chop, cx - hw, base - 4 - chop, 0x000C0618, 0x000C0618, mid, mid);
+        m.quad(cx - hw, base - 4 - chop, cx + hw, base - 4 - chop, cx + hw - chop, base - 4, cx - hw + chop, base - 4, mid, mid, dark, dark);
+        rule(m, cx, base - 92, cw * 0.36f, c, k);
+        m.end();
+        Hud.text(g, "芥 子", cx, base - 54, 34, M.alpha(0xFFFFFFFF, k), Gfx.CENTER);
+        Hud.text(g, "十二颗珠，十二重天", cx, base - 32, 17, M.alpha(0xFFD0DCFF, k), Gfx.CENTER);
+        int best = game.bestTime(Skim.KID);
+        Hud.text(g, best > 0 ? "最快 " + time(best) : "尚未交手", cx, base - 9, 18, M.alpha(best > 0 ? 0xFFFFE6A8 : 0x90FFFFFF, k), Gfx.CENTER);
+    }
+
+    /** 特写图上取哪一块：心在哪儿、取多高（像素） */
+    private static final float SHOT_X = 735, SHOT_Y = 400, SHOT_H = 760;
 
     /** 立绘：游戏里同一套拆件，摆个静的架势，轻轻浮着 */
     private void portrait(Gfx g, int which, float x, float y, float cw, float a) {

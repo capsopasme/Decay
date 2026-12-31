@@ -48,7 +48,7 @@ check "手势"
 
 # 首领模式：标题 → 择敌 → 挑牌。挑几个后来加的头目，让它们在安卓上实实在在画一遍
 # 模拟器一秒只画两三帧，游戏里的时间走得很慢：择敌页要过了 0.25 秒游戏时间才认点击，头目也要一会儿才登场
-# 单挑十张牌（两行五张）加右边的连战，版面和 Menu 里一个算法（模拟器没有挖孔，安全边距按 0）
+# 单挑十张牌（两行五张），右边一列上头是连战、下头是芥子，版面和 Menu 里一个算法（模拟器没有挖孔，安全边距按 0）
 L=$((W * 720 / H)); GAP=14; CW=$(((L - 44 - 5 * GAP) / 6)); [ "$CW" -gt 222 ] && CW=222
 cardx() { echo $(((L - 6 * CW - 5 * GAP) / 2 + ($1 % 5) * (CW + GAP) + CW / 2)); }
 cardy() { echo $((277 + ($1 / 5) * 278)); }
@@ -73,6 +73,9 @@ duel 6 ship
 duel 7 scribe
 duel 8 worm
 duel 9 demon
+cardx() { echo $(((L - 6 * CW - 5 * GAP) / 2 + 5 * (CW + GAP) + CW / 2)); } # 右边那一列
+cardy() { echo 555; }
+duel 11 child
 
 # 从第 60 秒的难度开始，待在哪处、叫什么出来，机器人跑
 from() { # 名字 哪处 叫什么 等几秒 拍几张
@@ -99,7 +102,14 @@ from 25-worm 10 boss8 14 3
 from 26-demon 11 boss9 14 3
 from 27-lion 10 mob5 10 2
 from 28-stele 11 mob6 10 2
-from 29-sword 11 soar2 6 2
-from 30-kite 10 soar0 6 2
+from 28a-crane 10 soar0 6 1
+from 29-sword 11 soar1 6 2
+from 30-dragon 10 soar2 6 2
+from 31-goose 9 soar3 6 1
+from 32-kun 5 soar4 6 2
+from 33-child 0 kid1 14 3
+from 34-child2 0 kid2 14 3
+from 35-turn 0 kid3 16 3
+from 36-end 0 kid4 14 3
 from 18-over 0 die 6 1
 adb logcat -d -s Decay:I | grep PERF | tail -12 || true

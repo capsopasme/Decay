@@ -131,6 +131,39 @@ final class World {
         buildPartitions();
     }
 
+    /** 自己搭的一小块场地（芥子园）：地形由外头 {@link #slab} 一块块加进来，会动的都是悬台 */
+    World(float left, float right, float bottom) {
+        this.left = outL = left;
+        this.right = outR = right;
+        this.bottom = outB = bottom;
+        abyssAll = abyssSolid = waters = new Mass[0];
+        restack();
+    }
+
+    /** 加一块：顶面平的，thick 大于 0 是实心的、有这么厚 */
+    Mass slab(int kind, float x0, float x1, float y, float thick) {
+        Mass m = new Mass();
+        m.kind = kind;
+        m.x0 = x0;
+        m.x1 = x1;
+        m.top = new float[Math.max(2, (int) Math.ceil((x1 - x0) / STEP) + 1)];
+        java.util.Arrays.fill(m.top, y);
+        if (thick > 0) {
+            m.under = new float[m.top.length];
+            java.util.Arrays.fill(m.under, y - thick);
+        }
+        list.add(m);
+        return m;
+    }
+
+    /** 自己搭的场地里，实心的那几块搬动、拿走以后重新排一遍 */
+    void restack() {
+        ArrayList<Mass> os = new ArrayList<>();
+        for (Mass m : list) if (m.solid() && m.here()) os.add(m);
+        os.sort((a, b) -> Float.compare(a.x0, b.x0));
+        outerSolid = os.toArray(new Mass[0]);
+    }
+
     private void buildPartitions() {
         ArrayList<Mass> wa = new ArrayList<>(), oa = new ArrayList<>(), os = new ArrayList<>(), aa = new ArrayList<>(), as = new ArrayList<>();
         for (Mass m : list) {
