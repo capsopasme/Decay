@@ -137,7 +137,7 @@ final class Pilot {
     private boolean struck(Runner g, float s) {
         if (g.guard > 0) return false;
         float l = g.x - 26, r = g.x + 26, lo = g.y + 2, hi = g.y + g.tall() + 6;
-        for (Peril p : game.perils) if (p.live && p.box(s, g.x, game.road, b) && b[0] < r && b[2] > l && b[1] < hi && b[3] > lo) return true;
+        for (Peril p : game.perils) if (p.live && p.box(s, g.x, game.road, b) && b[0] < r && b[2] > l && b[1] < hi && b[3] > lo - (p.kind == Peril.SHOCK && !g.grounded ? 12 : 0)) return true; // 地上那道气浪多留一指宽，别擦着边掠过去
         for (Mob m : game.mobs) if (m.live && m.box(s, game.hero, b) && b[0] < r && b[2] > l && b[1] < hi && b[3] > lo) return true;
         return game.titan.live && game.titan.box(s, game.hero, b) && b[0] < r && b[2] > l && b[1] < hi && b[3] > lo;
     }

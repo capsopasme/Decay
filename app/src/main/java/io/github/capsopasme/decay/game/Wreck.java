@@ -2,24 +2,25 @@ package io.github.capsopasme.decay.game;
 
 /**
  * 首领的死相。倒下的那一瞬，把它身上画出来的每一片三角原样拓下来，再按各自的死法处置：
- * 月蛾从翅尖起化作一群飞蛾；骸一节节散架；天环挨了三刀错开；甲皇被自己推的日头吞进去；
- * 熔钟烧红了瘫成一摊铁水；偶师的提线一根根崩断；渡雷号断成几截坠下来；书吏整个化成书页飞走。
- * 坐标是拓下来那一刻画面上的逻辑坐标；镜头上下挪了跟着挪。一个圆环都不用。
+ * 月蛾从翅尖烧起来，烧到哪儿哪儿飞出一群小蛾子；骸一节节散架，骨头还是整根的骨头；天环挨了三刀，顺着刀口错开；甲皇被自己推的日头整个拧进去；
+ * 熔钟从里红到外，瘫成一摊铁水；偶师的提线一根根崩断；渡雷号断成四截坠下来；书吏从面上往外洇开，化成书页飞走；
+ * 霜蠕从脚底冻到头顶，冻透了，碎成一地冰；剑魔从脚下烧成紫焰，两口剑落下来插在路上，翎毛慢慢地飘。
+ * 只有三种办法：逐像素地烧化或者结冰（{@link Paints#ASH}）、顺着一条连着的曲线拧、整块地断开——断口都是直的，看不见三角。
+ * 坐标是拓下来那一刻画面上的逻辑坐标；镜头上下挪了跟着挪。
  */
 final class Wreck {
     static final float LIFE = 3.0f;
-    private static final int RAW = 5000, TRIS = 16000, PIECES = 1600, BITS = 420, BATCH = 400;
-    private static final int LANDED = 1, MASK = 2, GONE = 4;
-    /** 每一位：僵住多久才散开、三角最长多长 */
-    private static final float[] BREAK = {0.16f, 0.22f, 0.30f, 0.26f, 0.22f, 0.20f, 0.24f, 0.20f},
-            EDGE = {26, 64, 64, 36, 40, 34, 24, 30};
+    private static final int RAW = 5000, TRIS = 14000, PIECES = 400, BITS = 420, BATCH = 400;
+    private static final int LANDED = 1, MASK = 2, STUCK = 4;
+    /** 每一位：僵住多久才散开 */
+    private static final float[] BREAK = {0.16f, 0.24f, 0.30f, 0.26f, 0.22f, 0.20f, 0.24f, 0.16f, 1.02f, 0.18f};
 
     private final Skim game;
     int kind = -1;
     float age;
     /** 等画面那边把样子拓下来 */
     boolean want;
-    private boolean cooked;
+    private boolean cooked, burst;
 
     // 拓下来的原样
     private final float[] rxy = new float[RAW * 6], ruv = new float[RAW * 6];
@@ -28,7 +29,7 @@ final class Wreck {
     private final int[] markAt = new int[256], markTag = new int[256];
     private int raw, marks, group, tag;
 
-    // 切碎之后
+    // 切开之后
     private final float[] xy = new float[TRIS * 6], uv = new float[TRIS * 6];
     private final int[] col = new int[TRIS * 3], of = new int[TRIS];
     private final Tex[] tex = new Tex[TRIS];
@@ -36,16 +37,25 @@ final class Wreck {
 
     // 碎块
     private final float[] cx = new float[PIECES], cy = new float[PIECES], dx = new float[PIECES], dy = new float[PIECES], vx = new float[PIECES], vy = new float[PIECES],
-            ang = new float[PIECES], va = new float[PIECES], kx = new float[PIECES], ky = new float[PIECES], fade = new float[PIECES], heat = new float[PIECES],
-            half = new float[PIECES], rel = new float[PIECES], ph = new float[PIECES], down = new float[PIECES], mass = new float[PIECES];
+            ang = new float[PIECES], va = new float[PIECES], fade = new float[PIECES], half = new float[PIECES], rel = new float[PIECES], ph = new float[PIECES], down = new float[PIECES], mass = new float[PIECES];
     private final int[] flags = new int[PIECES], key = new int[PIECES];
     private int pieces;
+
+    /** 断口：冰裂开的那些线 */
+    private static final int LINES = 1400;
+    private final float[] lx = new float[LINES * 4];
+    private int lines;
 
     // 碎屑
     private static final int SPARK = 0, DUST = 1, EMBER = 2, SHARD = 3, SMOKE = 4, DROP = 5;
     private final float[] bx = new float[BITS], by = new float[BITS], bu = new float[BITS], bv = new float[BITS], bs = new float[BITS], bt = new float[BITS], bl = new float[BITS];
     private final int[] bk = new int[BITS], bc = new int[BITS];
     private int nextBit;
+
+    // 飞出去的一群：小蛾、书页、翎毛
+    private static final int FLOCK = 56;
+    private final float[] fx = new float[FLOCK], fy = new float[FLOCK], fu = new float[FLOCK], fv = new float[FLOCK], fp = new float[FLOCK], fk = new float[FLOCK], ft = new float[FLOCK];
+    private int flown;
 
     /** 拓的那一刻：镜头高度、脚下地面、整个身子的框和中心；日头、面具的位置 */
     private float camY0, ground, minX, maxX, minY, maxY, midX, midY, sunX, sunY, sunR, faceX, faceY;
@@ -56,6 +66,7 @@ final class Wreck {
     private final float[] oxy = new float[BATCH * 6], ouv = new float[BATCH * 6];
     private final int[] ocol = new int[BATCH * 3];
     private final short[] oidx = new short[BATCH * 3];
+    private final float[] ash = new float[20];
 
     Wreck(Skim game) {
         this.game = game;
@@ -64,8 +75,8 @@ final class Wreck {
 
     void clear() {
         kind = -1;
-        want = cooked = false;
-        raw = n = pieces = marks = 0;
+        want = cooked = burst = false;
+        raw = n = pieces = marks = lines = flown = 0;
         for (int i = 0; i < BITS; i++) bt[i] = bl[i] = 0;
     }
 
@@ -117,9 +128,7 @@ final class Wreck {
 
     // ---------------------------------------------------------------- 切
 
-    private final float[] tri = new float[12 * 64], poly = new float[4 * 16], keep = new float[4 * 16];
-
-    /** 拓完了：切碎、分块、各给各的去处 */
+    /** 拓完了：该断的断开，各给各的去处 */
     void prepare(View v, Titan who, float floor) {
         want = false;
         if (raw == 0) {
@@ -153,53 +162,58 @@ final class Wreck {
             sunY = s.sunSY(v);
             sunR = s.sunSize();
         }
-        // 切线
-        if (kind == Titan.RING) {
-            float[] turn = {-0.42f, 0.70f, 1.72f};
-            float[] ox = {-30, 26, 8}, oy = {44, -34, 6};
-            for (int i = 0; i < 3; i++) {
-                cutX[i] = midX + ox[i];
-                cutY[i] = midY + oy[i];
-                nx[i] = -M.sin(turn[i]);
-                ny[i] = M.cos(turn[i]);
+        switch (kind) {
+            case Titan.RING: {
+                float[] turn = {-0.42f, 0.70f, 1.72f}, ox = {-30, 26, 8}, oy = {44, -34, 6};
+                for (int i = 0; i < 3; i++) {
+                    cutX[i] = midX + ox[i];
+                    cutY[i] = midY + oy[i];
+                    nx[i] = -M.sin(turn[i]);
+                    ny[i] = M.cos(turn[i]);
+                }
+                for (int i = 0; i < raw; i++) sever(i);
+                break;
             }
-        } else if (kind == Titan.SHIP) {
-            float[] at = {0.27f, 0.52f, 0.76f}, lean = {0.24f, -0.20f, 0.16f};
-            for (int i = 0; i < 3; i++) {
-                cutX[i] = M.lerp(minX, maxX, at[i]);
-                cutY[i] = midY;
-                nx[i] = M.cos(lean[i]);
-                ny[i] = M.sin(lean[i]);
-            }
+            case Titan.SHIP:
+                for (int i = 0; i < 3; i++) {
+                    cutX[i] = M.lerp(minX, maxX, i == 0 ? 0.27f : i == 1 ? 0.52f : 0.76f);
+                    nx[i] = i == 0 ? 0.24f : i == 1 ? -0.20f : 0.16f; // 往下走一格往旁边斜多少
+                }
+                for (int i = 0; i < raw; i++) splinter(i);
+                break;
+            case Titan.WYRM:
+            case Titan.PUPPETEER:
+            case Titan.WORM:
+            case Titan.DEMON:
+                shatter();
+                break;
+            default: // 拧进去、瘫下去的：剖细一点，曲线才圆
+                for (int i = 0; i < raw; i++) {
+                    load(i, 0);
+                    split(i, kind == Titan.SCARAB ? 26 : kind == Titan.BELL ? 22 : 400, 0);
+                }
         }
-        boolean cut = kind == Titan.RING; // 只有天环是刀切的，断口要齐
-        float edge = EDGE[kind];
-        for (int i = 0; i < raw; i++) {
-            if (cut) slice(i, edge);
-            else {
-                for (int j = 0; j < 3; j++) put6(tri, 0, j, rxy[i * 6 + j * 2], rxy[i * 6 + j * 2 + 1], ruv[i * 6 + j * 2], ruv[i * 6 + j * 2 + 1], rcol[i * 3 + j]);
-                split(i, edge, 0);
-            }
-        }
-        assign();
+        measure();
         launch();
         cooked = true;
     }
 
-    private static void put6(float[] s, int o, int j, float x, float y, float u, float v, int c) {
-        s[o + j * 4] = x;
-        s[o + j * 4 + 1] = y;
-        s[o + j * 4 + 2] = u;
-        s[o + j * 4 + 3] = v;
-        cs[o / 4 + j] = c;
-    }
-
+    private final float[] tri = new float[12 * 64];
     private static final int[] cs = new int[3 * 64];
+
+    private void load(int i, int o) {
+        for (int j = 0; j < 3; j++) {
+            tri[o + j * 4] = rxy[i * 6 + j * 2];
+            tri[o + j * 4 + 1] = rxy[i * 6 + j * 2 + 1];
+            tri[o + j * 4 + 2] = ruv[i * 6 + j * 2];
+            tri[o + j * 4 + 3] = ruv[i * 6 + j * 2 + 1];
+            cs[o / 4 + j] = rcol[i * 3 + j];
+        }
+    }
 
     /** 把 tri[o..] 里的三角最长那条边对半劈，直到够碎 */
     private void split(int src, float edge, int depth) {
-        int o = depth * 12;
-        int best = 0;
+        int o = depth * 12, best = 0;
         float longest = 0;
         for (int j = 0; j < 3; j++) {
             int a = o + j * 4, b = o + (j + 1) % 3 * 4;
@@ -210,195 +224,202 @@ final class Wreck {
             }
         }
         if (longest <= edge || depth >= 40 || n + depth + 2 >= TRIS) {
-            emit(src, o);
+            for (int j = 0; j < 3; j++) corner(j, tri[o + j * 4], tri[o + j * 4 + 1], tri[o + j * 4 + 2], tri[o + j * 4 + 3], cs[o / 4 + j]);
+            emit(src, 0);
             return;
         }
-        int a = best, b = (best + 1) % 3, c = (best + 2) % 3;
-        float mx = (tri[o + a * 4] + tri[o + b * 4]) / 2, my = (tri[o + a * 4 + 1] + tri[o + b * 4 + 1]) / 2, mu = (tri[o + a * 4 + 2] + tri[o + b * 4 + 2]) / 2, mv = (tri[o + a * 4 + 3] + tri[o + b * 4 + 3]) / 2;
-        int mc = M.mix(cs[depth * 3 + a], cs[depth * 3 + b], 0.5f);
-        int next = o + 12;
+        int a = best, b = (best + 1) % 3, c = (best + 2) % 3, next = o + 12;
         for (int half = 0; half < 2; half++) {
-            copy(o, next, half == 0 ? a : b, 0);
-            put6(tri, next, 1, mx, my, mu, mv, mc);
-            copy(o, next, c, 2);
+            int keep = half == 0 ? a : b;
+            System.arraycopy(tri, o + keep * 4, tri, next, 4);
+            cs[next / 4] = cs[o / 4 + keep];
+            for (int q = 0; q < 4; q++) tri[next + 4 + q] = (tri[o + a * 4 + q] + tri[o + b * 4 + q]) / 2;
+            cs[next / 4 + 1] = M.mix(cs[o / 4 + a], cs[o / 4 + b], 0.5f);
+            System.arraycopy(tri, o + c * 4, tri, next + 8, 4);
+            cs[next / 4 + 2] = cs[o / 4 + c];
             split(src, edge, depth + 1);
         }
     }
 
-    private void copy(int from, int to, int a, int b) {
-        System.arraycopy(tri, from + a * 4, tri, to + b * 4, 4);
-        cs[to / 4 + b] = cs[from / 4 + a];
+    private void corner(int j, float x, float y, float u, float t, int c) {
+        if (n >= TRIS) return;
+        xy[n * 6 + j * 2] = x;
+        xy[n * 6 + j * 2 + 1] = y;
+        uv[n * 6 + j * 2] = u;
+        uv[n * 6 + j * 2 + 1] = t;
+        col[n * 3 + j] = c;
     }
 
-    private void emit(int src, int o) {
+    private void emit(int src, int piece) {
         if (n >= TRIS) return;
-        for (int j = 0; j < 3; j++) {
-            xy[n * 6 + j * 2] = tri[o + j * 4];
-            xy[n * 6 + j * 2 + 1] = tri[o + j * 4 + 1];
-            uv[n * 6 + j * 2] = tri[o + j * 4 + 2];
-            uv[n * 6 + j * 2 + 1] = tri[o + j * 4 + 3];
-            col[n * 3 + j] = cs[o / 4 + j];
-        }
         tex[n] = rtex[src];
-        of[n] = src;
+        of[n] = piece;
         n++;
     }
 
-    private final float[][] cutPoly = new float[16][4 * 12];
-    private final int[][] cutCol = new int[16][12];
-    private final int[] cutLen = new int[16], cutSide = new int[16];
+    // 剪多边形：每个角四个数（x、y、u、v），颜色另放
+    private static final int MOST = 14;
+    private final float[][] pool = new float[8][MOST * 4];
+    private final int[][] ink = new int[8][MOST];
 
-    /** 沿三条切线把第 i 个三角剪开，每一小块记着自己在哪几条线的哪一边 */
-    private void slice(int i, float edge) {
-        int count = 1;
-        cutLen[0] = 3;
-        cutSide[0] = 0;
-        for (int j = 0; j < 3; j++) {
-            cutPoly[0][j * 4] = rxy[i * 6 + j * 2];
-            cutPoly[0][j * 4 + 1] = rxy[i * 6 + j * 2 + 1];
-            cutPoly[0][j * 4 + 2] = ruv[i * 6 + j * 2];
-            cutPoly[0][j * 4 + 3] = ruv[i * 6 + j * 2 + 1];
-            cutCol[0][j] = rcol[i * 3 + j];
-        }
-        for (int line = 0; line < 3; line++) {
-            int now = count;
-            for (int k = 0; k < now && count < 16; k++) {
-                int len = cutLen[k];
-                float[] p = cutPoly[k];
-                boolean plus = false, minus = false;
-                for (int j = 0; j < len; j++) {
-                    float d = (p[j * 4] - cutX[line]) * nx[line] + (p[j * 4 + 1] - cutY[line]) * ny[line];
-                    if (d > 0.01f) plus = true;
-                    else if (d < -0.01f) minus = true;
-                }
-                if (!(plus && minus)) {
-                    if (plus) cutSide[k] |= 1 << line;
-                    continue;
-                }
-                int other = count++;
-                int a = clip(p, cutCol[k], len, line, 1, cutPoly[other], cutCol[other]);
-                int b = clip(p, cutCol[k], len, line, -1, keep, keepCol);
-                System.arraycopy(keep, 0, p, 0, b * 4);
-                System.arraycopy(keepCol, 0, cutCol[k], 0, b);
-                cutLen[k] = b;
-                cutLen[other] = a;
-                cutSide[other] = cutSide[k] | 1 << line;
-            }
-        }
-        for (int k = 0; k < count; k++) for (int j = 1; j + 1 < cutLen[k]; j++) {
-            float[] p = cutPoly[k];
-            put6(tri, 0, 0, p[0], p[1], p[2], p[3], cutCol[k][0]);
-            put6(tri, 0, 1, p[j * 4], p[j * 4 + 1], p[j * 4 + 2], p[j * 4 + 3], cutCol[k][j]);
-            put6(tri, 0, 2, p[j * 4 + 4], p[j * 4 + 5], p[j * 4 + 6], p[j * 4 + 7], cutCol[k][j + 1]);
-            int before = n;
-            split(i, edge, 0);
-            for (int t = before; t < n; t++) of[t] = -1 - cutSide[k]; // 先记下在哪一块
-        }
+    private int polygon(int i, float[] p, int[] c) {
+        load(i, 0);
+        System.arraycopy(tri, 0, p, 0, 12);
+        System.arraycopy(cs, 0, c, 0, 3);
+        return 3;
     }
 
-    private final int[] keepCol = new int[12];
-
-    private int clip(float[] p, int[] c, int len, int line, int sign, float[] out, int[] outCol) {
+    /** 留下 a·x + b·y ≤ d 的那一半 */
+    private static int trim(float[] p, int[] c, int len, float a, float b, float d, float[] out, int[] oc) {
         int m = 0;
         for (int j = 0; j < len; j++) {
             int k = (j + 1) % len;
-            float da = sign * ((p[j * 4] - cutX[line]) * nx[line] + (p[j * 4 + 1] - cutY[line]) * ny[line]), db = sign * ((p[k * 4] - cutX[line]) * nx[line] + (p[k * 4 + 1] - cutY[line]) * ny[line]);
-            if (da >= 0 && m < 12) {
+            float da = a * p[j * 4] + b * p[j * 4 + 1] - d, db = a * p[k * 4] + b * p[k * 4 + 1] - d;
+            if (da <= 0 && m < MOST) {
                 System.arraycopy(p, j * 4, out, m * 4, 4);
-                outCol[m++] = c[j];
+                oc[m++] = c[j];
             }
-            if (da * db < 0 && m < 12) {
+            if (da * db < 0 && m < MOST) {
                 float u = da / (da - db);
                 for (int q = 0; q < 4; q++) out[m * 4 + q] = M.lerp(p[j * 4 + q], p[k * 4 + q], u);
-                outCol[m++] = M.mix(c[j], c[k], u);
+                oc[m++] = M.mix(c[j], c[k], u);
             }
         }
         return m;
     }
 
-    /** 分块：谁和谁算一块 */
-    private void assign() {
-        pieces = 0;
-        int seeds = 34;
-        float[] px = new float[seeds], py = new float[seeds];
-        for (int i = 0; i < seeds; i++) { // 甲皇的裂片：在身子里均匀撒点
-            float a = i * 2.399963f, r = (float) Math.sqrt((i + 0.5f) / seeds);
-            px[i] = midX + M.cos(a) * r * (maxX - minX) * 0.52f;
-            py[i] = midY + M.sin(a) * r * (maxY - minY) * 0.52f;
+    private void fan(int src, float[] p, int[] c, int len, int piece) {
+        for (int j = 1; j + 1 < len; j++) {
+            corner(0, p[0], p[1], p[2], p[3], c[0]);
+            corner(1, p[j * 4], p[j * 4 + 1], p[j * 4 + 2], p[j * 4 + 3], c[j]);
+            corner(2, p[j * 4 + 4], p[j * 4 + 5], p[j * 4 + 6], p[j * 4 + 7], c[j + 1]);
+            emit(src, piece);
         }
-        for (int t = 0; t < n; t++) {
-            float x = (xy[t * 6] + xy[t * 6 + 2] + xy[t * 6 + 4]) / 3, y = (xy[t * 6 + 1] + xy[t * 6 + 3] + xy[t * 6 + 5]) / 3;
-            int id, mark = 0;
-            switch (kind) {
-                case Titan.MOTH:
-                    id = cell(x, y, 24);
-                    break;
-                case Titan.WYRM:
-                    id = rgroup[of[t]] * 4096 + cell(x, y, 92) % 4096;
-                    break;
-                case Titan.RING:
-                    id = -1 - of[t];
-                    break;
-                case Titan.SHIP: { // 船是断开的：茬口参差，越往下越往一边斜
-                    id = 0;
-                    for (int k = 0; k < 3; k++) if (x > cutX[k] - ny[k] / nx[k] * (y - midY) + jag(y, k)) id++;
-                    break;
-                }
-                case Titan.SCARAB: {
-                    float best = 1e18f;
-                    id = 0;
-                    for (int i = 0; i < seeds; i++) {
-                        float d = (x - px[i]) * (x - px[i]) + (y - py[i]) * (y - py[i]);
-                        if (d < best) {
-                            best = d;
-                            id = i;
-                        }
-                    }
-                    break;
-                }
-                case Titan.PUPPETEER: {
-                    int part = rtag[of[t]];
-                    if (part == ChiefArt.P_CRY || part == ChiefArt.P_SMILE) {
-                        id = 1 << 24 | cell(x, y, 30);
-                        mark = MASK;
-                    } else id = rgroup[of[t]] * 4096 + cell(x, y, 110) % 4096;
-                    break;
-                }
-                case Titan.SCRIBE:
-                    id = cell(x, y, 46);
-                    break;
-                default:
-                    id = 0; // 熔钟：整个一摊，不分块
+    }
+
+    /** 天环：三刀，每一小块记着自己在哪几刀的哪一边 */
+    private void sever(int i) {
+        for (int side = 0; side < 8; side++) {
+            int len = polygon(i, pool[0], ink[0]), at = 0;
+            for (int k = 0; k < 3 && len > 2; k++) {
+                float s = (side & 1 << k) != 0 ? -1 : 1, d = cutX[k] * nx[k] + cutY[k] * ny[k];
+                len = trim(pool[at], ink[at], len, s * nx[k], s * ny[k], s * d, pool[1 - at], ink[1 - at]);
+                at = 1 - at;
             }
-            of[t] = piece(id, mark);
-        }
-        // 每块的中心和大小
-        for (int i = 0; i < pieces; i++) cx[i] = cy[i] = mass[i] = half[i] = 0;
-        for (int t = 0; t < n; t++) {
-            float ax = xy[t * 6], ay = xy[t * 6 + 1];
-            float area = Math.abs((xy[t * 6 + 2] - ax) * (xy[t * 6 + 5] - ay) - (xy[t * 6 + 4] - ax) * (xy[t * 6 + 3] - ay)) + 1;
-            int p = of[t];
-            cx[p] += (ax + xy[t * 6 + 2] + xy[t * 6 + 4]) / 3 * area;
-            cy[p] += (ay + xy[t * 6 + 3] + xy[t * 6 + 5]) / 3 * area;
-            mass[p] += area;
-        }
-        for (int i = 0; i < pieces; i++) {
-            cx[i] /= mass[i];
-            cy[i] /= mass[i];
-        }
-        for (int t = 0; t < n; t++) for (int j = 0; j < 3; j++) {
-            if ((col[t * 3 + j] >>> 24) < 40) continue;
-            int p = of[t];
-            half[p] = Math.max(half[p], Math.min(120, M.hypot(xy[t * 6 + j * 2] - cx[p], xy[t * 6 + j * 2 + 1] - cy[p])));
+            if (len > 2) fan(i, pool[at], ink[at], len, piece(side, 0));
         }
     }
 
-    private static float jag(float y, int k) {
-        return 62 * (M.noise(y * 0.035f + k * 17.3f) - 0.5f) + 30 * (M.noise(y * 0.13f + k * 5.1f) - 0.5f);
+    private static final float BAND = 26;
+
+    /** 船断开的茬口：一格一格地犬牙交错，y 处的第 k 道茬在哪儿 */
+    private float seam(int k, float y) {
+        float q = (y - minY) / BAND;
+        int i = (int) Math.floor(q);
+        return cutX[k] + nx[k] * (y - midY) + M.lerp(tooth(k, i), tooth(k, i + 1), q - i);
     }
 
-    private static int cell(float x, float y, float size) {
-        return ((int) Math.floor(x / size) + 512) * 1024 + ((int) Math.floor(y / size) + 512);
+    private static float tooth(int k, int i) {
+        return (i % 2 == 0 ? -1 : 1) * (9 + 25 * M.hash(i * 7 + k * 31)) + 40 * (M.noise(i * 0.4f + k * 17.3f) - 0.5f);
+    }
+
+    private void splinter(int i) {
+        float top = Math.min(rxy[i * 6 + 1], Math.min(rxy[i * 6 + 3], rxy[i * 6 + 5])), low = Math.max(rxy[i * 6 + 1], Math.max(rxy[i * 6 + 3], rxy[i * 6 + 5]));
+        float left = Math.min(rxy[i * 6], Math.min(rxy[i * 6 + 2], rxy[i * 6 + 4])), right = Math.max(rxy[i * 6], Math.max(rxy[i * 6 + 2], rxy[i * 6 + 4]));
+        int whole = -1;
+        for (int s = 0; s < 4; s++) if ((s == 0 || left > cutX[s - 1] + 150) && (s == 3 || right < cutX[s] - 150)) whole = s;
+        if (whole >= 0) { // 离哪道茬都远，不用剪
+            int len = polygon(i, pool[0], ink[0]);
+            fan(i, pool[0], ink[0], len, piece(whole, 0));
+            return;
+        }
+        for (int band = (int) Math.floor((top - minY) / BAND); band <= (low - minY) / BAND; band++) {
+            float y0 = minY + band * BAND, y1 = y0 + BAND;
+            int len = polygon(i, pool[0], ink[0]);
+            len = trim(pool[0], ink[0], len, 0, -1, -y0, pool[1], ink[1]);
+            if (len > 2) len = trim(pool[1], ink[1], len, 0, 1, y1, pool[2], ink[2]);
+            if (len < 3) continue;
+            for (int s = 0; s < 4; s++) {
+                int m = len, at = 2;
+                if (s > 0) {
+                    float x0 = seam(s - 1, y0 + 0.01f), x1 = seam(s - 1, y1 - 0.01f), b = (x0 - x1) / BAND; // x + b·y = d 过这两点
+                    m = trim(pool[at], ink[at], m, -1, -b, -(x0 + b * y0), pool[3], ink[3]);
+                    at = 3;
+                }
+                if (s < 3 && m > 2) {
+                    float x0 = seam(s, y0 + 0.01f), x1 = seam(s, y1 - 0.01f), b = (x0 - x1) / BAND;
+                    m = trim(pool[at], ink[at], m, 1, b, x0 + b * y0, pool[4], ink[4]);
+                    at = 4;
+                }
+                if (m > 2) fan(i, pool[at], ink[at], m, piece(s, 0));
+            }
+        }
+    }
+
+    /**
+     * 按部件散架：小件整件留着，大件（一整条脊骨、整只虫子）顺着几道直茬再分几块。
+     * 茬口是撒下的点两两中垂线围出来的，一块块都是直边的多边形。
+     */
+    private void shatter() {
+        int groups = 0;
+        for (int i = 0; i < raw; i++) groups = Math.max(groups, rgroup[i] + 1);
+        float[] l = new float[groups], t = new float[groups], r = new float[groups], b = new float[groups];
+        java.util.Arrays.fill(l, 1e9f);
+        java.util.Arrays.fill(t, 1e9f);
+        java.util.Arrays.fill(r, -1e9f);
+        java.util.Arrays.fill(b, -1e9f);
+        for (int i = 0; i < raw; i++) for (int j = 0; j < 3; j++) {
+            int q = rgroup[i];
+            l[q] = Math.min(l[q], rxy[i * 6 + j * 2]);
+            r[q] = Math.max(r[q], rxy[i * 6 + j * 2]);
+            t[q] = Math.min(t[q], rxy[i * 6 + j * 2 + 1]);
+            b[q] = Math.max(b[q], rxy[i * 6 + j * 2 + 1]);
+        }
+        float size = kind == Titan.WORM ? 84 : kind == Titan.WYRM ? 118 : 1e6f;
+        float[] sx = new float[64], sy = new float[64];
+        for (int q = 0; q < groups; q++) {
+            if (r[q] < l[q]) continue;
+            float w = r[q] - l[q], h = b[q] - t[q];
+            int nx = Math.max(1, Math.min(8, Math.round(w / size))), ny = Math.max(1, Math.min(8, Math.round(h / size))), seeds = 0;
+            for (int j = 0; j < ny; j++) for (int i = 0; i < nx && seeds < 64; i++) {
+                sx[seeds] = l[q] + w * (i + 0.5f + 0.72f * (M.hash(q * 91 + i * 7 + j * 13) - 0.5f)) / nx;
+                sy[seeds++] = t[q] + h * (j + 0.5f + 0.72f * (M.hash(q * 57 + i * 11 + j * 5 + 3) - 0.5f)) / ny;
+            }
+            for (int i = 0; i < raw; i++) if (rgroup[i] == q) {
+                int part = rtag[i], mark = kind == Titan.PUPPETEER && (part == ChiefArt.P_CRY || part == ChiefArt.P_SMILE) || kind == Titan.DEMON && part == LordArt.M_MASK ? MASK : 0;
+                if (seeds == 1) {
+                    int len = polygon(i, pool[0], ink[0]);
+                    fan(i, pool[0], ink[0], len, piece(q * 64 + (kind == Titan.DEMON ? 0 : 0), mark));
+                } else facet(i, q, sx, sy, seeds, mark);
+            }
+        }
+    }
+
+    private void facet(int i, int q, float[] sx, float[] sy, int seeds, int mark) {
+        float mx = (rxy[i * 6] + rxy[i * 6 + 2] + rxy[i * 6 + 4]) / 3, my = (rxy[i * 6 + 1] + rxy[i * 6 + 3] + rxy[i * 6 + 5]) / 3, far = 0, near = 1e9f;
+        for (int j = 0; j < 3; j++) far = Math.max(far, M.hypot(rxy[i * 6 + j * 2] - mx, rxy[i * 6 + j * 2 + 1] - my));
+        for (int s = 0; s < seeds; s++) near = Math.min(near, M.hypot(sx[s] - mx, sy[s] - my));
+        for (int s = 0; s < seeds; s++) {
+            if (M.hypot(sx[s] - mx, sy[s] - my) > near + 2 * far + 1) continue;
+            int len = polygon(i, pool[0], ink[0]), at = 0;
+            for (int o = 0; o < seeds && len > 2; o++) {
+                if (o == s || M.hypot(sx[o] - mx, sy[o] - my) > near + 2 * far + 1) continue;
+                float a = sx[o] - sx[s], b = sy[o] - sy[s], d = a * (sx[o] + sx[s]) / 2 + b * (sy[o] + sy[s]) / 2;
+                len = trim(pool[at], ink[at], len, a, b, d, pool[1 - at], ink[1 - at]);
+                at = 1 - at;
+                if (o > s && kind == Titan.WORM) for (int j = 0; j < len && lines < LINES; j++) { // 落在这道茬上的边，记下来当裂纹
+                    int k = (j + 1) % len;
+                    float[] p = pool[at];
+                    float big = 0.02f * (Math.abs(a) + Math.abs(b)) + 0.5f;
+                    if (Math.abs(a * p[j * 4] + b * p[j * 4 + 1] - d) > big || Math.abs(a * p[k * 4] + b * p[k * 4 + 1] - d) > big || M.hypot(p[j * 4] - p[k * 4], p[j * 4 + 1] - p[k * 4 + 1]) < 1) continue;
+                    lx[lines * 4] = p[j * 4];
+                    lx[lines * 4 + 1] = p[j * 4 + 1];
+                    lx[lines * 4 + 2] = p[k * 4];
+                    lx[lines++ * 4 + 3] = p[k * 4 + 1];
+                }
+            }
+            if (len > 2) fan(i, pool[at], ink[at], len, piece(q * 64 + s, mark));
+        }
     }
 
     private int piece(int id, int mark) {
@@ -409,80 +430,130 @@ final class Wreck {
         return pieces++;
     }
 
+    /** 每块的中心和大小 */
+    private void measure() {
+        if (pieces == 0) pieces = 1;
+        for (int i = 0; i < pieces; i++) cx[i] = cy[i] = mass[i] = half[i] = 0;
+        for (int t = 0; t < n; t++) {
+            float ax = xy[t * 6], ay = xy[t * 6 + 1];
+            float area = Math.abs((xy[t * 6 + 2] - ax) * (xy[t * 6 + 5] - ay) - (xy[t * 6 + 4] - ax) * (xy[t * 6 + 3] - ay)) + 0.01f;
+            int p = of[t];
+            cx[p] += (ax + xy[t * 6 + 2] + xy[t * 6 + 4]) / 3 * area;
+            cy[p] += (ay + xy[t * 6 + 3] + xy[t * 6 + 5]) / 3 * area;
+            mass[p] += area;
+        }
+        for (int i = 0; i < pieces; i++) {
+            cx[i] /= Math.max(0.01f, mass[i]);
+            cy[i] /= Math.max(0.01f, mass[i]);
+        }
+        for (int t = 0; t < n; t++) for (int j = 0; j < 3; j++) {
+            if ((col[t * 3 + j] >>> 24) < 40) continue;
+            int p = of[t];
+            half[p] = Math.max(half[p], Math.min(120, M.hypot(xy[t * 6 + j * 2] - cx[p], xy[t * 6 + j * 2 + 1] - cy[p])));
+        }
+    }
+
+    /** 剑魔手里那两口剑、脸上那张面具：不烧，落下来 */
+    private boolean relic(int i) {
+        return kind == Titan.DEMON && (part(i) == LordArt.M_SWORD || part(i) == LordArt.M_SABER || part(i) == LordArt.M_MASK);
+    }
+
+    private int part(int piece) {
+        for (int i = 0; i < raw; i++) if (rgroup[i] == key[piece] / 64) return rtag[i];
+        return -1;
+    }
+
+    private final boolean[] kept = new boolean[PIECES];
+
     /** 各块怎么走、什么时候走 */
     private void launch() {
-        float brk = BREAK[kind], w = Math.max(1, maxX - minX), h = Math.max(1, maxY - minY), far = M.hypot(w, h) / 2;
+        float brk = BREAK[kind], w = Math.max(1, maxX - minX), h = Math.max(1, maxY - minY);
         for (int i = 0; i < pieces; i++) {
             float a = M.hash(i * 7 + 3), b = M.hash(i * 13 + 5), c = M.hash(i * 17 + 11);
-            dx[i] = dy[i] = vx[i] = vy[i] = ang[i] = va[i] = heat[i] = down[i] = 0;
-            kx[i] = ky[i] = fade[i] = 1;
+            dx[i] = dy[i] = vx[i] = vy[i] = ang[i] = va[i] = down[i] = 0;
+            fade[i] = 1;
             ph[i] = a * M.TAU;
-            float out = M.hypot(cx[i] - midX, cy[i] - midY) / far;
+            rel[i] = brk;
+            kept[i] = relic(i);
             switch (kind) {
-                case Titan.MOTH: // 翅尖先碎
-                    rel[i] = brk + M.clamp(1 - out * 1.15f, 0, 1) * 1.05f + 0.22f * b;
-                    vx[i] = (a - 0.5f) * 150 + (cx[i] - midX) * 0.25f;
-                    vy[i] = -(60 + 210 * c);
-                    break;
                 case Titan.WYRM: // 从尾巴散到头
                     rel[i] = brk + (maxX - cx[i]) / w * 0.62f + 0.08f * b;
-                    vx[i] = (a - 0.5f) * 240 + 40;
-                    vy[i] = -(40 + 220 * c);
+                    vx[i] = (a - 0.5f) * 260 + 40;
+                    vy[i] = -(60 + 260 * c);
                     va[i] = (b - 0.5f) * 7;
                     break;
                 case Titan.RING: {
-                    int side = key[i];
                     float sx = 0, sy = 0;
                     for (int k = 0; k < 3; k++) {
-                        float s = (side & 1 << k) != 0 ? 1 : -1;
+                        float s = (key[i] & 1 << k) != 0 ? 1 : -1;
                         sx += nx[k] * s;
                         sy += ny[k] * s;
                     }
                     float l = M.hypot(sx, sy) + 0.01f;
-                    rel[i] = brk;
-                    vx[i] = sx / l * (110 + 60 * a);
-                    vy[i] = sy / l * (110 + 60 * a) - 60;
+                    vx[i] = sx / l * (120 + 60 * a);
+                    vy[i] = sy / l * (120 + 60 * a) - 60;
                     va[i] = (b - 0.5f) * 2.6f;
                     break;
                 }
-                case Titan.SCARAB: // 离日头近的先进去
-                    rel[i] = brk + M.clamp(M.hypot(cx[i] - sunX, cy[i] - sunY) / (w + 1), 0, 1) * 0.72f + 0.06f * b;
-                    va[i] = (a - 0.5f) * 6 + 3;
-                    break;
                 case Titan.PUPPETEER:
                     if ((flags[i] & MASK) != 0) {
                         rel[i] = brk + 0.95f;
                         vy[i] = -40;
                     } else {
-                        rel[i] = brk + 0.75f * M.hash(key[i] / 4096 * 31 + 7);
+                        rel[i] = brk + 0.75f * M.hash(key[i] / 64 * 31 + 7);
                         vx[i] = (a - 0.5f) * 160;
                         vy[i] = -(30 + 90 * c);
                         va[i] = (b - 0.5f) * 5;
                     }
                     break;
                 case Titan.SHIP: {
-                    int sec = key[i];
-                    float[] when = {0.12f, 0, 0.24f, 0.06f}, spin = {-0.34f, 0.20f, -0.14f, 0.40f}, push = {-90, -24, 34, 100}, kick = {-60, 20, -110, -30};
-                    rel[i] = brk + when[sec & 3];
-                    va[i] = spin[sec & 3];
-                    vx[i] = push[sec & 3];
-                    vy[i] = kick[sec & 3];
+                    int sec = key[i] & 3;
+                    rel[i] = brk + (sec == 0 ? 0.12f : sec == 1 ? 0 : sec == 2 ? 0.24f : 0.06f);
+                    va[i] = sec == 0 ? -0.34f : sec == 1 ? 0.20f : sec == 2 ? -0.14f : 0.40f;
+                    vx[i] = sec == 0 ? -90 : sec == 1 ? -24 : sec == 2 ? 34 : 100;
+                    vy[i] = sec == 0 ? -60 : sec == 1 ? 20 : sec == 2 ? -110 : -30;
                     half[i] = Math.min(half[i], h * 0.36f);
                     break;
                 }
-                case Titan.SCRIBE: // 从面上那面镜子往外翻成书页
-                    rel[i] = brk + M.clamp(M.hypot(cx[i] - faceX, cy[i] - faceY) / (far * 1.5f), 0, 1) * 0.80f + 0.14f * b;
-                    vx[i] = -(40 + 380 * a) + (cx[i] - midX) * 0.6f;
-                    vy[i] = -(70 + 300 * c) + (cy[i] - midY) * 0.3f;
+                case Titan.WORM: { // 冻透了，从肚子当中炸开
+                    float ox = cx[i] - midX, oy = cy[i] - M.lerp(midY, maxY, 0.35f), l = M.hypot(ox, oy) + 30;
+                    rel[i] = brk + 0.10f * M.hypot(ox, oy) / h;
+                    vx[i] = ox / l * (240 + 360 * a);
+                    vy[i] = Math.min(-90, oy / l * (300 + 320 * c) - 260 * c - 120);
                     va[i] = (b - 0.5f) * 9;
                     break;
+                }
+                case Titan.DEMON:
+                    if (!kept[i]) break;
+                    rel[i] = (flags[i] & MASK) != 0 ? brk + 1.0f : brk + 0.10f;
+                    vx[i] = (flags[i] & MASK) != 0 ? -30 : cx[i] < midX - w * 0.12f ? -150 : 40;
+                    vy[i] = (flags[i] & MASK) != 0 ? -60 : -430;
+                    va[i] = (flags[i] & MASK) != 0 ? -1.2f : cx[i] < midX - w * 0.12f ? -9.5f : 8;
+                    break;
                 default:
-                    rel[i] = brk;
+                    break;
             }
         }
     }
 
     // ---------------------------------------------------------------- 走
+
+    /** 烧到哪儿了：0 还没着，1 烧完了 */
+    private float burned() {
+        return kind == Titan.MOTH ? M.smooth(BREAK[kind], 1.95f, age) : kind == Titan.SCRIBE ? M.smooth(BREAK[kind], 1.55f, age) : M.smooth(BREAK[kind], 2.0f, age);
+    }
+
+    /** 着色器里那个次序在这一点上是多少（没算噪声） */
+    private float order(float x, float y) {
+        float w = maxX - minX, h = maxY - minY, qx = (x - minX) / w, qy = (y - minY) / h;
+        if (kind == Titan.MOTH) return 1 - 1.6f * M.hypot(qx - 0.5f, qy - 0.5f);
+        if (kind == Titan.SCRIBE) return 1.6f * M.hypot(qx - (faceX - minX) / w, qy - (faceY - minY) / h);
+        return 1 - qy;
+    }
+
+    private float front() {
+        return -0.16f + 1.42f * burned();
+    }
 
     void step(float dt) {
         if (kind < 0) return;
@@ -514,80 +585,147 @@ final class Wreck {
         }
         if (!cooked) return;
         float speed = game.hero.vx;
+        if (kind == Titan.MOTH || kind == Titan.SCRIBE || kind == Titan.DEMON) blaze(dt);
         switch (kind) {
-            case Titan.MOTH:
-                for (int i = 0; i < pieces; i++) {
-                    float u = age - rel[i];
-                    if (u <= 0) continue;
-                    dx[i] = vx[i] * u + M.sin(u * 7 + ph[i]) * 24 * M.clamp(u * 2, 0, 1) - 60 * u * u;
-                    dy[i] = vy[i] * u - 110 * u * u;
-                    kx[i] = 0.25f + 0.75f * Math.abs(M.cos(u * 17 + ph[i])); // 扑翅
-                    ky[i] = 1 - 0.55f * M.smooth(0.1f, 1.1f, u);
-                    ang[i] = 0.7f * M.sin(u * 5 + ph[i]);
-                    fade[i] = 1 - M.smooth(0.55f, 1.15f, u);
-                    heat[i] = M.smooth(0, 0.3f, u);
-                    if (u < dt * 1.5f && i % 5 == 0) bit(EMBER, cx[i], cy[i], vx[i] * 0.6f, vy[i] * 0.8f, 3 + 3 * M.hash(i), 0.9f, i % 2 == 0 ? 0xFFFFD890 : 0xFF9CF4E0);
-                }
-                break;
             case Titan.WYRM:
             case Titan.RING:
             case Titan.PUPPETEER:
             case Titan.SHIP:
                 for (int i = 0; i < pieces; i++) fall(i, dt, speed);
                 break;
-            case Titan.SCARAB:
-                for (int i = 0; i < pieces; i++) {
-                    float u = M.clamp((age - rel[i]) / 0.78f, 0, 1);
-                    if (u <= 0) continue;
-                    float e = u * u * (3 - 2 * u), a0 = (float) Math.atan2(cy[i] - sunY, cx[i] - sunX), r0 = M.hypot(cx[i] - sunX, cy[i] - sunY);
-                    float r = r0 * (1 - e * e) + 26 * M.sin(M.PI * u), a = a0 + 2.7f * e * e;
-                    dx[i] = sunX + M.cos(a) * r - cx[i];
-                    dy[i] = sunY + M.sin(a) * r - cy[i];
-                    kx[i] = ky[i] = 1 - 0.9f * e;
-                    ang[i] = va[i] * e;
-                    heat[i] = M.smooth(0.05f, 0.75f, u);
-                    fade[i] = u > 0.93f ? 0 : 1;
-                    if (u >= 1 && (flags[i] & GONE) == 0) {
-                        flags[i] |= GONE;
-                        for (int k = 0; k < 3; k++) bit(SPARK, sunX, sunY, rng.range(-500, 500), rng.range(-760, 120), 4, 0.45f, 0xFFFFE8A0);
+            case Titan.WORM:
+                if (!burst && age >= BREAK[kind]) {
+                    burst = true;
+                    game.jolt(1, 3);
+                    game.lens.split(9);
+                    game.tune.play(Cue.SMASH, 0);
+                    for (int k = 0; k < 90; k++) {
+                        float x = rng.range(minX, maxX), y = rng.range(minY, maxY);
+                        bit(k % 3 == 0 ? SMOKE : SHARD, x, y, (x - midX) * rng.range(1, 4), (y - midY) * rng.range(0.6f, 2.6f) - rng.range(60, 420), k % 3 == 0 ? rng.range(26, 60) : rng.range(4, 12), rng.range(0.6f, 1.3f), k % 3 == 0 ? 0xFFEAF4FF : k % 2 == 0 ? 0xFFD8F0FF : 0xFF7AB8E8);
                     }
+                }
+                for (int i = 0; i < pieces; i++) fall(i, dt, speed);
+                break;
+            case Titan.DEMON:
+                for (int i = 0; i < pieces; i++) if (kept[i]) {
+                    if ((flags[i] & MASK) != 0) fall(i, dt, speed);
+                    else plant(i, dt, speed);
+                }
+                break;
+            case Titan.SCARAB:
+                if (age > 0.3f && age < 1.4f) for (int k = 0; k < 2; k++) { // 一路往里吸的火星
+                    float a = rng.range(0, M.TAU), r = rng.range(120, 330);
+                    bit(EMBER, sunX + M.cos(a) * r, sunY + M.sin(a) * r, -M.cos(a) * r * 2.2f - M.sin(a) * 160, -M.sin(a) * r * 2.2f + M.cos(a) * 160, rng.range(2, 5), 0.42f, 0xFFFFC860);
                 }
                 if (age > 1.55f && age - dt <= 1.55f) {
                     game.jolt(0.7f, 3);
-                    for (int k = 0; k < 60; k++) bit(k % 3 == 0 ? SHARD : EMBER, sunX + rng.range(-24, 24), sunY + rng.range(-60, 40), rng.range(-200, 200), rng.range(-900, -150), rng.range(3, 8), rng.range(0.6f, 1.3f), k % 2 == 0 ? 0xFFFFF2C0 : 0xFFFF9A30);
+                    for (int k = 0; k < 60; k++) bit(k % 3 == 0 ? SPARK : EMBER, sunX + rng.range(-24, 24), sunY + rng.range(-60, 40), rng.range(-260, 260), rng.range(-900, -150), rng.range(3, 8), rng.range(0.6f, 1.3f), k % 2 == 0 ? 0xFFFFF2C0 : 0xFFFF9A30);
                 }
                 break;
             case Titan.BELL:
-                if (age > 0.35f && age < 2.0f) for (int k = 0; k < 2; k++) if (rng.next() < 0.7f) {
-                    float m = molten(), px = midX + rng.range(-0.55f, 0.55f) * (maxX - minX) * (1 + 0.4f * m), py = M.lerp(midY + rng.range(-60, 120), ground - 10, m);
+                if (age > 0.45f && age < 2.0f) for (int k = 0; k < 2; k++) if (rng.next() < 0.6f) {
+                    float m = molten(), px = midX + rng.range(-0.5f, 0.5f) * (maxX - minX) * (1 + 0.4f * m), py = M.lerp(midY + rng.range(-20, 140), ground - 10, m);
                     bit(DROP, px, py, rng.range(-40, 40), rng.range(0, 180), rng.range(3, 7), 0.8f, rng.next() < 0.5f ? 0xFFFFB040 : 0xFFFF6A18);
                 }
                 if (age > 0.9f && age < 2.5f && rng.next() < 0.35f) bit(SMOKE, midX + rng.range(-200, 200), ground - 30, rng.range(-90, 20), rng.range(-200, -80), rng.range(26, 54), 1.1f, 0xFF4A3C3A);
                 if (age > 0.3f && age < 1.8f && rng.next() < 0.6f) bit(EMBER, midX + rng.range(-180, 180), ground - rng.range(0, 160), rng.range(-60, 60), rng.range(-240, -60), rng.range(2, 4), 0.8f, 0xFFFFC860);
                 break;
-            case Titan.SCRIBE:
-                for (int i = 0; i < pieces; i++) {
-                    float u = age - rel[i];
-                    if (u <= 0) continue;
-                    dx[i] = vx[i] * u - 190 * u * u + M.sin(u * 6 + ph[i]) * 22;
-                    dy[i] = vy[i] * u + 120 * u * u + M.sin(u * 8 + ph[i] * 2) * 26;
-                    ang[i] = va[i] * u * 0.5f + 0.5f * M.sin(u * 4 + ph[i]);
-                    fade[i] = 1 - M.smooth(0, 0.13f, u); // 身上这一块让位给书页
-                    if (u < dt * 1.5f && i % 4 == 0) bit(SHARD, cx[i], cy[i], rng.range(-200, 80), rng.range(-200, 100), rng.range(4, 9), 0.9f, 0xFF0C1A18);
-                }
-                break;
             default:
                 break;
         }
         if (kind == Titan.SHIP && age >= BREAK[kind] && age - dt < BREAK[kind]) for (int k = 0; k < 3; k++) for (int j = 0; j < 14; j++) { // 断开的那一下，碎木头往外崩
-            float py = M.lerp(minY, maxY, (j + rng.next()) / 14), px = cutX[k] - ny[k] / nx[k] * (py - midY) + jag(py, k);
-            bit(SHARD, px, py, rng.range(-420, 320), rng.range(-560, 40), rng.range(5, 15), rng.range(0.7f, 1.2f), j % 2 == 0 ? 0xFF5A4030 : 0xFF241A18);
+            float py = M.lerp(minY, maxY, (j + rng.next()) / 14);
+            bit(SHARD, seam(k, py), py, rng.range(-420, 320), rng.range(-560, 40), rng.range(5, 13), rng.range(0.7f, 1.2f), j % 2 == 0 ? 0xFF5A4030 : 0xFF241A18);
         }
         if (kind == Titan.SHIP && age > 0.2f && age < 2.0f) for (int i = 0; i < pieces; i++) if (rng.next() < 0.35f) { // 断口冒火冒烟
             float px = cx[i] + dx[i] + rng.range(-40, 40), py = cy[i] + dy[i] + rng.range(-30, 40);
             if (rng.next() < 0.6f) bit(EMBER, px, py, rng.range(-120, 40), rng.range(-200, -40), rng.range(3, 6), 0.7f, rng.next() < 0.5f ? 0xFFFFB040 : 0xFFFF5A20);
             else bit(SMOKE, px, py, rng.range(-160, 0), rng.range(-140, -40), rng.range(18, 40), 1.0f, 0xFF2A2A36);
         }
+        if (kind == Titan.WYRM && age > 0.2f && age < 1.6f && rng.next() < 0.5f) bit(EMBER, M.lerp(maxX, minX, M.clamp(age, 0, 1)) + rng.range(-60, 60), midY + rng.range(-60, 60), rng.range(-60, 60), rng.range(-260, -90), rng.range(3, 6), 1.0f, 0xFF7AF0D8);
+    }
+
+    /** 烧着的那条线上：火星往外溅，隔一阵飞出去一只（一页、一根） */
+    private void blaze(float dt) {
+        float at = front(), k = burned();
+        boolean moth = kind == Titan.MOTH, page = kind == Titan.SCRIBE;
+        if (k > 0 && k < 1) for (int q = 0; q < 10; q++) {
+            int i = rng.below(raw);
+            if ((rcol[i * 3] >>> 24) < 120) continue;
+            float u = rng.next(), w = rng.next() * (1 - u), x = rxy[i * 6] * (1 - u - w) + rxy[i * 6 + 2] * u + rxy[i * 6 + 4] * w, y = rxy[i * 6 + 1] * (1 - u - w) + rxy[i * 6 + 3] * u + rxy[i * 6 + 5] * w;
+            if (Math.abs(order(x, y) - at) > 0.07f) continue;
+            if (rng.next() < (moth || page ? 0.45f : 0.10f) && flown < (moth || page ? FLOCK : 20)) {
+                fx[flown] = x;
+                fy[flown] = y;
+                fu[flown] = moth ? (x - midX) * 0.35f + rng.range(-70, 70) : page ? rng.range(-260, 60) + (x - midX) * 0.7f : rng.range(-90, 60);
+                fv[flown] = moth ? rng.range(-190, -60) : page ? rng.range(-260, -30) : rng.range(-160, -20);
+                fp[flown] = rng.range(0, M.TAU);
+                fk[flown] = rng.range(0.75f, 1.3f);
+                ft[flown++] = age;
+            } else bit(EMBER, x, y, rng.range(-90, 90), rng.range(-240, -50), rng.range(2, 5), rng.range(0.5f, 1.1f), moth ? rng.next() < 0.5f ? 0xFFFFE8A8 : 0xFF8CF4DC : page ? rng.next() < 0.5f ? 0xFF5AF0C8 : 0xFF1C3A36 : rng.next() < 0.5f ? 0xFFFFC27A : 0xFFB072FF);
+        }
+        for (int i = 0; i < flown; i++) {
+            float t = age - ft[i];
+            if (moth) { // 一圈圈地绕着往上飞
+                fu[i] += (90 * M.cos(t * 3.1f + fp[i]) - 30) * dt;
+                fv[i] += (-120 + 200 * M.sin(t * 4.3f + fp[i])) * dt;
+            } else if (page) {
+                fu[i] -= 380 * dt;
+                fv[i] += (90 + 420 * M.sin(t * 5 + fp[i])) * dt;
+            } else { // 翎毛：左一晃右一晃地往下飘
+                fu[i] = M.approach(fu[i], 95 * M.cos(t * 2.6f + fp[i]) - 60, 3, dt);
+                fv[i] = M.approach(fv[i], 82 + 46 * Math.abs(M.sin(t * 2.6f + fp[i])), 2.2f, dt);
+                if (fy[i] > ground - 6) fu[i] = fv[i] = 0;
+            }
+            fx[i] += fu[i] * dt;
+            fy[i] += fv[i] * dt;
+        }
+    }
+
+    /** 剑魔脱了手的剑：在半空打着转，剑尖朝下落，插进地里颤两下 */
+    private void plant(int i, float dt, float speed) {
+        if (age < rel[i]) return;
+        if ((flags[i] & STUCK) != 0) {
+            float u = age - down[i];
+            ang[i] = down2[i] + 0.09f * M.sin(u * 34) * Math.max(0, 1 - u * 2.2f);
+            dx[i] -= speed * M.smooth(0.35f, 1.1f, u) * dt;
+            fade[i] = 1 - M.smooth(LIFE - 0.45f, LIFE - 0.05f, age);
+            return;
+        }
+        vy[i] += 1500 * dt;
+        dx[i] += vx[i] * dt;
+        dy[i] += vy[i] * dt;
+        // 剑尖原先朝哪边，转过去正好朝下（略斜一点）
+        float to = tip(i), want = M.PI / 2 + (vx[i] < 0 ? 0.16f : -0.20f) - to, spin = va[i] > 0 ? 1 : -1;
+        while (want * spin < 0) want += spin * M.TAU;
+        float land = (float) (Math.sqrt(vy0 * vy0 + 2 * 1500 * Math.max(1, ground - 62 - cy[i])) + vy0) / 1500, u = M.clamp((age - rel[i]) / land, 0, 1);
+        ang[i] = want * u;
+        float reach = half[i] * 0.78f;
+        if (vy[i] > 0 && cy[i] + dy[i] + reach > ground) {
+            dy[i] = ground - reach - cy[i];
+            flags[i] |= STUCK | LANDED;
+            down[i] = age;
+            down2[i] = ang[i] = want;
+            game.jolt(0.45f, 2);
+            game.tune.play(Cue.GLINT, 0);
+            for (int k = 0; k < 12; k++) bit(k % 3 == 0 ? SPARK : DUST, cx[i] + dx[i], ground - 4, rng.range(-260, 220), rng.range(-420, -60), k % 3 == 0 ? 4 : rng.range(10, 24), 0.6f, k % 3 == 0 ? 0xFFFFE0B0 : 0xFF9A8878);
+        }
+    }
+
+    private static final float vy0 = 430;
+    private final float[] down2 = new float[PIECES];
+
+    /** 这口剑的剑尖在画面上朝哪边：离整个身子的中心更远的那一头 */
+    private float tip(int i) {
+        float best = 0, a = 0;
+        for (int t = 0; t < n; t++) if (of[t] == i) for (int j = 0; j < 3; j++) {
+            float x = xy[t * 6 + j * 2] - cx[i], y = xy[t * 6 + j * 2 + 1] - cy[i], d = M.hypot(xy[t * 6 + j * 2] - midX, xy[t * 6 + j * 2 + 1] - midY) + 0.5f * M.hypot(x, y);
+            if (d > best) {
+                best = d;
+                a = (float) Math.atan2(y, x);
+            }
+        }
+        return a;
     }
 
     /** 重的东西：往下掉，砸在地上弹一下，停住了就被甩在身后 */
@@ -621,15 +759,13 @@ final class Wreck {
                     }
                     vy[i] = -vy[i] * 0.12f;
                 } else {
-                    if (first && (flags[i] & MASK) != 0) { // 瓷面具着地即碎
-                        vx[i] += rng.range(-340, 300);
-                        va[i] = rng.range(-12, 12);
-                        vy[i] *= 1.15f;
-                        for (int k = 0; k < 3; k++) bit(SHARD, cx[i] + dx[i], ground - 4, rng.range(-380, 320), rng.range(-520, -140), rng.range(3, 7), 0.8f, 0xFFF4ECE4);
+                    if (first && (flags[i] & MASK) != 0) {
+                        if (kind == Titan.PUPPETEER) for (int k = 0; k < 9; k++) bit(SHARD, cx[i] + dx[i], ground - 4, rng.range(-380, 320), rng.range(-520, -140), rng.range(3, 7), 0.8f, 0xFFF4ECE4); // 瓷面具着地，崩下几片瓷
+                        va[i] = rng.range(-7, 7);
                         game.jolt(0.18f, 1);
                     } else if (first && i % 2 == 0) {
-                        for (int k = 0; k < 3; k++) bit(DUST, cx[i] + dx[i] + rng.range(-20, 20), ground - 4, rng.range(-240, 160), rng.range(-130, -10), rng.range(12, 30), 0.6f, kind == Titan.WYRM ? 0xFFB8A890 : 0xFF9A8AAC);
-                        if (kind == Titan.WYRM) bit(SHARD, cx[i] + dx[i], ground - 4, rng.range(-300, 260), rng.range(-400, -120), rng.range(3, 6), 0.7f, 0xFFE8DCC0);
+                        for (int k = 0; k < 3; k++) bit(DUST, cx[i] + dx[i] + rng.range(-20, 20), ground - 4, rng.range(-240, 160), rng.range(-130, -10), rng.range(12, 30), 0.6f, kind == Titan.WYRM ? 0xFFB8A890 : kind == Titan.WORM ? 0xFFE8F4FF : 0xFF9A8AAC);
+                        if (kind == Titan.WYRM || kind == Titan.WORM) bit(SHARD, cx[i] + dx[i], ground - 4, rng.range(-300, 260), rng.range(-400, -120), rng.range(3, 6), 0.7f, kind == Titan.WORM ? 0xFFC8E8FF : 0xFFE8DCC0);
                         game.jolt(0.12f, 0);
                     }
                     vy[i] = -vy[i] * 0.34f;
@@ -651,7 +787,7 @@ final class Wreck {
     }
 
     private float molten() {
-        return M.smooth(BREAK[Titan.BELL], 1.55f, age);
+        return M.smooth(0.30f, 1.60f, age);
     }
 
     private void bit(int k, float x, float y, float u, float v, float size, float life, int c) {
@@ -675,11 +811,10 @@ final class Wreck {
         float lift = v.camY - camY0;
         g.save();
         // 死了的东西跟不上奔跑的人：整摊往后落，正好落到画面里看得全的地方
-        g.translate(-260 * M.smooth(BREAK[kind], BREAK[kind] + 1.6f, age), 0);
+        g.translate(-260 * M.smooth(Math.min(0.3f, BREAK[kind]), BREAK[kind] + 1.6f, age), 0);
         under(g, lift);
-        pass(g, lift, 0); // 亮边
-        pass(g, lift, 1); // 本体
-        if (kind == Titan.MOTH || kind == Titan.SCARAB || kind == Titan.BELL) pass(g, lift, 2); // 烧起来的那层
+        rim(g, lift);
+        body(g, lift);
         over(g, v, lift);
         g.restore();
     }
@@ -687,170 +822,266 @@ final class Wreck {
     private final float[] at = new float[2];
 
     /** 第 t 个三角的第 j 个角眼下在哪儿 */
-    private void corner(int t, int j, float lift) {
+    private void where(int t, int j, float lift) {
         float x = xy[t * 6 + j * 2], y = xy[t * 6 + j * 2 + 1];
-        if (kind == Titan.BELL) { // 瘫下去：离地越高塌得越狠，边上摊开
-            float m = molten(), high = ground - y, lumpy = 0.86f + 0.20f * M.sin(x * 0.043f + 1.3f) + 0.13f * M.sin(x * 0.015f);
-            float k = M.clamp(m * lumpy, 0, 0.90f);
-            at[0] = midX + (x - midX) * (1 + 0.46f * m) + 9 * m * M.sin(y * 0.05f + age * 7);
-            at[1] = ground - high * (1 - k) + 5 * m * M.sin(x * 0.06f + age * 5) + lift;
+        if (kind == Titan.BELL) { // 瘫下去：每一竖条快慢不一样，淌得快的先坠到地上，边上摊开
+            float m = molten(), high = Math.max(0, ground - y), run = 0.80f + 0.34f * M.noise(x * 0.016f + 3.7f) + 0.05f * M.noise(x * 0.055f + 9);
+            float k = M.clamp(m * run, 0, 0.94f), sag = high / (ground - minY + 1);
+            k *= 0.55f + 0.45f * M.smooth(0, 0.6f, sag + m * 0.7f);
+            float side = (x - midX) / (0.5f * (maxX - minX) + 1);
+            at[0] = midX + (x - midX) * (1 + 0.50f * m * (1 - 0.65f * sag)) + 14 * m * side * M.sin(age * 3 + y * 0.02f);
+            at[1] = ground - high * (1 - k) + lift;
+            return;
+        }
+        if (kind == Titan.SCARAB) { // 拧进去：离日头越近转得越快、收得越紧，整个身子拉成一条旋着的带子
+            float r0 = M.hypot(x - sunX, y - sunY), far = M.clamp(r0 / (maxX - minX + 1), 0, 1), u = M.clamp((age - BREAK[kind] - 0.42f * far) / 0.86f, 0, 1), e = u * u * (3 - 2 * u);
+            float r = r0 * (1 - e) * (1 - 0.35f * e), a = (float) Math.atan2(y - sunY, x - sunX) + 3.6f * e * e * (1.25f - 0.6f * far), shake = age < BREAK[kind] ? 3 * M.sin(age * 131 + y * 0.1f) : 0;
+            at[0] = sunX + M.cos(a) * r + shake;
+            at[1] = sunY + M.sin(a) * r * (1 - 0.12f * e) + lift;
             return;
         }
         int i = of[t];
-        float px = (x - cx[i]) * kx[i], py = (y - cy[i]) * ky[i], a = ang[i];
+        float px = x - cx[i], py = y - cy[i], a = ang[i];
         if (a != 0) {
             float c = M.cos(a), s = M.sin(a), qx = px * c - py * s;
             py = px * s + py * c;
             px = qx;
         }
-        float shake = age < rel[i] && age < BREAK[kind] ? 3.4f * M.smooth(0, BREAK[kind], age) : 0;
+        float shake = age < rel[i] && age < BREAK[kind] ? (kind == Titan.WORM ? 2.2f * M.smooth(0.7f, 1, age) : 3.4f * M.smooth(0, BREAK[kind], age)) : 0;
         at[0] = cx[i] + dx[i] + px + shake * M.sin(age * 131 + i * 5);
         at[1] = cy[i] + dy[i] + py + lift + shake * M.sin(age * 113 + i * 7);
     }
 
-    private void pass(Gfx g, float lift, int mode) {
-        float cool = kind == Titan.BELL ? M.smooth(1.55f, 2.6f, age) : 0, away = 1 - M.smooth(LIFE - 0.55f, LIFE - 0.05f, age);
-        int rimHue = kind == Titan.BELL ? 0xFFA24A : 0xC8BCFF, glow = kind == Titan.MOTH ? 0x7AD8C0 : kind == Titan.SCARAB ? 0xFFC860 : 0xE84404;
+    /** 左上错开一点的亮边，和活着的时候一样 */
+    private void rim(Gfx g, float lift) {
+        boolean soft = kind == Titan.MOTH || kind == Titan.SCRIBE || kind == Titan.SCARAB;
+        float k = 0.62f * (soft ? 1 - M.smooth(0, BREAK[kind], age) : 1) * (1 - M.smooth(LIFE - 0.55f, LIFE - 0.05f, age));
+        if (k <= 0.02f) return;
+        pour(g, lift, k, false);
+    }
+
+    private void body(Gfx g, float lift) {
+        float w = Math.max(1, maxX - minX), h = Math.max(1, maxY - minY);
+        ash[0] = game.time % 64;
+        ash[1] = w;
+        ash[2] = h;
+        ash[3] = kind == Titan.SCRIBE ? faceX - minX : w / 2;
+        ash[4] = kind == Titan.SCRIBE ? faceY - minY : h / 2;
+        ash[5] = ash[6] = ash[7] = ash[8] = 0;
+        ash[9] = -9;
+        int hot = 0xFFFFF4D0, edge = 0xFFFF7A20;
+        float coal = 0.12f, ember = 0.07f, lava = 0, frost = 0;
+        switch (kind) {
+            case Titan.MOTH:
+                ash[7] = -1;
+                ash[8] = 0.62f;
+                ash[9] = front();
+                hot = 0xFFFFF6D8;
+                edge = 0xFF4AE0C4;
+                break;
+            case Titan.SCRIBE:
+                ash[7] = 1;
+                ash[8] = 0.70f;
+                ash[9] = front();
+                hot = 0xFF9CFFE4;
+                edge = 0xFF0C2A28;
+                coal = 0.26f;
+                break;
+            case Titan.DEMON:
+                ash[6] = -1;
+                ash[8] = 0.55f;
+                ash[9] = front();
+                hot = 0xFFFFF0FF;
+                edge = 0xFFB458FF;
+                break;
+            case Titan.SCARAB:
+                lava = 0.92f * M.smooth(0.25f, 1.25f, age);
+                break;
+            case Titan.BELL:
+                lava = M.smooth(0.02f, 0.9f, age) * 1.0f;
+                ash[5] = M.smooth(1.5f, 2.5f, age); // 凉下来，结一层黑皮
+                break;
+            case Titan.WORM:
+                frost = M.smooth(0.02f, 0.92f, age);
+                break;
+            default:
+                break;
+        }
+        set(10, hot);
+        set(13, edge);
+        ash[16] = coal;
+        ash[17] = ember;
+        ash[18] = lava;
+        ash[19] = frost;
+        pour(g, lift, 1 - (kind == Titan.SCARAB ? M.smooth(1.42f, 1.54f, age) : M.smooth(LIFE - 0.55f, LIFE - 0.05f, age)), true);
+        if (kind == Titan.DEMON) { // 剑和面具不烧，盖在上头再画一遍
+            ash[9] = -9;
+            relics = true;
+            pour(g, lift, 1, true);
+            relics = false;
+        }
+    }
+
+    private boolean relics;
+
+    private void set(int at, int c) {
+        ash[at] = (c >> 16 & 255) / 255f;
+        ash[at + 1] = (c >> 8 & 255) / 255f;
+        ash[at + 2] = (c & 255) / 255f;
+    }
+
+    private void pour(Gfx g, float lift, float k, boolean lit) {
+        float w = Math.max(1, maxX - minX), h = Math.max(1, maxY - minY);
         int fill = 0;
         Tex now = null;
+        boolean demon = kind == Titan.DEMON;
         for (int t = 0; t < n; t++) {
             int i = of[t];
-            float k = fade[i] * away;
-            if (mode == 2) k *= kind == Titan.BELL ? M.smooth(0, 0.45f, age) * (1 - cool) * 0.24f : heat[i] * (kind == Titan.SCARAB ? 0.9f : 0.5f);
-            else if (mode == 0) k *= kind == Titan.MOTH || kind == Titan.SCARAB ? 1 - heat[i] : 1;
-            if (k <= 0.02f) continue;
+            if (demon && kept[i] != relics && lit) continue;
+            if (demon && !lit && (kept[i] ? age > rel[i] : age > 0.2f)) continue;
+            float show = fade[i] * k;
+            if (show <= 0.02f) continue;
             if (tex[t] != now || fill == BATCH) {
-                flush(g, now, fill, mode == 0 ? rimHue : mode == 2 ? glow : 0, mode == 2);
+                flush(g, now, fill, lit);
                 fill = 0;
                 now = tex[t];
             }
             for (int j = 0; j < 3; j++) {
-                corner(t, j, lift);
-                oxy[fill * 6 + j * 2] = at[0] + (mode == 0 ? -1.8f : 0);
-                oxy[fill * 6 + j * 2 + 1] = at[1] + (mode == 0 ? -2.4f : 0);
-                ouv[fill * 6 + j * 2] = uv[t * 6 + j * 2];
-                ouv[fill * 6 + j * 2 + 1] = uv[t * 6 + j * 2 + 1];
-                int c = col[t * 3 + j];
-                float a = (c >>> 24) / 255f * k;
-                if (mode == 1) {
-                    int rgb = c & 0xFFFFFF;
-                    if (cool > 0) rgb = M.mix(0xFF000000 | rgb, 0xFF140E10, 0.82f * cool) & 0xFFFFFF;
-                    ocol[fill * 3 + j] = rgb | (int) (a * 255) << 24;
-                } else ocol[fill * 3 + j] = (int) (a * (mode == 0 ? 0.62f : 1) * 255) << 24;
+                where(t, j, lift);
+                int o = fill * 6 + j * 2, c = col[t * 3 + j], a = (int) ((c >>> 24) * show);
+                oxy[o] = at[0] - (lit ? 0 : 1.8f);
+                oxy[o + 1] = at[1] - (lit ? 0 : 2.4f);
+                ouv[o] = uv[t * 6 + j * 2];
+                ouv[o + 1] = uv[t * 6 + j * 2 + 1];
+                if (lit) {
+                    int qx = (int) (255 * M.clamp((xy[t * 6 + j * 2] - minX) / w, 0, 1)), qy = (int) (255 * M.clamp((xy[t * 6 + j * 2 + 1] - minY) / h, 0, 1));
+                    ocol[fill * 3 + j] = a << 24 | qx << 16 | qy << 8 | c >> 8 & 255;
+                } else ocol[fill * 3 + j] = a << 24;
             }
             fill++;
         }
-        flush(g, now, fill, mode == 0 ? rimHue : mode == 2 ? glow : 0, mode == 2);
+        flush(g, now, fill, lit);
     }
 
-    private void flush(Gfx g, Tex t, int fill, int lift, boolean add) {
-        if (fill > 0 && t != null) g.tris(t, oxy, ouv, ocol, fill * 3, oidx, fill * 3, lift, add);
+    private void flush(Gfx g, Tex t, int fill, boolean lit) {
+        if (fill == 0 || t == null) return;
+        if (lit) g.shaded(Paints.ASH, ash, game.as.noise, t, null, oxy, ouv, ocol, fill * 3, oidx, fill * 3, false);
+        else g.tris(t, oxy, ouv, ocol, fill * 3, oidx, fill * 3, kind == Titan.BELL ? 0xFFA24A : kind == Titan.WORM ? 0xD8F0FF : 0xC8BCFF, false);
     }
 
     // ---------------------------------------------------------------- 身后
 
     private void under(Gfx g, float lift) {
         if (kind == Titan.SCARAB) {
-            float eaten = 0;
-            for (int i = 0; i < pieces; i++) if ((flags[i] & GONE) != 0) eaten++;
-            eaten /= Math.max(1, pieces);
-            float r = sunR * (1 + 0.75f * eaten) * (1 - M.smooth(1.42f, 1.56f, age));
+            float eaten = M.smooth(0.5f, 1.35f, age), r = sunR * (1 + 0.75f * eaten) * (1 - M.smooth(1.42f, 1.56f, age));
+            g.glow(sunX, sunY + lift, r * 3.4f, M.alpha(0xFFFF9A30, 0.35f * eaten), true);
             game.gear.sun(g, sunX, sunY + lift, r, -age * 7, 1, 0xFFFFFFFF);
-        } else if (kind == Titan.BELL) { // 铁水摊开：一滩不规则的形状
-            float m = molten(), cool = M.smooth(1.55f, 2.6f, age), a = M.smooth(0.3f, 0.8f, age) * (1 - M.smooth(LIFE - 0.5f, LIFE, age));
+        } else if (kind == Titan.BELL) { // 铁水摊开：一滩边缘化开的，当中亮、外头暗，凉了结黑皮
+            float m = molten(), cool = M.smooth(1.5f, 2.6f, age), a = M.smooth(0.3f, 0.8f, age) * (1 - M.smooth(LIFE - 0.5f, LIFE, age));
             if (a <= 0.02f) return;
-            float wide = (maxX - minX) * (0.34f + 0.42f * m), gy = ground + lift - 4;
+            float wide = (maxX - minX) * (0.34f + 0.42f * m), gy = ground + lift - 2;
             g.glow(midX, gy - 30, wide * 1.3f, M.alpha(0xFFFF6A14, 0.45f * a * (1 - cool)), true);
             Mesh mesh = game.mesh.begin(g);
-            int hot = M.alpha(M.mix(0xFFFF8A20, 0xFF2A1A18, cool), a), rim = M.alpha(M.mix(0xFFFFE090, 0xFF4A3028, cool), a);
-            float px = 0, py = 0;
-            for (int i = 0; i <= 36; i++) {
-                float an = i * M.TAU / 36, lump = 0.82f + 0.30f * M.hash(i % 36 * 5 + 1), x = midX + M.cos(an) * wide * lump, y = gy + M.sin(an) * 20 * lump;
-                if (i > 0) {
-                    mesh.tri(midX, gy, px, py, x, y, hot);
-                    mesh.line(px, py, x, y, 4, rim);
+            for (int ring = 2; ring >= 0; ring--) {
+                float k = ring == 2 ? 1.12f : ring == 1 ? 0.96f : 0.66f;
+                int c0 = M.alpha(M.mix(ring == 0 ? 0xFFFFD070 : 0xFFFF7A1C, ring == 0 ? 0xFF5A2A18 : 0xFF1C1214, cool), a), c1 = ring == 2 ? c0 & 0xFFFFFF : M.alpha(M.mix(ring == 0 ? 0xFFFF7A1C : 0xFFB03408, 0xFF160E10, cool), a);
+                float px = 0, py = 0;
+                for (int i = 0; i <= 48; i++) {
+                    float an = i * M.TAU / 48, lump = (0.86f + 0.26f * M.noise(3 + 2.2f * M.cos(an)) * 1 + 0.10f * M.sin(an * 5 + 1)) * k, x = midX + M.cos(an) * wide * lump, y = gy + M.sin(an) * 22 * lump;
+                    if (i > 0) mesh.quad(midX, gy, midX, gy, x, y, px, py, c0, c0, c1, c1);
+                    px = x;
+                    py = y;
                 }
-                px = x;
-                py = y;
             }
             mesh.end();
+        } else if (kind == Titan.DEMON || kind == Titan.MOTH) { // 烧的时候身后映着一团光
+            float k = burned(), a = M.sin(M.PI * M.clamp(k, 0, 1));
+            g.glow(midX, midY + lift, (maxY - minY) * 0.8f, M.alpha(kind == Titan.MOTH ? 0xFF5AE0C4 : 0xFFA050FF, 0.30f * a), true);
         }
     }
 
     // ---------------------------------------------------------------- 身前
 
     private void over(Gfx g, View v, float lift) {
-        float brk = BREAK[kind];
-        if (kind == Titan.RING) slashes(g, lift);
-        else strike(g, lift);
-        if (kind == Titan.SCARAB || kind == Titan.BELL) cracks(g, lift, kind == Titan.SCARAB ? 0xFFFFAC20 : 0xFFFF7A14);
+        Gear gear = game.gear;
+        if (kind == Titan.RING) for (int i = 0; i < 3; i++) {
+            if (age > 0.05f * i) gear.blade(g, cutX[i], cutY[i] + lift, (float) Math.atan2(-nx[i], ny[i]), 620, 30, (age - 0.05f * i) * 2.4f, 0xFF9A78FF, 0xFFF4ECFF);
+        } else gear.blade(g, midX, midY + lift, -0.38f, 700, 34, age * 2.6f, kind == Titan.WORM ? 0xFF6AB8FF : 0xFF9A5CFF, 0xFFFFF4E8);
         if (kind == Titan.PUPPETEER) strings(g, lift);
         if (kind == Titan.SHIP && age < 0.85f) arcs(g, lift);
-        if (kind == Titan.SCARAB && age > 1.45f) pillar(g, lift);
-        if (kind == Titan.SCRIBE) {
-            mirror(g, faceX, faceY + lift);
-            pages(g, lift);
-            seal(g, lift);
+        if (kind == Titan.SHIP) for (int k = 0; k < 3; k++) for (int j = 0; j < 4; j++) { // 火顺着断口往上舔，跟着那一截船身走
+            int sec = k + j % 2, i = 0;
+            while (i < pieces && (key[i] & 3) != sec) i++;
+            if (i >= pieces) continue;
+            float a = M.smooth(rel[i], rel[i] + 0.25f, age) * (1 - M.smooth(1.7f, 2.4f, age)), wy = M.lerp(minY + 0.35f * (maxY - minY), maxY - 0.12f * (maxY - minY), (j + 0.5f * M.hash(k * 5 + j)) / 3.5f), px = seam(k, wy) - cx[i], py = wy - cy[i], c = M.cos(ang[i]), s = M.sin(ang[i]);
+            float fy = cy[i] + dy[i] + px * s + py * c;
+            a *= M.smooth(ground + 14, ground - 26, fy); // 沉到路面底下的那几朵就灭了
+            if (a > 0.03f) game.lords.flame(g, cx[i] + dx[i] + px * c - py * s, fy + lift, 15 + 13 * M.hash(k * 7 + j * 3), age * (1 + 0.3f * M.hash(j)) + k * 3 + j * 2, j % 2 == 0 ? 0xFFFF6A1C : 0xFFFF9434, a, -1);
         }
+        if (kind == Titan.WYRM) { // 骨头散了，魂火从头骨里脱出来，往上飘
+            float u = M.smooth(0.75f, 2.4f, age), a = M.smooth(0.55f, 0.85f, age) * (1 - M.smooth(1.9f, 2.5f, age));
+            if (a > 0.02f) game.lords.flame(g, minX + 110 + 40 * M.sin(age * 3.2f), midY - 20 - 250 * u + lift, 34 * (1 - 0.35f * u), age, 0xFF5AF0D0, a, 0.3f);
+        }
+        if (kind == Titan.WORM) crack(g, lift);
+        if (kind == Titan.SCARAB && age > 1.45f) pillar(g, lift);
+        if (kind == Titan.SCRIBE) mirror(g, faceX, faceY + lift);
+        flock(g, lift);
+        if (kind == Titan.SCRIBE) seal(g, lift);
         bits(g, lift);
     }
 
-    /** 了结的那一道刀光：斜着贯过整个身子 */
-    private void strike(Gfx g, float lift) {
-        if (age > 0.34f) return;
-        float grow = M.smooth(0, 0.05f, age), a = 1 - M.smooth(0.08f, 0.34f, age), thin = 1 - M.smooth(0.02f, 0.34f, age);
-        float ux = 0.93f, uy = -0.37f, len = 760 * grow, y = midY + lift;
+    /** 冻透了以后从肚子当中往外裂 */
+    private void crack(Gfx g, float lift) {
+        float grow = M.smooth(0.70f, 1.0f, age), a = 1 - M.smooth(BREAK[kind], BREAK[kind] + 0.07f, age);
+        if (grow <= 0.01f || a <= 0.02f) return;
+        float ox = midX, oy = M.lerp(midY, maxY, 0.2f), reach = grow * (maxY - minY);
         g.lumen(true);
         Mesh m = game.mesh.begin(g);
         m.additive(true);
-        m.line(midX - ux * len, y - uy * len, midX, y, 1, 30 * thin + 2, 0x00FFF4E0, M.alpha(0xFFFFF4E0, a));
-        m.line(midX, y, midX + ux * len, y + uy * len, 30 * thin + 2, 1, M.alpha(0xFFFFF4E0, a), 0x00FFF4E0);
-        m.line(midX - ux * len * 0.8f, y - uy * len * 0.8f, midX + ux * len * 0.8f, y + uy * len * 0.8f, 3, M.alpha(0xFFFFFFFF, a));
-        m.line(midX + uy * len * 0.34f, y - ux * len * 0.34f, midX - uy * len * 0.34f, y + ux * len * 0.34f, 1.6f, M.alpha(0xFFE0D0FF, 0.8f * a));
-        m.end();
-        g.lumen(false);
-    }
-
-    /** 天环的三刀 */
-    private void slashes(Gfx g, float lift) {
-        g.lumen(true);
-        Mesh m = game.mesh.begin(g);
-        m.additive(true);
-        for (int i = 0; i < 3; i++) {
-            float u = age - 0.055f * i;
-            if (u < 0 || u > 0.6f) continue;
-            float grow = M.smooth(0, 0.05f, u), a = 1 - M.smooth(0.16f, 0.6f, u), wide = 22 * (1 - M.smooth(0.02f, 0.45f, u)) + 2;
-            float ux = ny[i], uy = -nx[i], x = cutX[i], y = cutY[i] + lift, len = 640;
-            float x0 = x - ux * len, y0 = y - uy * len, x1 = x0 + ux * len * 2 * grow, y1 = y0 + uy * len * 2 * grow, mx = (x0 + x1) / 2, my = (y0 + y1) / 2;
-            m.line(x0, y0, mx, my, 0.5f, wide, 0x00D8C8FF, M.alpha(0xFFD8C8FF, a));
-            m.line(mx, my, x1, y1, wide, 0.5f, M.alpha(0xFFD8C8FF, a), 0x00D8C8FF);
-            m.line(x0, y0, x1, y1, 2.4f, M.alpha(0xFFFFFFFF, a));
+        for (int i = 0; i < lines; i++) {
+            float d = M.hypot(lx[i * 4] - ox, lx[i * 4 + 1] - oy);
+            if (d > reach) continue;
+            float w = 0.8f + 1.5f * M.smooth(reach, reach - 90, d);
+            m.line(lx[i * 4], lx[i * 4 + 1] + lift, lx[i * 4 + 2], lx[i * 4 + 3] + lift, w, M.alpha(0xFFE8FAFF, 0.85f * a));
         }
         m.end();
         g.lumen(false);
+        g.glow(ox, oy + lift, 240 * grow, M.alpha(0xFFBCE8FF, 0.20f * a * grow), true);
     }
 
-    /** 散开之前先从里头裂出光来 */
-    private void cracks(Gfx g, float lift, int hue) {
-        float brk = BREAK[kind], grow = M.smooth(0, brk, age), a = 1 - M.smooth(brk + 0.05f, brk + 0.45f, age);
-        if (a <= 0.02f) return;
-        float ox = kind == Titan.SCARAB ? M.lerp(midX, sunX, 0.35f) : midX, oy = midY + lift, reach = (maxY - minY) * 0.5f;
-        g.lumen(true);
-        Mesh m = game.mesh.begin(g);
-        m.additive(true);
-        for (int i = 0; i < 9; i++) {
-            float an = i * 0.7f + M.hash(i * 3) * 0.6f, x = ox, y = oy, len = reach * (0.6f + 0.7f * M.hash(i + 30)) * grow;
-            for (int k = 0; k < 4; k++) {
-                float turn = an + (M.hash(i * 11 + k) - 0.5f) * 1.3f, qx = x + M.cos(turn) * len / 4, qy = y + M.sin(turn) * len / 4;
-                m.line(x, y, qx, qy, 9 - 2 * k, 7 - 1.7f * k, M.alpha(hue, 0.75f * a), M.alpha(hue, 0.6f * a));
-                m.line(x, y, qx, qy, 1.5f, M.alpha(0xFFFFE8A0, a));
-                x = qx;
-                y = qy;
+    /** 飞出去的那一群，用的是它自己身上的画 */
+    private void flock(Gfx g, float lift) {
+        if (flown == 0) return;
+        boolean moth = kind == Titan.MOTH, page = kind == Titan.SCRIBE;
+        Puppet d = game.puppet.begin(g, moth ? Puppet.MOTH : page ? Puppet.SCRIBE : Puppet.DEMON, 0, 0, 1);
+        d.outline = moth ? 1.2f : 0;
+        for (int i = 0; i < flown; i++) {
+            float t = age - ft[i], a = M.smooth(0, 0.10f, t) * (1 - M.smooth(moth ? 0.95f : 1.3f, moth ? 1.5f : 2.0f, t)) * (1 - M.smooth(LIFE - 0.4f, LIFE - 0.02f, age));
+            if (a <= 0.02f) continue;
+            d.push();
+            if (moth) {
+                float flap = Math.abs(M.cos(t * 17 + fp[i])), k = 8.5f * fk[i] * (0.4f + 0.6f * M.smooth(0, 0.3f, t));
+                d.at(fx[i], -(fy[i] + lift), 0.35f * M.sin(t * 4 + fp[i]) + 0.2f, k, k);
+                for (int s = -1; s <= 1; s += 2) {
+                    d.push();
+                    d.at(0, 0, 0, s * (0.22f + 0.78f * flap), 1);
+                    d.put(PuppetArt.M_HIND, 1, a);
+                    d.put(PuppetArt.M_FORE, 1, a);
+                    d.pop();
+                }
+            } else if (page) {
+                float flip = M.cos(t * (6 + 3 * M.hash(i)) + fp[i]), k = 25 * fk[i];
+                d.at(fx[i], -(fy[i] + lift), 0.6f * M.sin(t * 3 + fp[i]) + t * (M.hash(i * 3) - 0.5f) * 5, k * (Math.abs(flip) < 0.1f ? 0.1f : flip), k);
+                d.at(0, -0.6f, 0);
+                d.put(ChiefArt.S_PAGE, flip > 0 ? 1 : 0.72f, a);
+            } else {
+                float sway = M.cos(t * 2.6f + fp[i]);
+                d.at(fx[i], -(fy[i] + lift), 0.75f * sway + (M.hash(i) - 0.5f), 38 * fk[i], 38 * fk[i] * (0.55f + 0.45f * Math.abs(M.sin(t * 1.7f + fp[i]))));
+                d.put(i % 2 == 0 ? LordArt.M_PLUME1 : LordArt.M_PLUME0, 1, a);
             }
+            d.pop();
         }
-        m.end();
-        g.lumen(false);
-        g.glow(ox, oy, reach * 0.8f * grow, M.alpha(hue, (kind == Titan.BELL ? 0.22f : 0.55f) * a), true);
+        d.end();
     }
 
     /** 偶师身上的提线：一根根崩断，断头往上弹回去 */
@@ -859,9 +1090,6 @@ final class Wreck {
         int tied = 0;
         for (int i = 0; i < pieces; i++) {
             if (half[i] < 22 || tied >= 14) continue;
-            boolean again = false;
-            for (int j = 0; j < i; j++) if (key[j] / 4096 == key[i] / 4096 && half[j] >= 22) again = true;
-            if (again) continue;
             tied++;
             float u = age - rel[i], top = -60, px = cx[i] + (u < 0 ? dx[i] : 0), py = cy[i] - half[i] * 0.4f + lift + (u < 0 ? dy[i] : 0);
             float x1 = cx[i] + (px - cx[i]) * 0.2f + (M.hash(i * 3) - 0.5f) * 90;
@@ -873,9 +1101,13 @@ final class Wreck {
             float back = 1 - (1 - u / 0.4f) * (1 - u / 0.4f), ey = M.lerp(py, top, back), ex = M.lerp(px, x1, back);
             float curl = 34 * (1 - back) * M.sin(u * 40 + i);
             m.bend(x1, top, (x1 + ex) / 2 + curl, (top + ey) / 2, ex, ey, 1.6f, 1.0f, M.alpha(0xFFF0E4FF, 0.8f * (1 - back)));
-            if (u < 0.09f) m.disc(px, py, 6 * (1 - u / 0.09f), 0xFFFFFFFF);
         }
         m.end();
+        for (int i = 0, k = 0; i < pieces; i++) { // 崩断的那一下，线头上一点亮
+            if (half[i] < 22 || k++ >= 14) continue;
+            float u = age - rel[i];
+            if (u > 0 && u < 0.14f) g.glow(cx[i], cy[i] - half[i] * 0.4f + lift, 30, M.alpha(0xFFFFFFFF, 1 - u / 0.14f), true);
+        }
     }
 
     /** 渡雷号断开的头一会儿，几截之间还连着电 */
@@ -902,19 +1134,23 @@ final class Wreck {
 
     /** 日头吞完了甲皇，拔成一道冲天的光柱再收细 */
     private void pillar(Gfx g, float lift) {
-        float u = age - 1.45f, a = M.smooth(0, 0.1f, u) * (1 - M.smooth(0.3f, 0.95f, u)), wide = 110 * M.smooth(0, 0.1f, u) * (1 - 0.92f * M.smooth(0.12f, 0.9f, u));
+        float u = age - 1.45f, a = M.smooth(0, 0.1f, u) * (1 - M.smooth(0.3f, 0.95f, u)), wide = 120 * M.smooth(0, 0.1f, u) * (1 - 0.92f * M.smooth(0.12f, 0.9f, u));
         if (a <= 0.02f) return;
         float x = sunX, y = sunY + lift;
+        g.glow(x, y, 300 * a, M.alpha(0xFFFFB040, 0.8f * a), true);
         g.lumen(true);
         Mesh m = game.mesh.begin(g);
         m.additive(true);
         for (int i = 0; i < 3; i++) {
-            float w = wide * (i == 0 ? 1 : i == 1 ? 0.5f : 0.18f);
-            int c = M.alpha(i == 0 ? 0xFFFF9A20 : i == 1 ? 0xFFFFD870 : 0xFFFFFFFF, a * (i == 0 ? 0.55f : 0.9f));
-            m.quad(x - w, y, x + w, y, x + w * 0.25f, y - 900, x - w * 0.25f, y - 900, c, c, c & 0xFFFFFF, c & 0xFFFFFF);
-            m.quad(x - w, y, x + w, y, x + w * 0.1f, y + 260, x - w * 0.1f, y + 260, c, c, c & 0xFFFFFF, c & 0xFFFFFF);
+            float w = wide * (i == 0 ? 1.5f : i == 1 ? 0.7f : 0.22f);
+            int c = M.alpha(i == 0 ? 0xFFFF8A20 : i == 1 ? 0xFFFFD070 : 0xFFFFFFFF, a * (i == 0 ? 0.55f : 0.9f)), z = c & 0xFFFFFF;
+            for (int s = -1; s <= 1; s += 2) { // 中间亮，往两边化开
+                m.quad(x, y, x + s * w, y, x + s * w * 0.4f, y - 900, x, y - 900, c, z, z, z);
+                m.quad(x, y, x + s * w, y, x + s * w * 0.2f, y + 240, x, y + 240, c, z, z, z);
+            }
         }
-        m.line(x - 420 * a, y, x + 420 * a, y, 3 + 8 * a, M.alpha(0xFFFFF0C0, a));
+        m.line(x - 460 * a, y, x, y, 0.4f, 3 + 7 * a, 0x00FFF0C0, M.alpha(0xFFFFF0C0, a));
+        m.line(x, y, x + 460 * a, y, 3 + 7 * a, 0.4f, M.alpha(0xFFFFF0C0, a), 0x00FFF0C0);
         m.end();
         g.lumen(false);
     }
@@ -954,29 +1190,6 @@ final class Wreck {
         m.pop();
         m.end();
         g.text("影", px, py + 15 * k, 40 * k, pale, Gfx.CENTER);
-    }
-
-    /** 书页：一张张翻着飞走 */
-    private void pages(Gfx g, float lift) {
-        Mesh m = game.mesh.begin(g);
-        for (int i = 0; i < pieces; i++) {
-            float u = age - rel[i];
-            if (u <= 0 || i % 2 == 1 && half[i] < 22) continue;
-            float a = M.smooth(0, 0.08f, u) * (1 - M.smooth(1.0f, 1.55f, u)) * (1 - M.smooth(LIFE - 0.4f, LIFE, age));
-            if (a <= 0.02f) continue;
-            float flip = M.cos(u * (7 + 4 * M.hash(i)) + ph[i]), size = (0.75f + 0.5f * M.hash(i * 5)) * (1 + 0.25f * u);
-            float x = cx[i] + dx[i], y = cy[i] + dy[i] + lift, c = M.cos(ang[i]), s = M.sin(ang[i]);
-            float w = 17 * size * Math.max(0.08f, Math.abs(flip)), h = 23 * size;
-            float ax = c * w, ay = s * w, bx0 = -s * h, by0 = c * h, curl = 5 * size * M.sin(u * 11 + ph[i]);
-            int face = M.alpha(flip > 0 ? 0xFFF6EDD8 : 0xFFB8AC94, a), shade = M.alpha(flip > 0 ? 0xFFCFC0A0 : 0xFF86795F, a);
-            m.quad(x - ax - bx0 - 1.5f, y - ay - by0 - 1.5f, x + ax - bx0 + 1.5f, y + ay - by0 - 1.5f, x + ax + bx0 + 1.5f, y + ay + by0 + 1.5f + curl, x - ax + bx0 - 1.5f, y - ay + by0 + 1.5f - curl, M.alpha(0xFF10201C, a * 0.7f));
-            m.quad(x - ax - bx0, y - ay - by0, x + ax - bx0, y + ay - by0, x + ax + bx0, y + ay + by0 + curl, x - ax + bx0, y - ay + by0 - curl, face, face, shade, shade);
-            if (flip > 0.35f) for (int k = -2; k <= 2; k++) { // 墨字
-                float along = 0.55f * k * 0.5f, lx = x + bx0 * along, ly = y + by0 * along, len = 0.62f + 0.2f * M.hash(i * 7 + k);
-                m.line(lx - ax * len, ly - ay * len, lx + ax * (len - 0.2f), ly + ay * (len - 0.2f), 1.6f * size, M.alpha(0xFF23302C, a * 0.75f));
-            }
-        }
-        m.end();
     }
 
     private void bits(Gfx g, float lift) {

@@ -176,6 +176,12 @@ final class Road {
     }
 
     /** x 处路面上的草皮该清掉几成：铺了瓦、架了板的地方不长草，两头渐变 */
+    /** x 这一处穿的是哪一身地貌 */
+    int styleAt(float x) {
+        for (Patch q : patches) if (q.live && x >= q.x0 && x <= q.x1) return q.style;
+        return 0;
+    }
+
     float bare(float x) {
         float k = 0;
         for (Patch q : patches) {

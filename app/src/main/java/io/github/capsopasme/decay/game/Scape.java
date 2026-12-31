@@ -102,7 +102,7 @@ final class Scape {
 
     private final float[] sky = new float[23], veil = new float[8], sea = new float[13];
     /** 画好的几处脚下那层雾：从多高起、多浓 */
-    private static final float[] MIST_TOP = {560, 600, 590, 596, 650}, MIST_THICK = {0.34f, 0.42f, 0.40f, 0.34f, 0.14f};
+    private static final float[] MIST_TOP = {560, 600, 590, 596, 650, 590, 560}, MIST_THICK = {0.34f, 0.42f, 0.40f, 0.34f, 0.14f, 0.16f, 0.26f};
 
     // ---------------------------------------------------------------- 天和远景
 
@@ -128,6 +128,8 @@ final class Scape {
             case Biome.DOCK:
             case Biome.LIBRARY:
             case Biome.VILLAGE:
+            case Biome.PALACE:
+            case Biome.TOMB:
                 land.dusk = shown() == Biome.VILLAGE ? M.smooth(0, 1, eve) : 0;
                 land.back(g, painted(), w, ht, scroll, lift, time, gloom);
                 mist(g, w, ht, scroll * 0.7, MIST_TOP[painted()] + lift * 0.3f, 790, MIST_THICK[painted()]);
@@ -503,7 +505,7 @@ final class Scape {
                 if (kind == Road.ISLE) land.isle(g, v, painted(), s, gloom);
                 else land.hill(g, v, painted(), s, left, right, origin, gloom);
             }
-            if (shown() == Biome.VILLAGE) for (int i = 0; i < road.size; i++) { // 鸽子站在路面上，要画在路之后
+            if (shown() == Biome.VILLAGE || shown() == Biome.TOMB) for (int i = 0; i < road.size; i++) { // 鸽子（剑冢里是寒鸦）站在路面上，要画在路之后
                 Road.Slab s = road.get(i);
                 if (s.kind == Road.HILL && s.seed >= 0) land.pigeons(g, v, s, left, right, origin, heroX, time, gloom);
             }
@@ -654,6 +656,10 @@ final class Scape {
         }
         if (b == Biome.VILLAGE) {
             village(g, w, ht, scroll, lift);
+            return;
+        }
+        if (b == Biome.PALACE || b == Biome.TOMB) {
+            land.flurry(g, painted(), w, ht, scroll, lift, time, gloom);
             return;
         }
         boolean sparks = b == Biome.GLOW || b == Biome.CITY || b == Biome.FORGE;
@@ -812,6 +818,12 @@ final class Scape {
     void front(Gfx g, float w, float ht, double scroll, float drop) {
         int b = shown();
         if (drop > 250 || b == Biome.MIRROR || b == Biome.FROST || b == Biome.VILLAGE) return;
+        if (b == Biome.PALACE || b == Biome.TOMB) { // 朱阙一层薄云，剑冢几蓬贴着镜头掠过去的芦苇
+            land.gloomy(gloom);
+            if (b == Biome.TOMB) land.thicket(g, w, ht, scroll, drop, time);
+            else mist(g, w, ht, scroll * 1.7, 690 + drop, 820 + drop, 0.34f);
+            return;
+        }
         if (b == Biome.DUNES) { // 脚前扬起的沙尘
             mist(g, w, ht, scroll * 2.4, 672 + drop, 800 + drop, 0.26f);
             return;

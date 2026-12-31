@@ -17,28 +17,31 @@ final class Mob {
         void gone(Mob m, boolean killed);
     }
 
-    /** 幽影：掷蚀球；猪魔：团起来滚；幽鱼：俯冲；戟卫、镰：精英 */
-    static final int LAMP = 0, ROLL = 1, KITE = 2, WARDEN = 3, REAPER = 4;
+    /** 幽影：掷蚀球；猪魔：团起来滚；幽鱼：俯冲；戟卫、镰、石狮、碑傀：精英（后两位在 {@link Idol} 里） */
+    static final int LAMP = 0, ROLL = 1, KITE = 2, WARDEN = 3, REAPER = 4, LION = 5, STELE = 6, KINDS = 7;
     static final int COME = 0, WIND = 1, GO = 2, REST = 3, LEAVE = 4;
     /** 冲着头来（滑）；冲着脚来（跳）；一跳过不去（翻） */
     static final int HIGH = 0, LOW = 1, TALL = 2;
     /** 精英的招：横扫、劈地、突刺、回旋两扫、跃劈；飞镰去而复返、刃波、隐现 */
     static final int SWEEP = 0, SLAM = 1, THRUST = 2, WHIRL = 3, LEAP = 4, BOOMER = 5, WAVE = 6, BLINK = 7;
+    /** 石狮：越过头顶再从背后拨球、滚绣球、吼完一顿、石化砸落；碑傀：两刀犁地、灯焰、立碑、双剑 */
+    static final int POUNCE = 8, PLAY = 9, ROAR = 10, DROP = 11, PLOW = 12, WISPS = 13, GRAVES = 14, SHUTTLE = 15;
 
     int kind, state, hp, most;
     float x, y, off, t, age, seed, flash, hurtAge = 9;
     /** 使的哪一招；冲着哪儿来；还剩几下 */
     int act, move, left;
     boolean live, frozen;
-    private float hold, lift, heat, tempo = 1, fromOff, fromLift, windFor = 1, goFor = 0.6f;
-    private int beats, beat;
+    float hold, lift, heat, tempo = 1, fromOff, fromLift, windFor = 1, goFor = 0.6f;
+    int beats, beat;
     float spin;
     /** 身上的火烧得多旺，慢慢跟着抬手走 */
-    private float glow, gone;
+    float glow, gone;
 
-    private final Road road;
-    private final Host host;
-    private final Rng rng;
+    final Road road;
+    final Host host;
+    final Rng rng;
+    private final Idol idol = new Idol(this);
 
     Mob(Road road, Host host, Rng rng) {
         this.road = road;
@@ -71,13 +74,14 @@ final class Mob {
         y = floor(h) + lift;
         System.arraycopy(POSE[kind == REAPER ? R_IDLE : IDLE], 0, pose, 0, PN);
         System.arraycopy(pose, 0, pose0, 0, PN);
+        if (kind >= LION) idol.begin();
     }
 
     /** 测试用：精英只使这一招 */
     static int want = -1;
     private float base;
 
-    private float floor(Runner h) {
+    float floor(Runner h) {
         float g = road.hill(h.x + off);
         if (g > Road.NONE) base = g;
         return base;
@@ -89,7 +93,7 @@ final class Mob {
     }
 
     /** 精英每一下从抬手到打到人至少这么久 */
-    private float tell() {
+    float tell() {
         return M.lerp(1.30f, 1.05f, heat);
     }
 
@@ -103,7 +107,7 @@ final class Mob {
         return state == WIND ? M.clamp(t / wind(), 0, 1) : state == GO ? Math.max(0, 1 - t * 3) : 0;
     }
 
-    private void to(int s) {
+    void to(int s) {
         state = s;
         t = 0;
         fromOff = off;
@@ -129,13 +133,14 @@ final class Mob {
         glow = M.approach(glow, c, c > glow ? 20 : 6, dt);
         if (kind == WARDEN) warden(dt, h);
         else if (kind == REAPER) reaper(dt, h);
+        else if (kind >= LION) idol.step(dt, h);
         else small(dt, h);
         x = h.x + off;
         y = floor(h) + lift;
         if (off < -720) leave();
     }
 
-    private void leave() {
+    void leave() {
         live = false;
         host.gone(this, false);
     }
@@ -230,12 +235,12 @@ final class Mob {
     /** 抡圆了那一下多快 */
     static final float SWING = 0.17f;
 
-    private static float ease(float u) {
+    static float ease(float u) {
         u = M.clamp(u, 0, 1);
         return 1 - (1 - u) * (1 - u) * (1 - u);
     }
 
-    private void lane(float at, int lane, Runner h) {
+    void lane(float at, int lane, Runner h) {
         Peril p = host.peril(Peril.BEAM, x, y);
         if (p == null) return;
         p.foe = true;
@@ -246,15 +251,16 @@ final class Mob {
         p.high = lane == HIGH ? 215 : 54;
     }
 
-    private void quake(float at, boolean tall, Runner h) {
+    Peril quake(float at, boolean tall, Runner h) {
         Peril p = host.peril(Peril.SHOCK, h.x + 265, y);
-        if (p == null) return;
+        if (p == null) return null;
         p.foe = true;
         p.wind = at;
         p.vx = 0;
         p.seed = 265;
         p.note = 1; // 抬手的时候跟着人走
         p.k = tall ? 4.3f : 1.05f;
+        return p;
     }
 
     /** 接着使哪一招 */
@@ -307,7 +313,7 @@ final class Mob {
         host.windup(this, move);
     }
 
-    static final float GAP = 1.12f;
+    static final float GAP = 1.12f, ROW = 1.30f;
 
     // ---------------------------------------------------------------- 戟卫
 
@@ -528,7 +534,7 @@ final class Mob {
 
     /** 身子中心 */
     float midY() {
-        return y + (kind == WARDEN ? 130 : kind == REAPER ? 110 : kind == ROLL ? 36 : 0);
+        return y + (kind == LION ? 120 : kind == STELE ? 175 : kind == WARDEN ? 130 : kind == REAPER ? 110 : kind == ROLL ? 36 : 0);
     }
 
     float reach() {
@@ -536,6 +542,7 @@ final class Mob {
     }
 
     void shift(float dx) {
+        idol.shift(dx);
         x += dx;
     }
 
@@ -547,6 +554,10 @@ final class Mob {
         if (!live) return;
         float sx = v.sx(x, 0), sy = v.sy(y, 0), c = glow;
         phase = frozen ? 0 : age + seed * 7;
+        if (kind >= LION) {
+            idol.draw(g, q, v, m, gear, sx, sy);
+            return;
+        }
         if (!elite()) { // 身后垫一团暗紫，深色的身子在夜里也认得出；要出手了转成暖色
             float my = v.sy(midY(), 0);
             g.glow(sx, my, 118 + 56 * c, M.alpha(0xFF2A0E52, 0.50f), false);

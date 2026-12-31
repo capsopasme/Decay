@@ -379,6 +379,49 @@ final class GlPaint {
               outColor = vec4(c * a + u_b * edge * a * 0.35, a * (0.60 + 0.40 * edge));
             }
             """,
+            // ASH
+            HEAD + """
+            uniform float u_time;
+            uniform vec2 u_box, u_org;
+            uniform mediump vec4 u_dir, u_p;
+            uniform mediump float u_k;
+            uniform mediump vec3 u_hot, u_rim;
+            void main() {
+              mediump vec4 t = texture(u_tex, v_uv * u_invTex);
+              if (t.a < 0.008) discard;
+              vec3 q = v_col.rgb / max(v_col.a, 0.004);
+              vec2 p = q.rg * u_box;
+              mediump vec3 c = t.rgb / t.a * q.b;
+              mediump float n = nz(p * 0.55 + 13.0).r * 0.62 + nz(p * 1.9 + 71.0).r * 0.38, f = nz(p * 5.1 + 7.0).g;
+              mediump float d = length((p - u_org) / u_box) * 1.6;
+              mediump float e = dot(q.rg, u_dir.xy) + u_dir.z * d + max(0.0, -u_dir.z) + max(0.0, -u_dir.y) + (n - 0.5) * u_dir.w - u_k;
+              mediump float keep = smoothstep(-0.008, 0.008, e);
+              mediump float flake = (1.0 - keep) * smoothstep(-0.20, -0.02, e) * smoothstep(0.56, 0.62, f + 0.30 * smoothstep(-0.14, 0.0, e));
+              mediump float a = max(keep, flake);
+              if (a < 0.01) discard;
+              mediump float lum = dot(c, vec3(0.30, 0.55, 0.15));
+              if (u_p.w > 0.0) { // 结冰：从脚底往上爬，前沿一圈白霜，里头一丝丝的冰纹
+                mediump float up = u_p.w * 1.35 - (1.0 - q.g) - (n - 0.5) * 0.34, ice = smoothstep(0.0, 0.06, up), vein = smoothstep(0.035, 0.0, abs(nz(p * vec2(1.3, 1.1)).g - 0.5)) + smoothstep(0.02, 0.0, abs(nz(p * vec2(2.7, 2.2) + 40.0).r - 0.5)) * 0.6;
+                mediump vec3 blue = mix(vec3(0.13, 0.30, 0.52), vec3(0.86, 0.96, 1.0), smoothstep(0.12, 0.92, lum * 0.80 + 0.32 * (f - 0.35))) + vec3(0.22, 0.28, 0.32) * vein;
+                c = mix(c, blue, ice * 0.92);
+                c += vec3(0.75, 0.90, 1.0) * smoothstep(0.10, 0.0, abs(up - 0.03));
+              }
+              if (u_p.z > 0.0) { // 烧成铁水：先从暗处透红，再整个亮起来，上头漂着一层黑皮
+                mediump float flow = nz(p * vec2(1.7, 0.75) + vec2(0.0, -u_time * 42.0)).r * 0.6 + nz(p * vec2(3.6, 1.6) + vec2(9.0, -u_time * 70.0)).g * 0.4;
+                mediump float hot = smoothstep(0.0, 1.0, u_p.z * 1.7 - 0.62 * lum - 0.25 * f);
+                mediump vec3 lava = mix(vec3(0.62, 0.10, 0.02), vec3(1.0, 0.44, 0.08), smoothstep(0.30, 0.52, flow));
+                lava = mix(lava, vec3(1.0, 0.90, 0.55), smoothstep(0.54, 0.74, flow));
+                lava = mix(lava, vec3(0.10, 0.05, 0.05), u_dir.x * smoothstep(0.62, 0.38, flow));
+                c = mix(c, lava * (0.42 + 1.25 * lum), hot * (0.80 + 0.20 * u_dir.x));
+              }
+              mediump float ember = smoothstep(u_p.y, 0.0, e), coal = smoothstep(u_p.x + u_p.y, u_p.y * 0.4, e);
+              c = mix(c, c * vec3(0.16, 0.12, 0.16), coal * 0.9);
+              c = mix(c, u_rim, ember * (0.55 + 0.45 * f));
+              c = mix(c, u_hot, smoothstep(u_p.y * 0.5, 0.0, e) * (0.6 + 0.6 * f));
+              a *= t.a * v_col.a;
+              outColor = vec4(min(c, vec3(1.3)) * a, a * (1.0 - 0.60 * ember));
+            }
+            """,
     };
 
     private GlPaint() {

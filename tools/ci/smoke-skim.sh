@@ -48,10 +48,10 @@ check "手势"
 
 # 首领模式：标题 → 择敌 → 挑牌。挑几个后来加的头目，让它们在安卓上实实在在画一遍
 # 模拟器一秒只画两三帧，游戏里的时间走得很慢：择敌页要过了 0.25 秒游戏时间才认点击，头目也要一会儿才登场
-# 单挑八张牌（两行四张）加右边的连战，版面和 Menu 里一个算法（模拟器没有挖孔，安全边距按 0）
-L=$((W * 720 / H)); CW=$(((L - 112) / 5)); [ "$CW" -gt 232 ] && CW=232
-cardx() { echo $(((L - 5 * CW - 64) / 2 + ($1 % 4) * (CW + 16) + CW / 2)); }
-cardy() { echo $((277 + ($1 / 4) * 278)); }
+# 单挑十张牌（两行五张）加右边的连战，版面和 Menu 里一个算法（模拟器没有挖孔，安全边距按 0）
+L=$((W * 720 / H)); GAP=14; CW=$(((L - 44 - 5 * GAP) / 6)); [ "$CW" -gt 222 ] && CW=222
+cardx() { echo $(((L - 6 * CW - 5 * GAP) / 2 + ($1 % 5) * (CW + GAP) + CW / 2)); }
+cardy() { echo $((277 + ($1 / 5) * 278)); }
 frames() { adb logcat -d -s Decay:I | grep -c "首帧已绘制" || true; }
 duel() { # 第几张牌（从 0 数） 名字
   adb shell am force-stop "$PKG"
@@ -71,6 +71,8 @@ duel 4 bell
 duel 5 puppeteer
 duel 6 ship
 duel 7 scribe
+duel 8 worm
+duel 9 demon
 
 # 从第 60 秒的难度开始，待在哪处、叫什么出来，机器人跑
 from() { # 名字 哪处 叫什么 等几秒 拍几张
@@ -86,12 +88,18 @@ from 13-wyrm 3 boss1 14 3
 from 14-ring 1 boss2 14 3
 from 15-glass 0 ride4 4 1
 from 16-comet 1 ride5 4 1
-from 17-rush 0 mode8 12 2
+from 17-rush 0 mode10 12 2
 from 19-scarab 5 boss3 14 3
 from 20-bell 6 boss4 14 3
 from 21-puppeteer 9 boss5 14 2
 from 22-ship 7 boss6 14 2
 from 23-scribe 8 boss7 14 2
 from 24-village 9 ride0 8 2
+from 25-worm 10 boss8 14 3
+from 26-demon 11 boss9 14 3
+from 27-lion 10 mob5 10 2
+from 28-stele 11 mob6 10 2
+from 29-sword 11 soar2 6 2
+from 30-kite 10 soar0 6 2
 from 18-over 0 die 6 1
 adb logcat -d -s Decay:I | grep PERF | tail -12 || true

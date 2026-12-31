@@ -17,7 +17,7 @@ final class Soar {
     /** Loot.KITE / CRANE / SWORD；没有是 -1 */
     int kind = -1;
     float t, span;
-    private float base, x, beat = 9, nextLight;
+    private float base, beat = 9, nextLight;
     int lane;
     private int lit;
     private int flapSeen;
@@ -76,7 +76,7 @@ final class Soar {
         flapSeen = h.flaps;
         if (k == Loot.SWORD) {
             lane = 1;
-            x = h.x;
+            swift = 1;
             h.board(Runner.SURF);
         } else {
             h.aero = k == Loot.KITE ? Runner.KITE : Runner.CRANE;
@@ -125,17 +125,19 @@ final class Soar {
     void move(float dt) {
         if (kind != Loot.SWORD) return;
         Runner h = game.hero;
-        float ox = x, oy = h.y, high = Road.NONE;
-        for (float a = 40; a <= 460; a += 70) high = Math.max(high, game.road.hill(x + a)); // 看着前头：坡起来了先抬头
+        // 人在哪儿只有 h.x 说了算：这里再另存一份横坐标，天地归零的那一下就会对不上，人被一帧弹出去上万像素
+        float oy = h.y, high = Road.NONE;
+        for (float a = 40; a <= 460; a += 70) high = Math.max(high, game.road.hill(h.x + a)); // 看着前头：坡起来了先抬头
         if (high > Road.NONE) base = M.approach(base, high, high > base ? 7 : 1.5f, dt);
-        x += h.pace * 1.36f * M.smooth(-0.3f, 0.5f, t) * dt;
+        swift = M.approach(swift, 1 + 0.32f * M.smooth(0.05f, 0.7f, t) * M.smooth(0, 0.7f, span - t), 6, dt); // 起步、收势都匀着来
+        float x = h.x + h.pace * swift * dt;
         float want = base + LANE[lane] + 7 * M.sin(t * 4.2f);
         for (Road.Roof q : game.road.roofs) { // 甬道顶上那块石头：矮的那层从底下钻，高的从上头过
             if (!q.live || x + 420 < q.x0 || x - 80 > q.x1) continue;
             if (want + Runner.TALL > q.under && want < q.top + 20) want = lane == 2 ? q.top + 40 : q.under - Runner.TALL - 14;
         }
         float y = M.approach(oy, want, 11, dt);
-        h.vx = (x - ox) / dt;
+        h.vx = (x - h.x) / dt;
         h.vy = (y - oy) / dt;
         h.x = x;
         h.y = y;
@@ -143,6 +145,17 @@ final class Soar {
         h.stance = Math.abs(want - y) > 24 ? Runner.CARVE : Runner.SURF;
         h.pitch = -M.clamp((float) Math.toDegrees(Math.atan2(h.vy, h.vx)), -30, 30) * 0.8f;
         h.stiff = 14;
+    }
+
+    /** 飞剑此刻比跑步快几倍 */
+    private float swift = 1;
+
+    /** 整个天地往回挪了 dx */
+    void shift(float dx) {
+        for (int i = 0; i < PAST; i++) px[i] += dx;
+        for (int i = 0; i < BITS; i++) bx[i] += dx;
+        kx += dx;
+        nextLight += dx;
     }
 
     private boolean roadAhead() {
@@ -202,7 +215,7 @@ final class Soar {
             h.aeroTop = base + CEIL;
         }
         if (kind == Loot.KITE) {
-            float tx = h.x - 128, ty = h.y + 286 + 14 * M.sin(t * 3.1f);
+            float tx = h.x - 96, ty = h.y + 300 + 14 * M.sin(t * 3.1f);
             kx = M.approach(kx, tx, 8, dt);
             ky = M.approach(ky, ty, 6, dt);
             tiltK = M.approach(tiltK, M.clamp(h.vy / 1600, -0.34f, 0.44f) + 0.05f * M.sin(t * 2.3f), 7, dt);
@@ -279,6 +292,7 @@ final class Soar {
     void behind(Gfx g, View v) {
         if (kind < 0) return;
         Runner h = game.hero;
+        game.decor.light();
         float a = fade(), sx = v.sx(h.x, 0), sy = v.sy(h.y, 0);
         if (kind == Loot.KITE) kite(g, v, a);
         else if (kind == Loot.CRANE) wings(g, sx, sy, a);
@@ -288,215 +302,313 @@ final class Soar {
     /** 盖在人身上的那一层：风鸢的两根线、飘着的羽毛和火星 */
     void front(Gfx g, View v) {
         Runner h = game.hero;
-        Mesh m = game.mesh.begin(g);
+        Decor d = game.decor;
+        if (kind == Loot.CRANE) { // 近的那只翅膀压在大氅上头，不然全给挡住了
+            d.light();
+            wing(g, v.sx(h.x, 0) - 16, v.sy(h.y, 0) - 84, strokeNow, openNow, 1, fade(), false);
+        }
         if (kind == Loot.KITE) {
-            float a = fade(), hx = v.sx(h.x + 14, 0), hy = v.sy(h.y + 118, 0), x0 = v.sx(kx, 0), y0 = v.sy(ky, 0);
-            int line = M.alpha(0xFFFFF2D8, 0.85f * a);
-            float z = 1.08f, ux = M.sin(0.42f - tiltK), uy = -M.cos(0.42f - tiltK); // 风筝的“上”
-            m.bend(hx, hy, M.lerp(hx, x0, 0.5f) + 20, M.lerp(hy, y0, 0.5f) + 24, x0 + ux * 34 * z, y0 + uy * 34 * z, 1.5f, 1.3f, line);
-            m.bend(hx, hy, M.lerp(hx, x0, 0.5f) - 4, M.lerp(hy, y0, 0.5f) + 26, x0 - ux * 30 * z, y0 - uy * 30 * z, 1.5f, 1.3f, line);
+            float a = fade(), hx = v.sx(h.x + 14, 0), hy = v.sy(h.y + 118, 0);
+            Mesh m = game.mesh.begin(g);
+            for (int s = -1; s <= 1; s += 2) { // 两根线拴在竹骨上，微微垂着
+                spar(s * 0.30f, 0.10f);
+                float tx = v.sx(kx, 0) + p[0], ty = v.sy(ky, 0) + p[1];
+                m.bend(hx, hy, M.lerp(hx, tx, 0.45f) + 14 - 9 * s, M.lerp(hy, ty, 0.45f) + 26, tx, ty, 1.5f, 1.1f, M.alpha(0xFFFFF0D0, 0.80f * a));
+            }
+            m.end();
         }
-        for (int i = 0; i < BITS; i++) {
+        d.light();
+        d.begin(g, 0x101018, false);
+        for (int i = 0; i < BITS; i++) { // 掉下来的羽毛翻着往下飘
             if (bt[i] >= bl[i] || bs[i] <= 7) continue;
-            float u = bt[i] / bl[i], a = 1 - u * u, x = v.sx(bx[i], 0), y = v.sy(by[i], 0), turn = bt[i] * 5 + i, s = bs[i], c = M.cos(turn), sn = M.sin(turn);
-            int white = M.alpha(i % 3 == 0 ? 0xFF2A2238 : 0xFFF6F2FF, a * 0.95f);
-            m.quad(x - c * s, y - sn * s, x - sn * s * 0.28f, y + c * s * 0.28f, x + c * s, y + sn * s, x + sn * s * 0.28f, y - c * s * 0.28f, white);
-            m.line(x - c * s, y - sn * s, x + c * s * 0.8f, y + sn * s * 0.8f, 1.2f, M.alpha(0xFF8A7AA8, a));
+            float u = bt[i] / bl[i], a = M.smooth(0, 0.08f, u) * (1 - u * u), turn = bt[i] * 2.2f * (i % 2 == 0 ? 1 : -1) + i, flat = M.sin(bt[i] * 4.4f + i * 1.7f), k = bs[i] / 20;
+            boolean ink = shedInk;
+            d.spin(DecorCut.CRANE_COV, v.sx(bx[i], 0), v.sy(by[i], 0), 0.5f, 0.5f, turn, k, k * (0.3f + 0.7f * Math.abs(flat)), ink ? d.tone(0.20f, 0.18f, 0.34f, a) : d.tone(0.80f + 0.20f * flat, a));
         }
-        m.end();
+        d.end();
         g.lumen(true);
-        m = game.mesh.begin(g);
+        Mesh m = game.mesh.begin(g);
         m.additive(true);
         for (int i = 0; i < BITS; i++) {
             if (bt[i] >= bl[i] || bs[i] > 7) continue;
             float u = bt[i] / bl[i], a = 1 - u * u, x = v.sx(bx[i], 0), y = v.sy(by[i], 0);
-            int hue = kind == Loot.KITE ? 0xFFFFD08A : 0xFF9CE8FF;
+            int hue = shedInk ? 0xFFFFC070 : 0xFF9CE8FF;
             m.line(x, y, x + bu[i] * 0.035f, y - bv[i] * 0.035f, bs[i] * a, 0.4f, M.alpha(hue, a), hue & 0xFFFFFF);
         }
         m.end();
         g.lumen(false);
     }
 
-    /** 燕子风筝：墨紫的身子，米白的翅面上画着朱红的花，两条长尾飘在后头 */
-    private void kite(Gfx g, View v, float a) {
-        float x = v.sx(kx, 0), y = v.sy(ky, 0), up = 0.42f - tiltK, z = 1.08f;
-        g.glow(x, y, 170 * z, M.alpha(0x60FFB870, a), false);
-        // 两条长尾：顺着走过的路拖，一路摆
-        Mesh m = game.mesh.begin(g);
-        for (int s = -1; s <= 1; s += 2) {
-            // 尾从剪刀尾的两个尖上出来
-            float cu = M.sin(up), su = M.cos(up), ox = x - cu * 80 * z + su * s * 32 * z, oy = y + su * 80 * z + cu * s * 32 * z, lx = ox, ly = oy;
-            for (int k = 1; k <= 18; k++) {
-                float q = k / 18f;
-                past(k * 2);
-                float nx = ox - k * 15 * z, ny = oy + (22 * s * q + 40 * q * (1 - q) - (p[1] - game.hero.y) * 0.55f * q + 24 * q * M.sin(t * 9 - k * 0.55f + s)) * z;
-                int hue = s < 0 ? 0xFFE0485A : 0xFF8A62F0;
-                m.line(lx, ly, nx, ny, 9 * (1 - q) + 2.4f, 9 * (1 - q - 1 / 18f) + 2.4f, M.alpha(hue, a * (1 - q * 0.5f)), M.alpha(hue, a * (1 - (q + 1 / 18f) * 0.5f)));
-                if (k % 5 == 0) { // 尾上系的小纸结
-                    int bow = M.alpha(0xFFF6E8C8, a);
-                    m.tri(nx, ny, nx - 8, ny - 8, nx - 8, ny + 8, bow);
-                    m.tri(nx, ny, nx + 8, ny - 8, nx + 8, ny + 8, bow);
-                }
-                lx = nx;
-                ly = ny;
-            }
-        }
-        m.push();
-        m.at(x, y, up - M.PI / 2, z, z);
-        int ink = M.alpha(0xFF1C1234, a), deep = M.alpha(0xFF4A2C8A, a), paper = M.alpha(0xFFF8ECD0, a), shade = M.alpha(0xFFD9C398, a), red = M.alpha(0xFFD83A48, a), gold = M.alpha(0xFFFFC55A, a);
-        for (int s = -1; s <= 1; s += 2) { // 两只翅：上大下小
-            float flex = 4 * M.sin(t * 7) * s;
-            float tipx = -34, tipy = s * 108 + flex;
-            m.quad(34, s * 6, 20, s * 66, tipx + 4, tipy, -30, s * 8, ink);
-            m.quad(27, s * 12, 15, s * 62, tipx + 6, tipy - s * 11, -23, s * 14, paper, paper, shade, shade);
-            m.quad(tipx + 4, tipy, -62, s * 72, -40, s * 40, -10, s * 58, ink);
-            m.quad(tipx - 1, tipy - s * 6, -54, s * 71, -40, s * 46, -16, s * 60, deep);
-            // 翅上的花
-            for (int k = 0; k < 5; k++) {
-                float an = k * M.TAU / 5 + 0.3f * s;
-                m.tri(-2, s * 44, -2 + 13 * M.cos(an - 0.5f), s * 44 + 13 * M.sin(an - 0.5f), -2 + 13 * M.cos(an + 0.5f), s * 44 + 13 * M.sin(an + 0.5f), red);
-            }
-            m.disc(-2, s * 44, 3.6f, gold);
-            m.line(27, s * 12, tipx + 6, tipy - s * 11, 2.2f, deep);
-            m.line(20, s * 36, -26, s * 62, 2, M.alpha(0xFF8A62F0, a));
-        }
-        // 身子、头、剪刀尾
-        m.quad(56, 0, 22, -13, -40, 0, 22, 13, ink);
-        m.quad(44, 0, 20, -7, -26, 0, 20, 7, deep);
-        m.tri(-30, -6, -86, -34, -52, -2, ink);
-        m.tri(-30, 6, -86, 34, -52, 2, ink);
-        m.tri(-38, -5, -70, -24, -50, -3, red);
-        m.tri(-38, 5, -70, 24, -50, 3, red);
-        m.disc(50, 0, 15, ink);
-        m.disc(56, -6, 4.6f, paper);
-        m.disc(56, 6, 4.6f, paper);
-        m.disc(57, -6, 2.2f, ink);
-        m.disc(57, 6, 2.2f, ink);
-        m.tri(62, -3, 74, 0, 62, 3, gold);
-        m.pop();
-        m.end();
+    /** 掉的是玄鸢的墨羽还是鹤的白羽 */
+    private boolean shedInk;
+
+    // ---------------------------------------------------------------- 风鸢
+
+    private static final float KITE_K = 1.06f;
+    private float heading, reach, rise;
+
+    /**
+     * 风筝身上一点此刻在画面哪儿（相对它的中心）：w 是往翅尖去几成（-1..1），u 是往尾巴去几成（-0.5..0.5）。
+     * 翅膀跟着风往后压、梢上打着颤，尾巴左右摆
+     */
+    private void spar(float w, float u) {
+        float out = Math.abs(w), beat = M.sin(t * 5.2f), lag = M.sin(t * 5.2f - out * 1.9f);
+        float x = w * reach * (1 - 0.10f * out * out - 0.05f * lag * out), y = u * rise + out * out * (15 + 13 * lag) * KITE_K + 2.2f * M.sin(t * 23 + w * 9) * out * out;
+        if (u > 0) x += 16 * u * M.sin(t * 4.1f - u * 3);
+        y -= 5 * beat * (1 - out);
+        float cs = M.cos(heading), sn = M.sin(heading);
+        p[0] = cs * x - sn * y;
+        p[1] = sn * x + cs * y;
     }
+
+    /** 一只玄鸢：绢面顺着风弯，两条朱红的长尾拖在后头 */
+    private void kite(Gfx g, View v, float a) {
+        shedInk = true;
+        final float x = v.sx(kx, 0), y = v.sy(ky, 0);
+        heading = 0.40f - tiltK * 0.8f; // 头朝右上
+        reach = Decor.wide(DecorCut.FLY_KITE) / 2 * KITE_K;
+        rise = Decor.tall(DecorCut.FLY_KITE) * KITE_K;
+        g.glow(x, y, 210, M.alpha(0xFFFFB070, 0.20f * a), true);
+        Mesh m = game.mesh.begin(g);
+        for (int s = -1; s <= 1; s += 2) { // 尾带：从尾羽梢上出来，顺着走过的路拖
+            spar(s * 0.13f, 0.47f);
+            float ox = x + p[0], oy = y + p[1];
+            for (int k = 0; k <= TAIL; k++) {
+                float q = k / (float) TAIL;
+                past(k * 2);
+                rx[k] = ox - k * 17 + 6 * M.sin(t * 5 - k * 0.5f + s);
+                ry[k] = oy + 60 * q * (1 - 0.4f * q) + 20 * s * q - (p[1] - game.hero.y) * 0.5f * q + 30 * q * M.sin(t * 6.4f - k * 0.42f + s * 0.9f);
+            }
+            ribbon(m, TAIL + 1, 13, 3, M.alpha(0xFFB02420, a), M.alpha(0xFF701428, 0), 0.5f);
+            ribbon(m, TAIL + 1, 2.4f, 0.6f, M.alpha(0xFFFFC878, 0.85f * a), M.alpha(0xFFFFC878, 0), 0);
+        }
+        m.end();
+        Decor d = game.decor;
+        final float ink = 1.18f;
+        for (int pass = 0; pass < 2; pass++) { // 先垫一圈暖边：深色的鸢在夜里、树前头也认得出
+            final float dx = pass == 0 ? 2.2f : 0, dy = pass == 0 ? -2.6f : 0;
+            d.sheet(g, DecorCut.FLY_KITE, q -> {
+                float w = q[0] * 2 - 1, u = q[1] - 0.5f, out = Math.abs(w);
+                spar(w, u);
+                q[0] = x + p[0] + dx;
+                q[1] = y + p[1] + dy;
+                q[2] = ink * (0.88f + 0.16f * M.sin(t * 5.2f - out * 1.9f + 1.4f) * out + 0.10f * (1 - out));
+            }, pass == 0 ? 0xFFA860 : 0x1A1620, pass == 0 ? 0.55f * a : a);
+        }
+    }
+
+    private static final int TAIL = 22;
+    private final float[] rx = new float[40], ry = new float[40];
+
+    /** 顺着 rx、ry 铺一条带子，宽从 w0 收到 w1，颜色从 c0 到 c1。fold 大于 0 时像绸子那样一折一折地侧过去 */
+    private void ribbon(Mesh m, int n, float w0, float w1, int c0, int c1, float fold) {
+        float lx0 = 0, ly0 = 0, lx1 = 0, ly1 = 0;
+        int last = 0;
+        for (int i = 0; i < n; i++) {
+            int a = Math.max(0, i - 1), b = Math.min(n - 1, i + 1);
+            float tx = rx[b] - rx[a], ty = ry[b] - ry[a], l = M.hypot(tx, ty) + 1e-4f, q = i / (n - 1f), turn = fold > 0 ? M.sin(i * 0.55f - t * 6) : 0;
+            float w = M.lerp(w0, w1, q) * (1 - fold * 0.75f * Math.abs(turn)) / 2, nx = -ty / l * w, ny = tx / l * w;
+            int c = M.mix(c0, c1, q);
+            c = M.alpha(M.mix(0xFF000000 | c, 0xFFFFFFFF, 0.14f * turn * fold * 2 + 0.14f * fold), (c >>> 24) / 255f);
+            float x0 = rx[i] + nx, y0 = ry[i] + ny, x1 = rx[i] - nx, y1 = ry[i] - ny;
+            if (i > 0) m.quad(lx0, ly0, x0, y0, x1, y1, lx1, ly1, last, c, c, last);
+            lx0 = x0;
+            ly0 = y0;
+            lx1 = x1;
+            ly1 = y1;
+            last = c;
+        }
+    }
+
+    // ---------------------------------------------------------------- 鹤翼
 
     /** 一对鹤翼：白羽黑梢，扇一下猛地压下去，再慢慢抬起来 */
     private void wings(Gfx g, float sx, float sy, float a) {
-        float stroke; // 翅根到翅尖的抬角，弧度
-        if (beat < 0.13f) stroke = M.lerp(1.25f, -0.55f, M.smooth(0, 0.13f, beat));
-        else if (beat < 0.55f) stroke = M.lerp(-0.55f, 0.85f, M.smooth(0.13f, 0.55f, beat));
-        else stroke = 0.85f + 0.16f * M.sin(t * 4.4f);
-        if (game.hero.grounded) stroke = 0.16f + 0.06f * M.sin(t * 3);
-        float cx = sx - 10, cy = sy - 80;
-        g.glow(cx - 90, cy - 70, 230, M.alpha(0x48E8E0FF, a), true);
-        Mesh m = game.mesh.begin(g);
-        wing(m, cx + 22, cy - 10, stroke * 0.84f + 0.34f, 0.84f, a, true);
-        wing(m, cx, cy, stroke, 1, a, false);
-        m.end();
+        shedInk = false;
+        float stroke, open; // 翅根到翅尖的抬角（弧度）；飞羽张开几成
+        if (beat < 0.13f) {
+            stroke = M.lerp(1.30f, -0.52f, M.smooth(0, 0.13f, beat));
+            open = 1;
+        } else if (beat < 0.58f) {
+            float u = M.smooth(0.13f, 0.58f, beat);
+            stroke = M.lerp(-0.52f, 0.92f, u);
+            open = 1 - 0.45f * M.sin(M.PI * u); // 收上去的时候合拢一些，像真鸟
+        } else {
+            stroke = 0.88f + 0.13f * M.sin(t * 3.2f);
+            open = 1;
+        }
+        if (game.hero.grounded) {
+            stroke = 0.22f + 0.06f * M.sin(t * 3);
+            open = 0.55f;
+        }
+        float cx = sx - 12, cy = sy - 82;
+        g.glow(cx - 100, cy - 60, 250, M.alpha(0xFFDCD4FF, 0.16f * a), true);
+        wing(g, cx + 24, cy - 8, stroke * 0.82f + 0.40f, open, 0.86f, a, true);
+        strokeNow = stroke;
+        openNow = open;
     }
 
-    private void wing(Mesh m, float rx, float ry, float lift, float k, float a, boolean far) {
-        // 翅臂：从肩往后上方弯出去；画面上 y 向下
-        float a0 = M.PI + lift * 0.92f, a1 = M.PI + lift * 1.3f - 0.1f;
-        float ex = rx + M.cos(a0) * 78 * k, ey = ry + M.sin(a0) * 78 * k;
-        float tx = ex + M.cos(a1) * 112 * k, ty = ey + M.sin(a1) * 112 * k;
-        int white = M.alpha(far ? 0xFFC4BCDE : 0xFFFCFAFF, a), shade = M.alpha(far ? 0xFF8E86B0 : 0xFFD6CCF0, a), black = M.alpha(far ? 0xFF1A1428 : 0xFF221A38, a), rim = M.alpha(0xFF3C2E64, a);
-        // 一排大羽：靠梢的长、尖上发黑；每一根先垫一圈深边，雪地和白云前头也认得出
-        for (int pass = 0; pass < 2; pass++) for (int i = 15; i >= 0; i--) {
-            if (pass == 0 && i != 15) continue; // 深边整排先铺好
-            for (int j = pass == 0 ? 15 : i; j >= (pass == 0 ? 0 : i); j--) {
-                float u = j / 15f, v = u < 0.42f ? u / 0.42f : (u - 0.42f) / 0.58f;
-                float bx0 = u < 0.42f ? M.lerp(rx, ex, v) : M.lerp(ex, tx, v), by0 = u < 0.42f ? M.lerp(ry, ey, v) : M.lerp(ey, ty, v);
-                // 根上的羽毛朝后下方垂，越靠梢越顺着翅臂甩出去
-                float dir = M.lerp(a0 - 1.35f, a1 + 0.14f * M.sin(t * 9 + j) * u, M.smooth(0, 1.05f, u));
-                float len = (52 + 82 * u * u + 22 * M.sin(M.PI * u)) * k, wide = (13.5f - 4.5f * u) * k + (pass == 0 ? 2.8f : 0);
-                if (pass == 0) len += 3;
-                float ux = M.cos(dir), uy = M.sin(dir), nx = -uy, ny = ux;
-                float mx = bx0 + ux * len * 0.64f, my = by0 + uy * len * 0.64f, qx = bx0 + ux * len, qy = by0 + uy * len;
-                int tip = pass == 0 ? rim : u > 0.55f || j < 3 ? black : shade, c0 = pass == 0 ? rim : white, c1 = pass == 0 ? rim : shade;
-                m.quad(bx0 + nx * wide, by0 + ny * wide, mx + nx * wide * 1.08f, my + ny * wide * 1.08f, mx - nx * wide * 1.08f, my - ny * wide * 1.08f, bx0 - nx * wide, by0 - ny * wide, c0, c1, c1, c0);
-                m.quad(mx + nx * wide * 1.08f, my + ny * wide * 1.08f, qx + nx * wide * 0.3f, qy + ny * wide * 0.3f, qx - nx * wide * 0.3f, qy - ny * wide * 0.3f, mx - nx * wide * 1.08f, my - ny * wide * 1.08f, c1, tip, tip, c1);
-                m.disc(qx, qy, wide * 0.36f, tip);
-                if (pass == 1) m.line(bx0, by0, qx, qy, 1.4f, M.alpha(0xFF6A5C92, 0.75f * a));
+    /** 路上等着人捡的那一件：鸢自己兜着风，翅膀一张一合，剑斜悬着慢慢地转 */
+    void token(Gfx g, int kind, float x, float y, float k, float time) {
+        Decor d = game.decor;
+        Mesh m = game.mesh;
+        g.glow(x, y, 104, 0x7A0A0820, false);
+        if (kind == Loot.KITE) {
+            float sway = 0.14f * M.sin(time * 1.9f), size = 150 * k / Decor.wide(DecorCut.FLY_KITE);
+            m.begin(g);
+            for (int s = -1; s <= 1; s += 2) for (int i = 0; i < 12; i++) { // 两条尾带
+                float u = i / 12f, w = (i + 1) / 12f, x0 = x + s * 9 - 12 * sway + s * 14 * u + 9 * M.sin(time * 5 - u * 6 + s), x1 = x + s * 9 - 12 * sway + s * 14 * w + 9 * M.sin(time * 5 - w * 6 + s);
+                int c = M.alpha(0xFFC83028, 0.95f * (1 - u * 0.5f)), c1 = M.alpha(0xFFC83028, 0.95f * (1 - w * 0.5f));
+                m.line(x0, y + 26 + 62 * u, x1, y + 26 + 62 * w, 7 - 4 * u, 7 - 4 * w, c, c1);
+            }
+            m.end();
+            for (int pass = 0; pass < 2; pass++) {
+                d.begin(g, pass == 0 ? 0xFFA860 : 0x1A1620, false);
+                d.spin(DecorCut.FLY_KITE, x + (pass == 0 ? 1.8f : 0), y - (pass == 0 ? 2.2f : 0), 0.5f, 0.42f, sway, size, size, pass == 0 ? 0x90FFFFFF : 0xFFFFFFFF);
+                d.end();
+            }
+        } else if (kind == Loot.CRANE) {
+            float flap = 0.24f * M.sin(time * 3.2f);
+            for (int pass = 0; pass < 2; pass++) {
+                d.begin(g, pass == 0 ? 0x8C78FF : 0x0C0A14, false);
+                for (int s = -1; s <= 1; s += 2) {
+                    float ox = pass == 0 ? 2 : 0, oy = pass == 0 ? -2.4f : 0;
+                    int c = pass == 0 ? 0x70FFFFFF : 0xFFFFFFFF;
+                    for (int i = 0; i < 8; i++) { // 从下往上一根压一根
+                        float u = i / 7f, a = M.lerp(1.05f, -0.92f, u) - flap * u, size = k * (0.40f + 0.24f * M.sin(M.PI * (0.25f + 0.62f * u)));
+                        d.spin(u < 0.45f ? DecorCut.CRANE_SEC : DecorCut.CRANE_PRIM, x + ox + s * (8 + 9 * u), y + oy + 14 - 22 * u, 0.02f, 0.5f, s > 0 ? a : M.PI - a, size, s * size, c);
+                    }
+                    for (int i = 0; i < 6; i++) {
+                        float u = i / 5f, a = M.lerp(1.0f, -0.70f, u) - flap * u, size = k * 0.62f;
+                        d.spin(DecorCut.CRANE_COV, x + ox + s * (6 + 10 * u), y + oy + 13 - 22 * u, 0.05f, 0.5f, s > 0 ? a : M.PI - a, size, s * size, c);
+                    }
+                }
+                d.end();
+            }
+        } else {
+            float turn = -0.72f + 0.10f * M.sin(time * 1.6f), size = 168 * k / Decor.wide(DecorCut.FLY_SWORD), cs = M.cos(turn), sn = M.sin(turn);
+            g.glow(x, y, 74, 0x603A9CFF, true);
+            for (int pass = 0; pass < 2; pass++) {
+                d.begin(g, pass == 0 ? 0x7AC8FF : 0x0A1424, false);
+                d.spin(DecorCut.FLY_SWORD, x + (pass == 0 ? 1.6f : 0), y - (pass == 0 ? 2.4f : 0), 0.5f, 0.5f, turn, size, size * (0.75f + 0.25f * M.cos(time * 2.1f)), pass == 0 ? 0x90FFFFFF : 0xFFFFFFFF);
+                d.end();
+            }
+            float run = time * 0.7f % 1.6f;
+            if (run < 1) { // 一点寒光顺着剑脊跑到尖上
+                float along = M.lerp(-40, 80, run) * k;
+                m.begin(g);
+                Gem.twinkle(m, x + cs * along, y + sn * along, 24 * M.sin(M.PI * run), 0.2f, 0xFFFFFFFF);
+                m.end();
             }
         }
-        // 覆羽：短短一层盖住根
-        for (int i = 0; i <= 10; i++) {
-            float u = i / 10f, v = u < 0.42f ? u / 0.42f : (u - 0.42f) / 0.58f;
-            float bx0 = u < 0.42f ? M.lerp(rx, ex, v) : M.lerp(ex, tx, v), by0 = u < 0.42f ? M.lerp(ry, ey, v) : M.lerp(ey, ty, v);
-            float dir = M.lerp(a0 - 1.2f, a1, u * 0.85f), len = (34 + 22 * u) * k * (1 - 0.3f * M.smooth(0.8f, 1, u)), wide = (11.5f - 4.5f * u) * k;
-            float ux = M.cos(dir), uy = M.sin(dir), nx = -uy, ny = ux, qx = bx0 + ux * len, qy = by0 + uy * len;
-            m.quad(bx0 + nx * wide, by0 + ny * wide, qx + nx * wide * 0.5f, qy + ny * wide * 0.5f, qx - nx * wide * 0.5f, qy - ny * wide * 0.5f, bx0 - nx * wide, by0 - ny * wide, white);
-            m.disc(qx, qy, wide * 0.52f, white);
-        }
-        m.line(rx, ry, ex, ey, 13 * k, 9 * k, white, white);
-        m.line(ex, ey, tx, ty, 9 * k, 2.4f * k, white, white);
-        if (!far) m.disc(rx - 3, ry, 6.5f * k, M.alpha(0xFFE0405A, a)); // 肩头一点丹红
     }
 
-    /** 脚下一口长剑，身后三口小剑跟着，一路拖光 */
+    private float strokeNow, openNow;
+
+    private final float[] bone = new float[4];
+
+    /** 翅臂上 u 处（0 肩、1 翅尖）在哪儿、那一截朝哪边 */
+    private void arm(float x, float y, float lift, float k, float u) {
+        float a0 = M.PI + lift * 0.86f, a1 = M.PI + lift * 1.22f - 0.12f, a2 = M.PI + lift * 1.45f - 0.34f, l0 = 58 * k, l1 = 78 * k, l2 = 66 * k, s = u * 3;
+        float ex = x + M.cos(a0) * l0, ey = y + M.sin(a0) * l0, wx = ex + M.cos(a1) * l1, wy = ey + M.sin(a1) * l1;
+        if (s < 1) {
+            bone[0] = M.lerp(x, ex, s);
+            bone[1] = M.lerp(y, ey, s);
+        } else if (s < 2) {
+            bone[0] = M.lerp(ex, wx, s - 1);
+            bone[1] = M.lerp(ey, wy, s - 1);
+        } else {
+            bone[0] = wx + M.cos(a2) * l2 * (s - 2);
+            bone[1] = wy + M.sin(a2) * l2 * (s - 2);
+        }
+        bone[2] = s < 1.5f ? M.lerp(a0, a1, M.smooth(0.5f, 1.5f, s)) : M.lerp(a1, a2, M.smooth(1.5f, 2.5f, s));
+    }
+
+    private void wing(Gfx g, float x, float y, float lift, float open, float k, float a, boolean far) {
+        Decor d = game.decor;
+        float dim = far ? 0.70f : 1;
+        int white = d.tone(dim, dim, dim * 1.02f, a), shade = d.tone(dim * 0.88f, dim * 0.87f, dim * 0.96f, a), ink = d.tone(0.16f, 0.12f, 0.26f, 0.42f * a);
+        d.begin(g, far ? 0 : 0x0C0A14, false);
+        // 次级飞羽在底下，初级飞羽一根压一根甩出去；每根先垫一道影
+        for (int i = 0; i < 11; i++) {
+            float u = i / 10f, s = 0.06f + 0.56f * u;
+            arm(x, y, lift, k, s);
+            float dir = bone[2] - (1.52f - 0.42f * u) * (0.55f + 0.45f * open) + 0.05f * M.sin(t * 7 + i * 0.7f), size = k * (0.70f + 0.28f * u);
+            d.spin(DecorCut.CRANE_SEC, bone[0] + 3, bone[1] + 4, 0.03f, 0.5f, dir, size, size, ink);
+            d.spin(DecorCut.CRANE_SEC, bone[0], bone[1], 0.03f, 0.5f, dir, size, size, shade);
+        }
+        for (int i = 0; i < 10; i++) {
+            float u = i / 9f, s = 0.60f + 0.40f * u;
+            arm(x, y, lift, k, s);
+            float dir = bone[2] - M.lerp(1.08f, 0.04f, u) * (0.45f + 0.55f * open) + (0.05f + 0.05f * u) * M.sin(t * 9 + i * 0.6f), size = k * (0.86f + 0.20f * M.sin(M.PI * (0.15f + 0.65f * u)));
+            d.spin(DecorCut.CRANE_PRIM, bone[0] + 3, bone[1] + 4, 0.02f, 0.5f, dir, size, size, ink);
+            d.spin(DecorCut.CRANE_PRIM, bone[0], bone[1], 0.02f, 0.5f, dir, size, size, white);
+        }
+        // 覆羽三排，越靠前越短，盖住羽根
+        for (int row = 0; row < 3; row++) for (int i = 0; i < 15; i++) {
+            float u = i / 14f;
+            arm(x, y, lift, k, 0.02f + 0.90f * u);
+            float dir = bone[2] - (1.28f - 0.50f * u - 0.16f * row) * (0.6f + 0.4f * open), size = k * (1.02f - 0.24f * row) * (1 - 0.30f * M.smooth(0.7f, 1, u));
+            if (row == 0) d.spin(DecorCut.CRANE_COV, bone[0] + 2, bone[1] + 3, 0.05f, 0.5f, dir, size, size * 1.15f, ink);
+            d.spin(DecorCut.CRANE_COV, bone[0], bone[1], 0.05f, 0.5f, dir, size, size * 1.15f, row == 1 ? shade : white);
+        }
+        for (int i = 0; i < 12; i++) { // 翅前缘一排贴着骨头的细羽
+            arm(x, y, lift, k, 0.02f + 0.94f * i / 11f);
+            d.spin(DecorCut.CRANE_COV, bone[0], bone[1], 0.18f, 0.5f, bone[2] - 0.10f, k * 0.52f, k * 0.62f, white);
+        }
+        d.end();
+    }
+
+    // ---------------------------------------------------------------- 御剑
+
+    /** 脚下一口长剑，身后三口影剑跟着，一路拖光 */
     private void swords(Gfx g, View v, float sx, float sy, float a) {
-        // 剑走过的光
-        g.lumen(true);
+        shedInk = false;
+        float pitch = -M.clamp((float) Math.atan2(game.hero.vy, Math.max(200, game.hero.vx)), -0.45f, 0.45f) * 0.75f, wide = Decor.wide(DecorCut.FLY_SWORD), bx0 = sx + 22, by0 = sy + 9;
+        g.lumen(true); // 剑走过的光：里头一线白，外头青，再外头一层淡紫
         Mesh m = game.mesh.begin(g);
         m.additive(true);
-        float lx = sx - 120, ly = sy + 8;
-        for (int k = 1; k <= 20; k++) {
-            float q = k / 20f;
-            past(k);
-            float nx = sx - 120 - k * 24, ny = v.sy(p[1], 0) + 8;
-            m.line(lx, ly, nx, ny, 22 * (1 - q) + 1, 22 * (1 - q - 0.05f) + 1, M.alpha(0xFF3AA8FF, 0.55f * a * (1 - q)), M.alpha(0xFF3AA8FF, 0.55f * a * (1 - q - 0.05f)));
-            m.line(lx, ly, nx, ny, 5 * (1 - q), 5 * (1 - q), M.alpha(0xFFE8FAFF, 0.9f * a * (1 - q)), M.alpha(0xFFE8FAFF, 0.9f * a * (1 - q)));
-            lx = nx;
-            ly = ny;
+        for (int i = 0; i < 26; i++) {
+            past(i);
+            rx[i] = sx - 130 - i * 21;
+            ry[i] = M.lerp(by0, v.sy(p[1], 0) + 9, M.smooth(0, 5, i));
+        }
+        ribbon(m, 26, 54, 8, M.alpha(0xFF5A3AE0, 0.20f * a), 0x005A3AE0, 0);
+        ribbon(m, 26, 24, 3, M.alpha(0xFF3AA8FF, 0.34f * a), 0x003AA8FF, 0);
+        ribbon(m, 26, 7, 1, M.alpha(0xFFE4F8FF, 0.95f * a), 0x00E4F8FF, 0);
+        for (int i = 0; i < 9; i++) { // 贴着剑身掠过去的风线
+            float u = (t * (1.6f + 0.5f * M.hash(i)) + M.hash(i * 7)) % 1, yy = by0 + (M.hash(i * 5 + 1) - 0.5f) * 120, xx = M.lerp(sx + 330, sx - 420, u), len = 70 + 90 * M.hash(i + 3);
+            m.line(xx, yy, xx + len, yy - pitch * len, 0.4f, 2.2f, 0x00A8E4FF, M.alpha(0xFFA8E4FF, 0.40f * a * M.sin(M.PI * u)));
         }
         m.end();
         g.lumen(false);
-        g.glow(sx + 20, sy + 8, 210, M.alpha(0x5A5AC8FF, a), true);
-        m = game.mesh.begin(g);
-        for (int i = 0; i < 3; i++) { // 三口影剑：换层的时候慢半拍跟过来
-            past(7 + 6 * i);
-            float ex = sx - 190 - 74 * i, ey = v.sy(p[1], 0) + (i == 0 ? -92 : i == 1 ? 34 : -34) + 9 * M.sin(t * 5 + i * 2.1f);
-            blade(m, ex, ey, (i == 0 ? 0.42f : 0.34f), a * (0.62f - 0.12f * i), false);
-        }
-        blade(m, sx + 18, sy + 8, 1, a, true);
-        m.end();
-        g.glow(sx + 214, sy + 8, 26, M.alpha(0xFFDFF6FF, 0.8f * a), true);
-        float run = (t * 1.7f) % 1;
-        g.glow(M.lerp(sx - 60, sx + 200, run), sy + 6, 13, M.alpha(0xFFFFFFFF, M.sin(M.PI * run) * a), true);
-    }
-
-    /** 剑尖朝右，(x,y) 是剑身中段 */
-    private void blade(Mesh m, float x, float y, float k, float a, boolean tassel) {
-        m.push();
-        m.at(x, y, 0, k, k);
-        int dark = M.alpha(0xFF18223E, a), steel = M.alpha(0xFF9CC4E8, a), light = M.alpha(0xFFF2FBFF, a), blue = M.alpha(0xFF4C7CC0, a), gold = M.alpha(0xFFF2C45E, a), deep = M.alpha(0xFF9A6A26, a);
-        // 剑身：先垫一圈深色的边
-        m.quad(-92, -15, 170, -13, 214, 0, -92, 0, dark);
-        m.quad(-92, 15, 170, 13, 214, 0, -92, 0, dark);
-        m.quad(-90, -12, 168, -10, 206, 0, -90, 0, light, light, steel, steel);
-        m.quad(-90, 12, 168, 10, 206, 0, -90, 0, blue, blue, steel, steel);
-        m.line(-86, 0, 184, 0, 2.6f, M.alpha(0xFF2A4478, a));
-        for (int i = 0; i < 5; i++) { // 剑脊上几个亮着的符点
-            float q = -56 + i * 40, on = 0.4f + 0.6f * M.smooth(0.5f, 1, M.sin(t * 6 - i));
-            m.tri(q - 7, 0, q, -5, q + 7, 0, M.alpha(0xFF8CF0FF, a * on));
-            m.tri(q - 7, 0, q, 5, q + 7, 0, M.alpha(0xFF8CF0FF, a * on));
-        }
-        // 护手、握柄、剑首
-        m.quad(-104, -30, -90, -20, -84, 0, -106, 0, gold);
-        m.quad(-104, 30, -90, 20, -84, 0, -106, 0, deep);
-        m.tri(-104, -30, -118, -34, -100, -20, gold);
-        m.tri(-104, 30, -118, 34, -100, 20, deep);
-        m.quad(-148, -7, -104, -8, -104, 8, -148, 7, dark);
-        for (int i = 0; i < 4; i++) m.line(-144 + i * 11, -7, -136 + i * 11, 7, 2.4f, deep);
-        m.disc(-156, 0, 11, gold);
-        m.disc(-156, 0, 4.6f, M.alpha(0xFF7CE8FF, a));
-        if (tassel) for (int s = 0; s < 3; s++) { // 剑穗
-            float lx = -164, ly = 0;
-            for (int i = 1; i <= 7; i++) {
-                float q = i / 7f, nx = -164 - 13 * i, ny = 30 * q * q + (s - 1) * 7 * q + 9 * q * M.sin(t * 13 - i * 0.8f + s);
-                m.line(lx, ly, nx, ny, 3.4f * (1 - q) + 1, M.alpha(0xFFE0405A, a));
-                lx = nx;
-                ly = ny;
+        g.glow(sx + 20, by0 + 6, 230, M.alpha(0xFF3A9CFF, 0.13f * a), true);
+        Decor d = game.decor;
+        for (int pass = 0; pass < 2; pass++) { // 三口影剑：换层的时候慢半拍跟过来
+            d.begin(g, 0x3A6CC0, pass == 1);
+            for (int i = 0; i < 3; i++) {
+                past(7 + 6 * i);
+                float ex = sx - 205 - 80 * i, ey = v.sy(p[1], 0) + (i == 0 ? -96 : i == 1 ? 40 : -40) + 9 * M.sin(t * 4 + i * 2.1f), k = i == 0 ? 0.50f : 0.42f;
+                int c = (int) (255 * a * (pass == 0 ? 0.62f - 0.12f * i : 0.16f)) << 24 | 0xA8D0FF;
+                d.spin(DecorCut.FLY_SWORD, ex, ey, 0.5f, 0.5f, pitch * 0.8f + 0.05f * M.sin(t * 3 + i), k, k, c);
             }
+            d.end();
         }
-        m.pop();
+        d.begin(g, 0x0A1424, false);
+        d.spin(DecorCut.FLY_SWORD, bx0, by0, 0.46f, 0.5f, pitch, 1.10f, 1.10f, (int) (255 * a) << 24 | 0xFFFFFF);
+        d.end();
+        float cs = M.cos(pitch), sn = M.sin(pitch), tip = wide * 1.10f * 0.54f, run = (t * 1.3f) % 1, along = M.lerp(-wide * 0.18f, tip, run);
+        g.glow(bx0 + cs * tip, by0 + sn * tip, 20, M.alpha(0xFFDFF6FF, 0.7f * a), true);
+        g.glow(bx0 + cs * along, by0 + sn * along, 16, M.alpha(0xFFFFFFFF, M.sin(M.PI * run) * a), true);
+        m = game.mesh.begin(g); // 剑首的穗子
+        for (int s = 0; s < 3; s++) {
+            for (int i = 0; i < 9; i++) {
+                float q = i / 8f;
+                rx[i] = bx0 - cs * wide * 0.50f - 13 * i;
+                ry[i] = by0 - sn * wide * 0.50f + 34 * q * q + (s - 1) * 8 * q + 10 * q * M.sin(t * 11 - i * 0.7f + s);
+            }
+            ribbon(m, 9, 4.6f, 1, M.alpha(s == 1 ? 0xFFE0485A : 0xFFB02840, a), M.alpha(0xFFB02840, 0.2f * a), 0);
+        }
+        m.end();
     }
 }

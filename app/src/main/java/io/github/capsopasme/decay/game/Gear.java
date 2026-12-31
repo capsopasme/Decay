@@ -2,7 +2,7 @@ package io.github.capsopasme.decay.game;
 
 /** 路上的物件怎么画：挡路的、伤人的、能捡的、风口、光带 */
 final class Gear {
-    private final Skim game;
+    final Skim game;
     private final float[] glass = new float[11], beam = new float[9], silk = new float[9];
     private final float[] xy = new float[8], uv = new float[8];
     private final int[] col = new int[4];
@@ -243,6 +243,47 @@ final class Gear {
         slash[8] = fade;
     }
 
+    static final int CUTS = ARC + 1;
+
+    /** 照着里外两条边铺一道刀光（各 {@link #CUTS} 个点，先旧后新，x、y 挨着放） */
+    void sweep(Gfx g, float[] in, float[] out, int a, int b, float grow, float fade) {
+        if (fade <= 0.01f) return;
+        for (int i = 0; i <= ARC; i++) {
+            ax[i * 4] = in[i * 2];
+            ax[i * 4 + 1] = in[i * 2 + 1];
+            ax[i * 4 + 2] = out[i * 2];
+            ax[i * 4 + 3] = out[i * 2 + 1];
+            au[i * 4] = au[i * 4 + 2] = i / (float) ARC;
+            au[i * 4 + 1] = 0;
+            au[i * 4 + 3] = 1;
+        }
+        tint(a, b, grow, fade);
+        g.shaded(Paints.SLASH, slash, game.as.noise, null, null, ax, au, ac, (ARC + 1) * 2, ai, ARC * 6, false);
+    }
+
+    private final float[] bladeIn = new float[CUTS * 2], bladeOut = new float[CUTS * 2];
+
+    /** 贯过去的一刀：正中在 (x,y)，朝着 an，两头各伸 len，最宽处 thick；t 是出手多久了 */
+    void blade(Gfx g, float x, float y, float an, float len, float thick, float t, int a, int b) {
+        float grow = M.smooth(0, 0.075f, t), fade = M.smooth(0.46f, 0.10f, t), ux = M.cos(an), uy = M.sin(an), line = M.smooth(0.30f, 0.02f, t);
+        if (fade <= 0.01f) return;
+        for (int i = 0; i < CUTS; i++) {
+            float u = i / (CUTS - 1f) * grow, along = M.lerp(len, -len, u), bow = M.sin(M.PI * u), down = thick * 0.40f * bow;
+            bladeOut[i * 2] = x + ux * along - uy * down;
+            bladeOut[i * 2 + 1] = y + uy * along + ux * down;
+            bladeIn[i * 2] = bladeOut[i * 2] + uy * thick * (0.2f + 1.9f * bow);
+            bladeIn[i * 2 + 1] = bladeOut[i * 2 + 1] - ux * thick * (0.2f + 1.9f * bow);
+        }
+        sweep(g, bladeIn, bladeOut, a, b, 0.95f, fade);
+        if (line < 0.02f) return;
+        g.lumen(true);
+        Mesh m = game.mesh.begin(g);
+        m.additive(true);
+        for (int i = 0; i + 1 < CUTS; i++) m.line(bladeOut[i * 2], bladeOut[i * 2 + 1], bladeOut[i * 2 + 2], bladeOut[i * 2 + 3], 5 * line * M.sin(M.PI * i / (CUTS - 1f)) + 0.3f, 5 * line * M.sin(M.PI * (i + 1) / (CUTS - 1f)) + 0.3f, M.alpha(0xFFFFFFFF, line), M.alpha(0xFFFFFFFF, line));
+        m.end();
+        g.lumen(false);
+    }
+
     /** 一道刀光：绕 (x,y) 的椭圆从 from 扫过 sweep（画面里顺时针为正），越靠头越亮 */
     void slash(Gfx g, float x, float y, float rx, float ry, float from, float sweep, int a, int b, float grow, float fade) {
         if (fade <= 0.01f || Math.abs(sweep) < 0.05f) return;
@@ -337,6 +378,12 @@ final class Gear {
                     break;
                 case Peril.PILLAR:
                     pillar(g, v, m, p);
+                    break;
+                case Peril.SNOW:
+                    game.lords.snow(g, v, p);
+                    break;
+                case Peril.VEIL:
+                    game.lords.veil(g, v, p);
                     break;
                 case Peril.WAVE:
                     wave(g, v, p, left);
@@ -487,6 +534,10 @@ final class Gear {
         int hot = p.back ? 0xFF8A5CFF : 0xFFFF5A20, pale = p.back ? 0xFFF0E8FF : 0xFFFFF0D0;
         float dir = p.back ? -1 : 1;
         Mesh m = game.mesh;
+        if (p.last >= Peril.ICE) {
+            game.lords.shot(g, v, p, x, y);
+            return;
+        }
         if (p.last == Peril.SHADE) {
             shade(g, v, p, x, y, k);
             return;
@@ -943,6 +994,10 @@ final class Gear {
             return;
         }
         float x = v.sx(p.x, 0), t = p.age - p.wind;
+        if (p.low > 0) {
+            game.lords.surge(g, v, p, t);
+            return;
+        }
         g.glow(x + 10, v.sy(ground(p.x), 0) - 20, 90, 0x80FF5A1C, false);
         m.begin(g);
         boolean tall = p.k > 2;
@@ -967,6 +1022,10 @@ final class Gear {
     private void pillar(Gfx g, View v, Mesh m, Peril p) {
         if (p.note == 3) {
             thunder(g, v, m, p);
+            return;
+        }
+        if (p.note >= 4) {
+            game.lords.sprout(g, v, p);
             return;
         }
         float gy = ground(p.x), x = v.sx(p.x, 0), y = v.sy(gy, 0), u = p.age / p.wind;
@@ -1207,7 +1266,7 @@ final class Gear {
             float x = v.sx(o.x, 0), y = v.sy(o.y, 0) + 7 * M.sin(game.time * 2.4f + o.seed * 9), pop = 1 + 0.05f * M.sin(game.time * 5);
             if (x < left - 120 || x > right + 120) continue;
             int hue = HUE[o.kind];
-            boolean flight = Loot.flight(o.kind), skill = o.kind >= Loot.FAN && !Loot.dart(o.kind) && !flight;
+            boolean flight = Loot.flight(o.kind), skill = o.kind >= Loot.FAN && !Loot.dart(o.kind);
             pool(g, v, o.x, o.y, 120, M.alpha(hue, 0.50f));
             g.glow(x, y, 134 * pop, M.alpha(hue, 0.48f), false);
             g.glow(x, y, 86 * pop, M.alpha(hue, 0.34f), true);
@@ -1215,24 +1274,17 @@ final class Gear {
                 float a = game.time * (i < 3 ? 1.3f : -0.8f) + i * M.TAU / 3, rr = (i < 3 ? 70 : 90) * pop, far = M.sin(a + i);
                 g.glow(x + M.cos(a) * rr, y + M.sin(a) * rr * 0.55f, 6 + 3 * far, M.alpha(M.mix(hue, 0xFFFFFFFF, 0.55f), 0.55f + 0.35f * far), true);
             }
+            if (flight) { // 能飞的：就是那样东西本身，小小的一件浮在半空
+                game.soar.token(g, o.kind, x, y, pop, game.time + o.seed * 9);
+                continue;
+            }
             g.lumen(true);
             m.begin(g);
             m.push();
             m.at(x, y, 0, pop, pop);
             int ink = M.mix(hue, 0xFF0A0618, 0.84f);
             if (!skill) m.disc(0, 0, 53, ink);
-            if (flight) { // 能飞的：两侧生着一对小翅膀，一扇一扇
-                float flap = 0.16f * M.sin(game.time * 6 + o.seed * 9);
-                for (int s = -1; s <= 1; s += 2) for (int i = 3; i >= 0; i--) {
-                    float a = -0.52f + i * 0.27f + flap * (1.3f - i * 0.25f), len = 96 - i * 13, ux = s * M.cos(a), uy = M.sin(a), x0 = s * 40, y0 = -6 + i * 9;
-                    float x1 = x0 + ux * len * 0.55f, y1 = y0 + uy * len * 0.55f, x2 = x0 + ux * len * 0.82f, y2 = y0 + uy * len * 0.82f;
-                    m.quad(x0, y0 - 11, x1, y1 - 12, x1, y1 + 8, x0, y0 + 9, ink);
-                    m.tri(x1, y1 - 12, x2 + ux * 9, y2 + uy * 9, x1, y1 + 8, ink);
-                    m.quad(x0, y0 - 7, x1, y1 - 8, x1, y1 + 4, x0, y0 + 5, M.mix(hue, 0xFFFFFFFF, 0.85f - i * 0.12f));
-                    m.tri(x1, y1 - 8, x2, y2, x1, y1 + 4, M.mix(hue, 0xFFFFFFFF, 0.6f - i * 0.12f));
-                }
-                m.arc(0, 0, 49, 6, 0, M.TAU, true, M.mix(hue, 0xFFFFFFFF, 0.75f));
-            } else if (Loot.dart(o.kind)) { // 飞行道具套一圈六角框，六个角上各亮一点
+            if (Loot.dart(o.kind)) { // 飞行道具套一圈六角框，六个角上各亮一点
                 for (int i = 0; i < 6; i++) {
                     float a = -game.time * 0.9f + i * M.TAU / 6, b = a + M.TAU / 6;
                     m.line(M.cos(a) * 62, M.sin(a) * 62, M.cos(b) * 62, M.sin(b) * 62, 11, ink);

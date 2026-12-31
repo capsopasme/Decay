@@ -18,7 +18,7 @@ public final class Host {
         if (f("nofoes", 0) > 0) s.course.noFoes = true; if (f("flat", 0) > 0) { s.course.stage = true; s.course.noFoes = true; }
         String call = o.get("call"); float callAt = f("callat", 1.5f), from = f("from", 3), every = f("every", 0.5f), dt = 1 / 60f; int n = (int) f("n", 6);
         String out = o.getOrDefault("out", "/tmp/f"); boolean god = f("god", 0) > 0; int saved = 0; float t = 0, next = from; long upd = 0; int ups = 0, dr = 0, drMax = 0; boolean called = false, rited = false;
-        if (o.containsKey("rec")) { rec(g, s, begin, end, call, callAt, from); return; }
+        float drawFrom = f("drawall", 0) > 0 ? f("drawfrom", 0) : 1e9f; if (o.containsKey("rec")) { rec(g, s, begin, end, call, callAt, from); return; }
         while (saved < n) {
             if (o.containsKey("rite") && !rited && t >= f("rite", 0)) { rited = true; s.summon("rite"); } if (!called && call != null && t >= callAt) { called = true; for (String c : call.split(",")) s.summon(c); }
             if (god) s.hearts = Skim.START;
@@ -29,7 +29,7 @@ public final class Host {
             tap(s, t); calls(s, t); watch(s, t);
             if (o.containsKey("slay") && t >= f("slay", 0) && t - 1 / 60f < f("slay", 0)) s.summon("slay");
             if (t >= next - 1e-4f) { begin.run(); s.render(g); end.accept(out + String.format("%03d", saved) + ".ppm"); int q = io.github.capsopasme.decay.app.Desktop.draws(); dr += q; drMax = Math.max(drMax, q); saved++; next += every; }
-            else if (f("drawall", 0) > 0) { begin.run(); s.render(g); }
+            else if (t >= drawFrom - 1e-4f) { begin.run(); s.render(g); }
         }
         if (o.containsKey("icon")) { icon(g, s, begin, end); return; }
         System.out.println("t=" + t + " x=" + s.hero.x + " wounds=" + s.wounds + " falls=" + s.falls + " biome=" + s.scape.here + " boss=" + s.titan.live + " hp=" + s.titan.hp + " update=" + upd / ups / 1000 + "us draws=" + dr / saved + "/" + drMax);

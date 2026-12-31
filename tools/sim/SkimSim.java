@@ -43,11 +43,13 @@ public final class SkimSim {
 
     private static int tells() {
         int bad = 0;
-        String[] who = {"戟卫", "镰", "月蛾", "骸", "天环", "甲皇", "熔钟", "偶师", "渡雷", "书吏"};
+        String[] who = {"戟卫", "镰", "石狮", "碑傀", "月蛾", "骸", "天环", "甲皇", "熔钟", "偶师", "渡雷", "书吏", "霜蠕", "剑魔"};
+        int elites = Mob.KINDS - Mob.WARDEN;
         for (int k = 0; k < who.length; k++) {
             float least = 9, apart = 9;
             Map<String, Integer> why = new TreeMap<>();
             int hits = 0, wounds = 0, dodges = 0;
+            String quick = "", close = "", before = "";
             for (float lived : new float[]{5, 60, 240, 420}) for (int seed = 1; seed <= 3; seed++) {
                 Skim s = fresh(seed * 17 + k);
                 s.begin(lived, 0, 0, true);
@@ -58,10 +60,10 @@ public final class SkimSim {
                 int act = -1;
                 for (float t = 0; t < 75; t += 1 / 60f) {
                     s.hearts = Skim.START;
-                    boolean there = k > 1 ? s.titan.live : s.elite();
+                    boolean there = k >= elites ? s.titan.live : s.elite();
                     if (t > 5.5f && !there) {
-                        s.summon(k < 2 ? "mob" + (3 + k) : "boss" + (k - 2));
-                        if (k > 1) s.titan.angry = seed == 3;
+                        s.summon(k < elites ? "mob" + (Mob.WARDEN + k) : "boss" + (k - elites));
+                        if (k >= elites) s.titan.angry = seed == 3;
                     }
                     if (s.boss()) s.titan.hp = Math.max(s.titan.hp, seed == 3 ? 40 : s.titan.most * 3 / 4); // 别打死了，让它多使几招
                     for (Mob m : s.mobs) if (m.live) m.hp = 999;
@@ -73,13 +75,23 @@ public final class SkimSim {
                         why.merge("招" + a + " " + s.cause, 1, Integer::sum);
                     }
                     if (s.boss() && s.titan.act >= 0 && s.titan.at < 0.02f) from = s.time - s.titan.at;
+                    for (Mob m : s.mobs) if (m.live && m.kind >= Mob.WARDEN) act = m.act;
                     for (Peril p : s.perils) {
                         if (!p.live || p.back || p.kind < Peril.FIRE || !p.box(0, s.hero.x, s.road, b) || b[0] > s.hero.x + 20 || b[2] < s.hero.x - 20) continue;
                         if (!seen.add(System.identityHashCode(p) + "@" + p.born)) continue;
-                        float lead = s.time - p.born + (p.kind == Peril.FIRE ? k > 1 ? 0.62f : 1.0f : p.kind == Peril.MOON ? 1.0f : 0);
-                        least = Math.min(least, lead);
-                        if (s.time - last > 0.05f) apart = Math.min(apart, s.time - last);
+                        float lead = s.time - p.born + (p.kind == Peril.FIRE ? k >= elites ? 0.62f : 1.0f : p.kind == Peril.MOON ? 1.0f : p.kind == Peril.SNOW ? 1.0f : 0);
+                        String what = "招" + (s.titan.live ? s.titan.act : act) + " peril" + p.kind;
+                        if (lead < least) {
+                            least = lead;
+                            quick = what;
+                        }
+                        boolean row = p.kind == Peril.PILLAR && p.note >= Peril.BLADES && s.time - last < 0.3f; // 地里长出来的一排挨着几根，跳一下就过，算一下
+                        if (s.time - last > 0.05f && !row && s.time - last < apart) {
+                            apart = s.time - last;
+                            close = before + "→" + what;
+                        }
                         last = s.time;
+                        before = what;
                         hits++;
                     }
                     if (s.boss() && s.titan.dashing() && s.titan.box(0, s.hero, b) && b[0] < s.hero.x + 20 && b[2] > s.hero.x - 20 && seen.add("dash" + from)) {
@@ -93,16 +105,16 @@ public final class SkimSim {
                 dodges += s.dodges;
             }
             boolean ok = least >= TELL && apart >= APART && hits > 20;
-            System.out.printf("%s：出手 %d 回，抬手到打着人最短 %.2f 秒，两下最近隔 %.2f 秒，机器人挨了 %d 下，闪避镜头 %d 回 %s%s%n", who[k], hits, least, apart, wounds, dodges, why, ok ? "" : "  ← 太急");
+            System.out.printf("%s：出手 %d 回，抬手到打着人最短 %.2f 秒（%s），两下最近隔 %.2f 秒（%s），机器人挨了 %d 下，闪避镜头 %d 回 %s%s%n", who[k], hits, least, quick, apart, close, wounds, dodges, why, ok ? "" : "  ← 太急");
             if (!ok) bad++;
         }
         return bad;
     }
 
-    /** 首领模式：单挑八位和八连战，每一样都得打得完 */
+    /** 首领模式：单挑十位和十连战，每一样都得打得完 */
     private static int modes() {
         int bad = 0;
-        String[] name = {"单挑月蛾", "单挑骸", "单挑天环", "单挑甲皇", "单挑熔钟", "单挑偶师", "单挑渡雷", "单挑书吏", "八连战"};
+        String[] name = {"单挑月蛾", "单挑骸", "单挑天环", "单挑甲皇", "单挑熔钟", "单挑偶师", "单挑渡雷", "单挑书吏", "单挑霜蠕", "单挑剑魔", "十连战"};
         for (int k = 0; k < name.length; k++) {
             Skim s = fresh(500 + k * 13L);
             s.begin(0, -1, -1, true);
@@ -154,6 +166,37 @@ public final class SkimSim {
             }
             System.out.printf("坐骑%d：骑了 %d 回，放技能 %d 回，飞行道具扔出 %d 发（打中 %d），护体 %d 回，弹回火弹 %d，挨 %d 下，掉 %d 回%n", k, rides, casts, s.darts.thrown, s.darts.struck, wards, s.arcana.reflected, s.wounds, s.falls);
         }
+    }
+
+    /** 跑远了坐标要往回挪一大截（{@link Skim} 里的 rebase）：飞着跨过那道线，一步都不许忽然窜出去 */
+    private static int crossing() {
+        int bad = 0;
+        String[] name = {"风鸢", "鹤翼", "御剑"};
+        for (int k = 0; k < Loot.FLIGHTS; k++) {
+            Skim s = fresh(5 + k);
+            s.begin(60, 0, 0, true);
+            s.course.noFoes = true;
+            boolean on = false;
+            float worst = 0;
+            double from = 0;
+            for (float t = 0; t < 60; t += 1 / 60f) {
+                s.hearts = Skim.START;
+                if (!on && s.hero.x > 21500 && s.hero.grounded) {
+                    on = true;
+                    from = s.run;
+                    s.summon("soar" + k);
+                }
+                double r = s.run;
+                s.update(1 / 60f);
+                check(s, "飞过那道线");
+                if (on) worst = Math.max(worst, (float) (s.run - r));
+                if (on && !s.soar.on() && s.run > from + 200) break;
+            }
+            boolean ok = on && worst < 60;
+            System.out.printf("%s飞过归零线：一步最远 %.1f%s%n", name[k], worst, ok ? "" : "  ← 窜出去了");
+            if (!ok) bad++;
+        }
+        return bad;
     }
 
     /** 三样自己飞的：机器人开着和人乱划着各飞几回，换层、扇翅、按住、半道换坐骑；不许跑飞、卡住、飞没了影 */
@@ -275,6 +318,7 @@ public final class SkimSim {
         bad += modes();
         extras();
         flights();
+        bad += crossing();
         if (slain == 0) {
             System.out.println("一个头目都没打下来");
             bad++;

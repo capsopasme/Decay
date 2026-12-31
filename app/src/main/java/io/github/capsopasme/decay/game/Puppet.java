@@ -5,7 +5,7 @@ package io.github.capsopasme.decay.game;
  * {@link #at} 逆时针为正。一只怪一张图集，一次画完，后画的盖在上头。整个轮廓先垫一圈偏移的亮边，深色的甲在夜色里也认得出。
  */
 final class Puppet {
-    static final int KNIGHT = 0, REAPER = 1, MOTH = 2, WYRM = 3, RING = 4, WRAITH = 5, PIG = 6, FISH = 7, SCARAB = 8, BELL = 9, PUPPETEER = 10, FLATS = 11, SHIP = 12, SCRIBE = 13;
+    static final int KNIGHT = 0, REAPER = 1, MOTH = 2, WYRM = 3, RING = 4, WRAITH = 5, PIG = 6, FISH = 7, SCARAB = 8, BELL = 9, PUPPETEER = 10, FLATS = 11, SHIP = 12, SCRIBE = 13, WORM = 14, DEMON = 15, LION = 16, STELE = 17;
     private static final int VERTS = 2400, IDX = 7200;
     /** 亮边往左上错开多少（逻辑像素） */
     private static final float RIM_X = -1.8f, RIM_Y = -2.4f;
@@ -14,11 +14,11 @@ final class Puppet {
     private final int[] col = new int[VERTS], rimCol = new int[VERTS];
     private final short[] idx = new short[IDX];
     private int nv, ni;
-    private final Tex[] sheets = new Tex[PuppetArt.SHEETS.length + MobArt.SHEETS.length + TitanArt.SHEETS.length + ChiefArt.SHEETS.length];
+    private final Tex[] sheets = new Tex[PuppetArt.SHEETS.length + MobArt.SHEETS.length + TitanArt.SHEETS.length + ChiefArt.SHEETS.length + LordArt.SHEETS.length];
     /** 甲皇推的小太阳、熔钟的链子：不走骨架，单独两张 */
     final Tex sun, chain;
     private final float[][][] tables = {PuppetArt.KNIGHT, PuppetArt.REAPER, PuppetArt.MOTH, PuppetArt.WYRM, PuppetArt.RING, MobArt.WRAITH, MobArt.PIG, MobArt.FISH, TitanArt.SCARAB, TitanArt.BELL,
-        ChiefArt.PUPPETEER, ChiefArt.FLATS, ChiefArt.SHIP, ChiefArt.SCRIBE};
+        ChiefArt.PUPPETEER, ChiefArt.FLATS, ChiefArt.SHIP, ChiefArt.SCRIBE, LordArt.WORM, LordArt.DEMON, LordArt.LION, LordArt.STELE};
     private float[][] table;
     private Tex tex;
     private Gfx g;
@@ -40,8 +40,8 @@ final class Puppet {
     Wreck capture;
 
     Puppet(Assets.Loader l) {
-        int a = PuppetArt.SHEETS.length, b = a + MobArt.SHEETS.length, c = b + TitanArt.SHEETS.length;
-        for (int i = 0; i < sheets.length; i++) sheets[i] = l.load(i < a ? PuppetArt.SHEETS[i] : i < b ? MobArt.SHEETS[i - a] : i < c ? TitanArt.SHEETS[i - b] : ChiefArt.SHEETS[i - c]);
+        int a = PuppetArt.SHEETS.length, b = a + MobArt.SHEETS.length, c = b + TitanArt.SHEETS.length, d = c + ChiefArt.SHEETS.length;
+        for (int i = 0; i < sheets.length; i++) sheets[i] = l.load(i < a ? PuppetArt.SHEETS[i] : i < b ? MobArt.SHEETS[i - a] : i < c ? TitanArt.SHEETS[i - b] : i < d ? ChiefArt.SHEETS[i - c] : LordArt.SHEETS[i - d]);
         sun = l.load("p_sun");
         chain = l.load("p_chain_t");
     }
@@ -58,6 +58,12 @@ final class Puppet {
         b = c = e = f = 0;
         flash = melt = rage = charge = outline = soak = 0;
         alpha = 1;
+        return this;
+    }
+
+    /** 只换一张部件表，好问它尺寸 */
+    Puppet table(int sheet) {
+        table = tables[sheet];
         return this;
     }
 
@@ -190,6 +196,31 @@ final class Puppet {
         int q = tint(shade, opacity), i = v(l, t, p[0], p[1], q), j = v(r, t, p[2], p[1], q), m = v(l, w, p[0], p[3], q), n = v(r, w, p[2], p[3], q);
         t(i, j, m);
         t(m, j, n);
+    }
+
+    private final float[] cut = new float[2];
+
+    /** 从部件上掰下来的一块四边形：q 是四个角（左上、右上、左下、右下，各占整件的几成），照着它自己的重心摆 */
+    void shard(int part, float[] q, float shade, float opacity) {
+        room(4, 6);
+        float[] p = table[part];
+        float w = p[2] - p[0], h = p[3] - p[1], k = 1 / p[8];
+        middle(part, q, cut);
+        int c = tint(shade, opacity), first = nv;
+        for (int i = 0; i < 4; i++) {
+            float u = p[0] + w * q[i * 2], t = p[1] + h * q[i * 2 + 1];
+            v((u - p[4]) * k - cut[0], (p[5] - t) * k - cut[1], u, t, c);
+        }
+        t(first, first + 1, first + 2);
+        t(first + 2, first + 1, first + 3);
+    }
+
+    /** 那一块的重心离部件的转轴多远（单位） */
+    void middle(int part, float[] q, float[] out) {
+        float[] p = table[part];
+        float u = p[0] + (p[2] - p[0]) * (q[0] + q[2] + q[4] + q[6]) / 4, t = p[1] + (p[3] - p[1]) * (q[1] + q[3] + q[5] + q[7]) / 4;
+        out[0] = (u - p[4]) / p[8];
+        out[1] = (p[5] - t) / p[8];
     }
 
     /** 把部件“转轴到末端”那一段摆到 (x0,y0)→(x1,y1) 上，长短稍微迁就；mirror 左右翻着用 */

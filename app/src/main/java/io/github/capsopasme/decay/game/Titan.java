@@ -5,8 +5,8 @@ package io.github.capsopasme.decay.game;
  * 规矩只有一条：每一下从抬手到打着人，再急也留足一秒上下；两下之间也得够人落了地再动。
  */
 abstract class Titan {
-    static final int MOTH = 0, WYRM = 1, RING = 2, SCARAB = 3, BELL = 4, PUPPETEER = 5, SHIP = 6, SCRIBE = 7, KINDS = 8;
-    static final String[] NAME = {"月 蛾", "骸", "天 环", "甲 皇", "熔 钟", "偶 师", "渡 雷", "书 吏"};
+    static final int MOTH = 0, WYRM = 1, RING = 2, SCARAB = 3, BELL = 4, PUPPETEER = 5, SHIP = 6, SCRIBE = 7, WORM = 8, DEMON = 9, KINDS = 10;
+    static final String[] NAME = {"月 蛾", "骸", "天 环", "甲 皇", "熔 钟", "偶 师", "渡 雷", "书 吏", "霜 蠕", "剑 魔"};
     static final int COME = 0, FIGHT = 1, FALL = 2;
     static final int HIGH = Mob.HIGH, LOW = Mob.LOW, TALL = Mob.TALL;
 
@@ -319,14 +319,15 @@ abstract class Titan {
         p.high = to == HIGH ? 215 : to == LOW ? 54 : 262;
     }
 
-    void quake(float after, float ahead, boolean tall) {
+    Peril quake(float after, float ahead, boolean tall) {
         Peril p = game.peril(Peril.SHOCK, game.hero.x + ahead, base);
-        if (p == null) return;
+        if (p == null) return null;
         p.foe = true;
         p.wind = after;
         p.note = 1;
         p.seed = ahead * Math.max(1, game.hero.pace / 940); // 跑得越快起得越远，留给人反应的工夫不缩水
         p.k = tall ? 4.3f : 1.1f;
+        return p;
     }
 
     /** 从天上落下来的几根，一根接一根落在他跑到之前 */
@@ -337,6 +338,19 @@ abstract class Titan {
             if (p == null) return;
             p.foe = true;
             p.wind = after + i * step;
+            p.last = 1.5f;
+            p.note = look;
+        }
+    }
+
+    /** 从地里长出来的一排排：n 排，隔 step 秒跑到一排；每排 wide 根挨着，像浪一样依次冒头，跳一下过一排 */
+    void rows(float after, int n, float step, int wide, int look) {
+        Runner h = game.hero;
+        for (int i = 0; i < n; i++) for (int j = 0; j < wide; j++) {
+            Peril p = game.peril(Peril.PILLAR, h.x + h.pace * (after + 0.50f + i * step) + j * 72, base);
+            if (p == null) return;
+            p.foe = true;
+            p.wind = after + i * step + j * 0.05f;
             p.last = 1.5f;
             p.note = look;
         }

@@ -34,6 +34,8 @@ public final class Skim implements Runner.Events, Course.Host, Mob.Host {
     final Ride ride;
     final Soar soar;
     private final Strata strata;
+    final Decor decor;
+    final Lords lords;
     final Knack knack;
     final Wonders wonders;
     final Flair flair;
@@ -132,11 +134,13 @@ public final class Skim implements Runner.Events, Course.Host, Mob.Host {
         form = new Form(assets.noise);
         puppet = new Puppet(loader);
         scape = new Scape(assets, loader);
-        titans = new Titan[]{new Moth(this), new Wyrm(this), new Colossus(this), new Scarab(this), new Bell(this), new Puppeteer(this), new Airship(this), new Scribe(this)};
+        titans = new Titan[]{new Moth(this), new Wyrm(this), new Colossus(this), new Scarab(this), new Bell(this), new Puppeteer(this), new Airship(this), new Scribe(this), new Grub(this), new Fiend(this)};
         titan = titans[0];
         ride = new Ride(this);
+        decor = new Decor(this, loader);
+        lords = new Lords(this);
         soar = new Soar(this);
-        strata = new Strata(this);
+        strata = new Strata(this, decor);
         knack = new Knack(this);
         ward = new Ward(this);
         darts = new Darts(this);
@@ -192,6 +196,7 @@ public final class Skim implements Runner.Events, Course.Host, Mob.Host {
         bonus = lived = 0;
         slain = felled = streak = 0;
         wreck.clear();
+        lords.clear();
         record = false;
         treats = elites = 0;
         treatX = rideX0 = skillX0 = heartGap = dartX = flightX = 0;
@@ -527,10 +532,10 @@ public final class Skim implements Runner.Events, Course.Host, Mob.Host {
 
     // ---------------------------------------------------------------- 首领模式
 
-    /** 单挑八位里的哪一位，或者 RUSH：八位连着打 */
+    /** 单挑十位里的哪一位，或者 RUSH：十位连着打 */
     static final int RUSH = Titan.KINDS;
-    /** 每位头目配的天地：月蛾在荧林的夜里，骸在霜境，天环在镜海的黄昏，甲皇在赤砂遗都，熔钟在熔炉深渊，偶师在黄昏的水车镇，渡雷在坠云港，书吏在禁页书库 */
-    static final int[] ARENA = {Biome.GLOW, Biome.FROST, Biome.MIRROR, Biome.DUNES, Biome.FORGE, Biome.VILLAGE, Biome.DOCK, Biome.LIBRARY};
+    /** 每位头目配的天地：月蛾在荧林的夜里，骸在霜境，天环在镜海的黄昏，甲皇在赤砂遗都，熔钟在熔炉深渊，偶师在黄昏的水车镇，渡雷在坠云港，书吏在禁页书库，霜蠕在霁雪朱阙，剑魔在残阳剑冢 */
+    static final int[] ARENA = {Biome.GLOW, Biome.FROST, Biome.MIRROR, Biome.DUNES, Biome.FORGE, Biome.VILLAGE, Biome.DOCK, Biome.LIBRARY, Biome.PALACE, Biome.TOMB};
 
     boolean bossMode;
     int pick, round;
@@ -548,7 +553,7 @@ public final class Skim implements Runner.Events, Course.Host, Mob.Host {
 
     /** 存用时的键。"boss3" 是以前三连战的成绩，不能让新头目认走 */
     private static String saveKey(int which) {
-        return which == RUSH ? "rush8" : "boss" + (which < 3 ? which : which + 1); // 连战换了位数，成绩另记
+        return which == RUSH ? "rush10" : "boss" + (which < 3 ? which : which + 1); // 连战换了位数，成绩另记
     }
 
     void startBoss(int which) {
@@ -577,6 +582,10 @@ public final class Skim implements Runner.Events, Course.Host, Mob.Host {
         return pick == RUSH ? round : pick;
     }
 
+    Titan foe(int k) {
+        return titans[k];
+    }
+
     private void challenge(float real) {
         if (phase != PLAY) return;
         if (arriving > 0 && (arriving -= real) <= 0) {
@@ -584,7 +593,7 @@ public final class Skim implements Runner.Events, Course.Host, Mob.Host {
             titan.arrive();
             titan.want = -1;
             // 专程来打的，要经打些；五连战一位接一位，前头几位让一让，免得打太久
-            titan.most = titan.hp = pick == RUSH ? 896 + 56 * round : titan.most * 8 / 5;
+            titan.most = titan.hp = pick == RUSH ? 880 + 46 * round : titan.most * 8 / 5;
             wasThere = true;
             hud.menu.intro(foe());
             introIn = 0.7f;
@@ -794,6 +803,7 @@ public final class Skim implements Runner.Events, Course.Host, Mob.Host {
         blades.step(dt);
         motes.step(dt);
         wreck.step(dt);
+        lords.step(dt);
         // 偶师在场，水车镇就入黄昏；首领模式里单挑赢了他，灯就一直亮到结算
         scape.eveWant = titan.live && titan == titans[Titan.PUPPETEER] || bossMode && pick == Titan.PUPPETEER && phase == WON ? 1 : 0;
         scape.heroX = hero.x;
@@ -819,9 +829,11 @@ public final class Skim implements Runner.Events, Course.Host, Mob.Host {
         for (Peril p : perils) p.x += dx;
         for (Loot o : loots) o.x += dx;
         for (Mob m : mobs) m.shift(dx);
+        lords.shift(dx);
         for (int i = 0; i < cueX.length; i++) cueX[i] += dx;
         titan.shift(dx);
         ride.shift(dx);
+        soar.shift(dx);
         knack.shift(dx);
         darts.shift(dx);
         arcana.shift(dx);
@@ -883,14 +895,22 @@ public final class Skim implements Runner.Events, Course.Host, Mob.Host {
     int wantTitan = -1, wantMob = -1, wantElite = -1;
     private int elites;
 
-    /** 头一个总是戟卫，往后两样轮着来 */
+    private int lastElite = -1;
+
+    /** 头一个总是戟卫；往后朱阙多半是石狮、剑冢多半是碑傀，别处四位随便来，不连着来同一位 */
     private int pickElite() {
         if (wantElite >= 0) return Mob.WARDEN + wantElite;
-        return elites++ % 2 == 0 ? Mob.WARDEN : Mob.REAPER;
+        int host = scape.here == Biome.PALACE ? Mob.LION : scape.here == Biome.TOMB ? Mob.STELE : -1;
+        int k = host >= 0 && host != lastElite && rng.next() < 0.75f ? host : elites == 0 ? Mob.WARDEN : Mob.WARDEN + rng.below(Mob.KINDS - Mob.WARDEN);
+        if (k == lastElite) k = Mob.WARDEN + (k - Mob.WARDEN + 1 + rng.below(Mob.KINDS - Mob.WARDEN - 1)) % (Mob.KINDS - Mob.WARDEN);
+        elites++;
+        return lastElite = k;
     }
 
     private int nextTitan() {
-        int k = wantTitan >= 0 ? wantTitan : rng.below(Titan.KINDS);
+        // 朱阙和剑冢各有各的主人：到了人家地界上，多半是主人出来
+        int host = scape.here == Biome.PALACE ? Titan.WORM : scape.here == Biome.TOMB ? Titan.DEMON : -1;
+        int k = wantTitan >= 0 ? wantTitan : host >= 0 && host != lastTitan && rng.next() < 0.7f ? host : rng.below(Titan.KINDS);
         if (k == lastTitan && wantTitan < 0) k = (k + 1 + rng.below(Titan.KINDS - 1)) % Titan.KINDS;
         lastTitan = k;
         return k;
@@ -1109,6 +1129,19 @@ public final class Skim implements Runner.Events, Course.Host, Mob.Host {
                     if (p.age > p.wind + p.last * 1.5f) p.live = false;
                     break;
                 }
+                case Peril.SNOW: {
+                    float g = road.hill(p.x), r = p.round(0);
+                    if (g > Road.NONE) p.y = g + r;
+                    if (rng.next() < 0.7f) motes.emit(Motes.GLOW, p.x + rng.range(-0.4f, 0.8f) * r, p.y - r + 8, rng.range(-60, 320), rng.range(60, 300), 5, 0.5f, 0xFFE8F4FF);
+                    if (p.age % 0.14f < dt) jolt(0.12f, 0);
+                    break;
+                }
+                case Peril.VEIL:
+                    if (was < p.wind && p.age >= p.wind) {
+                        jolt(0.3f, 1);
+                        tune.play(Cue.SHOCK, 1);
+                    }
+                    break;
                 case Peril.MOON: {
                     float g = road.hill(p.x);
                     if (g > Road.NONE) p.y = M.approach(p.y, g + Peril.MOON_R - 4, 20, dt);
@@ -1269,7 +1302,7 @@ public final class Skim implements Runner.Events, Course.Host, Mob.Host {
                 }
                 cause = "peril" + p.kind + (p.kind == Peril.BEAM ? p.low < 20 ? "low" : "high" : "");
                 wounded();
-                if (p.kind == Peril.FIRE || p.kind == Peril.BOULDER || p.kind == Peril.PUPPET || p.kind == Peril.INK || p.kind == Peril.ECHO) shatter(p, false);
+                if (p.kind == Peril.FIRE || p.kind == Peril.BOULDER || p.kind == Peril.PUPPET || p.kind == Peril.INK || p.kind == Peril.ECHO || p.kind == Peril.SNOW) shatter(p, false);
                 return;
             }
             // 贴着身子过去的。扫过来的那种要等它扫完了大半还没挨着，才算躲过
@@ -1478,6 +1511,20 @@ public final class Skim implements Runner.Events, Course.Host, Mob.Host {
             }
             return;
         }
+        if (p.kind == Peril.SNOW || p.kind == Peril.VEIL) { // 雪炸开、冰帘碎成一地
+            boolean veil = p.kind == Peril.VEIL;
+            for (int i = 0; i < (veil ? 5 : 1); i++) {
+                float cx = veil ? x + p.k * (i - 2) * 0.4f : x, cy = veil ? y + 190 : y;
+                motes.burst(Motes.CHIP, cx, cy, veil ? 9 : 22, 820, hero.vx * 0.9f, 15, 0.9f, 0xFFE4F2FF, 0xFF7AA8D0);
+                motes.burst(Motes.GLOW, cx, cy, veil ? 4 : 14, 560, hero.vx * 0.9f, 10, 0.7f, 0xFFFFFFFF, 0xFFB8DCFF);
+            }
+            jolt(0.35f, 2);
+            if (cheer) {
+                bonus += 10;
+                tune.play(Cue.SMASH, 0);
+            }
+            return;
+        }
         if (p.kind == Peril.INK || p.kind == Peril.ECHO) { // 墨溅开
             y += p.kind == Peril.INK ? (p.low + p.high) / 2 : p.trail.height(p.trail.now - p.delay) + 60;
             motes.burst(Motes.CHIP, x, y, 20, 700, hero.vx * 0.9f, 12, 0.8f, 0xFF241838, 0xFF0A0614);
@@ -1538,6 +1585,7 @@ public final class Skim implements Runner.Events, Course.Host, Mob.Host {
         m.live = false;
         felled++;
         boolean big = m.elite();
+        if (m.kind >= Mob.LION) lords.crumble(m);
         if (big && phase == PLAY) cine.play(Cine.ELITE, m.x, y);
         motes.burst(Motes.CHIP, m.x, y, big ? 18 : 9, big ? 980 : 640, hero.vx, big ? 13 : 10, 0.8f, 0xFF4A2850, 0xFF1E0C28);
         flair.fell(m.x, y, big);
@@ -1576,15 +1624,15 @@ public final class Skim implements Runner.Events, Course.Host, Mob.Host {
             tune.play(m.kind == Mob.LAMP ? Cue.FIRE : Cue.WHOOSH, 0);
             return;
         }
-        boolean heavy = m.act == Mob.SLAM || m.act == Mob.LEAP || m.act == Mob.BLINK;
+        boolean heavy = m.act == Mob.SLAM || m.act == Mob.LEAP || m.act == Mob.BLINK || m.act == Mob.DROP || m.act == Mob.PLOW || m.act == Mob.GRAVES;
         tune.play(heavy ? Cue.SHOCK : m.act == Mob.BOOMER ? Cue.WHOOSH : Cue.SLASH, heavy ? 0 : 3);
         jolt(heavy ? 0.8f : 0.25f, 2);
         if (!heavy) return;
         fx.ember = true;
-        fx.ring(m.x - 60, m.y + 2, m.act == Mob.LEAP ? 460 : 340);
+        fx.ring(m.x - 60, m.y + 2, m.act == Mob.LEAP || m.act == Mob.DROP ? 460 : 340);
         fx.dust(m.x - 60, m.y, 1, 0);
         fx.ember = false;
-        lens.wave(m.x - 60, m.y + 40, 200, m.act == Mob.LEAP ? 26 : 14);
+        lens.wave(m.x - 60, m.y + 40, 200, m.act == Mob.LEAP || m.act == Mob.DROP ? 26 : 14);
     }
 
     @Override
@@ -1882,6 +1930,7 @@ public final class Skim implements Runner.Events, Course.Host, Mob.Host {
         }
         if (titan.live && titan.state != Titan.FALL && !titan.buried()) titan.draw(g, v);
         wreck.draw(g, v);
+        lords.rubble(g, v);
         for (Mob m : mobs) if (m.live) m.draw(g, puppet, v, mesh, gear, worldTime);
         flair.remains(g, v, puppet);
         gear.perils(g, v, left, right);
@@ -1986,11 +2035,24 @@ public final class Skim implements Runner.Events, Course.Host, Mob.Host {
         motes.draw(g, as, v, mesh);
     }
 
-    /** 月蛾把天吃掉的那一阵：日头黑了，只剩一圈边 */
+    /** 月蛾把天吃掉的那一阵：日头黑了，只剩一圈边；剑魔拔刀的那一阵：天光收成地平线上的一线，越收越细 */
     private void eclipse(Gfx g, float w, float h, float z) {
         float k = titan.live ? titan.shade : 0;
         if (k < 0.01f) return;
         g.rect(-60, -60, w + 60, h + 60, M.alpha(0xD00A0412, k));
+        if (titan.kind == Titan.DEMON) {
+            float cy = oy + (view.sy(footing + 190, 0) - oy) * z, slit = (3 + 70 * (1 - titan.charge) * (1 - titan.charge)) * k;
+            mesh.begin(g);
+            for (int i = 0; i < 2; i++) {
+                float s = (i == 0 ? 1 : -1) * slit;
+                mesh.quad(-60, cy, w / 2, cy, w / 2, cy - s, -60, cy - s, M.alpha(0xFFB0402A, 0.5f * k), M.alpha(0xFFFFC890, k), 0x00FF7A3A, 0x00B0402A);
+                mesh.quad(w / 2, cy, w + 60, cy, w + 60, cy - s, w / 2, cy - s, M.alpha(0xFFFFC890, k), M.alpha(0xFFB0402A, 0.5f * k), 0x00B0402A, 0x00FF7A3A);
+            }
+            mesh.line(-60, cy, w / 2, cy, 0.4f, 2.2f, 0x00FFE8C0, M.alpha(0xFFFFF4E0, k));
+            mesh.line(w / 2, cy, w + 60, cy, 2.2f, 0.4f, M.alpha(0xFFFFF4E0, k), 0x00FFE8C0);
+            mesh.end();
+            return;
+        }
         float x = ox + (titan.x - hero.x) * z, y = oy + (view.sy(titan.y, 0) - oy) * z, q = 0.7f + 0.3f * k;
         g.glow(x, y, 460 * q, M.alpha(0xB0FF7A2A, k), false);
         g.glow(x, y, 290 * q, M.alpha(0xF0FFD890, k), false);
@@ -2030,9 +2092,9 @@ public final class Skim implements Runner.Events, Course.Host, Mob.Host {
     /** 测试用：叫一样东西出来 */
     public void summon(String what) {
         if (what == null) return;
-        if (what.startsWith("mode")) { // mode0..7 单挑，mode8 八连战
+        if (what.startsWith("mode")) { // mode0..9 单挑，mode10 十连战
             boolean bot = auto;
-            startBoss(what.charAt(4) - '0');
+            startBoss(Integer.parseInt(what.substring(4)));
             auto = bot;
         } else if (what.startsWith("boss")) {
             wantTitan = what.length() > 4 ? what.charAt(4) - '0' : -1;
@@ -2050,6 +2112,7 @@ public final class Skim implements Runner.Events, Course.Host, Mob.Host {
         }
         else if (what.startsWith("elite")) {
             wantElite = what.length() > 5 ? what.charAt(5) - '0' : -1;
+            Mob.want = what.length() > 6 ? what.charAt(6) - '0' : -1;
             course.eliteIn = 1;
         }
         else if (what.startsWith("skin")) { // 整条路先换成这一种地貌（看画面用）

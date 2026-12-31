@@ -367,52 +367,19 @@ final class Works {
         if (r <= l) return;
         int seed = (int) (q.seed * 997);
         Mesh m = game.mesh.begin(g);
-        int face = M.mix(stoneHi, stone, 0.35f), deep = M.mix(stone, ink, 0.50f), crown = M.mix(stoneHi, lite, 0.35f);
-        // 身子
-        m.rect(l, top, r, under + 3, ink);
-        m.rect(l, top + 3, r, under, face, deep);
-        // 中间一条凹进去的饰带
-        float fa = top + 27, fb = under - 29;
-        m.rect(l, fa - 3, r, fb + 3, M.alpha(ink, 0.85f));
-        m.rect(l, fa, r, fb, M.mix(stone, ink, 0.35f), stone);
-        m.rect(l, fb - 3, r, fb, M.alpha(lite, 0.30f));
-        for (int i = 0; ; i++) { // 一方方的浮雕：回纹夹着一只圆徽
-            float x = x0 + 72 + i * 168;
-            if (x > x1 - 60) break;
-            if (x < left - 90 || x > right + 90) continue;
-            float cy = (fa + fb) / 2, k = (fb - fa) * 0.40f;
-            m.arc(x, cy, k, 3.4f, 0, M.TAU, false, crown);
-            m.quad(x, cy - k * 0.55f, x + k * 0.55f, cy, x, cy + k * 0.55f, x - k * 0.55f, cy, M.alpha(spark, 0.85f));
-            for (int side = -1; side <= 1; side += 2) {
-                float a = x + side * (k + 12), b = x + side * (k + 48);
-                m.line(a, cy - k * 0.6f, b, cy - k * 0.6f, 3, M.alpha(crown, 0.75f));
-                m.line(b, cy - k * 0.6f, b, cy + k * 0.6f, 3, M.alpha(crown, 0.75f));
-                m.line(b, cy + k * 0.6f, a + side * 14, cy + k * 0.6f, 3, M.alpha(crown, 0.75f));
-                m.line(a + side * 14, cy + k * 0.6f, a + side * 14, cy, 3, M.alpha(crown, 0.75f));
-            }
-        }
-        // 檐口：往外挑出一截，底下一排齿
-        float cl = Math.max(x0 - 14, left - 60), cr = Math.min(x1 + 14, right + 60);
-        for (int i = 0; ; i++) {
-            float x = x0 + 8 + i * 36;
-            if (x > x1 - 22) break;
-            if (x < left - 40 || x > right + 40) continue;
-            m.rect(x, top + 16, x + 16, top + 26, stoneHi, stone);
-            m.rect(x, top + 24, x + 16, top + 27, ink);
-        }
-        m.rect(cl, top - 1, cr, top + 19, ink);
-        m.rect(cl, top + 1, cr, top + 16, crown, face);
-        m.line(cl, top + 2, cr, top + 2, 4.4f, M.alpha(lip, 0.95f)); // 顶上站得住
-        // 底梁
-        m.rect(l, under - 22, r, under - 1, crown, face);
-        m.rect(l, under - 23, r, under - 20, ink);
-        m.line(l, under - 1, r, under - 1, 3.4f, M.alpha(spark, 0.85f)); // 底沿一道亮边：看清能钻到哪儿
-        for (float x = x0 + 60; x < x1 - 20; x += 112) { // 砌缝
-            if (x < left - 40 || x > right + 40) continue;
-            m.line(x, under - 19, x, under - 4, 2.6f, M.alpha(ink, 0.75f));
-            m.line(x + 3, under - 18, x + 3, under - 6, 1.4f, M.alpha(lite, 0.40f));
-            m.line(x + 56, top + 4, x + 56, top + 15, 2.4f, M.alpha(ink, 0.6f));
-        }
+        int face = M.mix(stoneHi, stone, 0.35f), deep = M.mix(stone, ink, 0.50f);
+        m.rect(l, top - 1, r, under + 3, ink);
+        m.end();
+        game.decor.light();
+        final float ya = top - 7, yb = under + 5;
+        game.decor.band(g, DecorCut.S_BEAM, l, r, l - x0 + q.seed * 1024, (yb - ya) / 146f, 0.01f, 0.99f, (x, o) -> {
+            o[0] = ya;
+            o[1] = yb;
+            o[2] = 1;
+        }, game.decor.tone(1.05f, 1), game.decor.tone(0.82f, 1), false);
+        m = game.mesh.begin(g);
+        m.line(l, top - 4, r, top - 4, 3.4f, M.alpha(lip, 0.85f)); // 顶上站得住
+        m.line(l, under + 2, r, under + 2, 3.2f, M.alpha(spark, 0.80f)); // 底沿一道亮边：看清能钻到哪儿
         for (float x = x0 + 90; x < x1 - 40; x += 262) { // 檐口垂下来的几缕草
             if (x < left - 40 || x > right + 40) continue;
             for (int k = 0; k < 5; k++) {

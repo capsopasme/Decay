@@ -6,6 +6,9 @@ final class Peril {
     static final int THORN = 0, GATE = 1, BALL = 2, BOULDER = 3, FIRE = 4, BEAM = 5, SHOCK = 6, PILLAR = 7, MOON = 8, WAVE = 9;
     /** 压过来的布景板（note：0 窗下半截，1 窗上头，2 门）；提线的傀儡（note：0 走地的，1 悬空的）；抛下来的船锚；写出来的墨字；照着人重演的墨影；漫开的墨池 */
     static final int FLAT = 10, PUPPET = 11, ANCHOR = 12, INK = 13, ECHO = 14, POOL = 15;
+    /** 越滚越大的雪团（last 秒滚到最大，k 是最大的半径）；一整片垂下来的冰帘（k 是半边多宽，得一直贴着地滑过去） */
+    static final int SNOW = 16, VEIL = 17;
+    static final float SNOW_SMALL = 40;
     /** 布景板上的窗：台沿和楣梁离地多高；门洞多高；板子多高 */
     static final float SILL = 136, LINTEL = 404, DOOR = 88, FLAT_TOP = 720;
     /** 滚过来的月亮有多大：一跳过不去 */
@@ -22,14 +25,17 @@ final class Peril {
     float born;
     /** 还没落地的震波跟着人走得多快 */
     float drift;
+    /** 震波的模样（写在 low 里，0 是红晶）：冰棱、碎石；火柱的模样（写在 note 里）从 4 起是地里长出来的：剑尖、墓碑 */
+    static final float FROST = 1, RUBBLE = 2;
+    static final int BLADES = 4, GRAVES = 5;
     /** 冻住的、碎了的不伤人 */
     boolean still;
     /** 墨影重演的那一段、晚几秒 */
     Trail trail;
     float delay;
 
-    /** 火弹的几种模样（写在 last 里）：火球、余烬蛾、刃波、骨矛、轮刃、墨团、甲皇推过来的小太阳 */
-    static final float BALLFIRE = 0, EMBERMOTH = 1, CRESCENT = 2, SPEAR = 3, CHAKRAM = 4, SHADE = 5, SUNBALL = 6, MAGMA = 7, CANNON = 8, CROSS = 9, LEAF = 10;
+    /** 火弹的几种模样（写在 last 里）：火球、余烬蛾、刃波、骨矛、轮刃、墨团、甲皇推过来的小太阳……冰霜蠕虫从身后吸过来的冰、剑魔的翎、碑傀的灯火、石狮的绣球、剑魔平刺出来的剑 */
+    static final float BALLFIRE = 0, EMBERMOTH = 1, CRESCENT = 2, SPEAR = 3, CHAKRAM = 4, SHADE = 5, SUNBALL = 6, MAGMA = 7, CANNON = 8, CROSS = 9, LEAF = 10, ICE = 11, PLUME = 12, WISP = 13, STONE = 14, EDGE = 15;
 
     static final float[] THORN_W = {38, 66, 104, 56, 46}, THORN_H = {76, 98, 108, 150, 312};
     static final float GATE_W = 88, GATE_LOW = 66, GATE_TOP = 360, CHAIN = 330, SWAY = 0.95f, BALL_R = 52, ROCK_R = 56;
@@ -37,6 +43,11 @@ final class Peril {
     /** 摆锤：note 是挂得多高 */
     float angle(float s) {
         return SWAY * M.sin((age + s) * 2.3f + seed * M.TAU);
+    }
+
+    /** 雪团 s 秒后滚到多大 */
+    float round(float s) {
+        return M.lerp(SNOW_SMALL, k, M.smooth(0, last, age + s));
     }
 
     /** 先跟着人走、到点才自己动的那几样 */
@@ -130,6 +141,19 @@ final class Peril {
                 float cx = ahead(s), g = road.hill(cx), then = trail.now + s - delay, h = trail.height(then);
                 if (g <= Road.NONE) g = y;
                 set(o, cx - 20, g + h + 4, cx + 20, g + h + trail.tall(then) - 8);
+                return true;
+            }
+            case SNOW: {
+                float cx = x + vx * s, g = road.hill(cx), r = round(s);
+                if (g <= Road.NONE) g = y - r;
+                set(o, cx - 0.62f * r, g - 20, cx + 0.62f * r, g + 1.74f * r);
+                return true;
+            }
+            case VEIL: {
+                if (at < wind) return false;
+                float g = road.hill(x);
+                if (g <= Road.NONE) g = y;
+                set(o, x - k, g + GATE_LOW, x + k, g + 460);
                 return true;
             }
             case ANCHOR:
