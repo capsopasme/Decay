@@ -51,7 +51,7 @@ final class GlPaint {
               float d = distance(p, u_sun.xy) / u_sun.z;
               mediump float halo = 1.0 / (1.0 + d * d * 0.16);
               col += u_sunc * (halo * halo * 0.34 + 0.13 / (1.0 + d * 0.42)) * (1.0 - 0.55 * u_moon);
-              if (u_star > 0.01) {
+              if (u_star > 0.01 && h < 0.73) {
                 for (int k = 0; k < 2; k++) {
                   float gs = k == 0 ? 0.021 : 0.058;
                   vec2 g = p * gs, c = floor(g), f = fract(g) - 0.5;
@@ -88,10 +88,12 @@ final class GlPaint {
                 }
                 col = mix(col, max(face, col), disc);
               }
-              mediump float wisp = nz(vec2(p.x * 0.10 + u_scroll * 0.004 + u_time * 1.2, h * 330.0)).g * 0.62 + nz(vec2(p.x * 0.33 + u_scroll * 0.008 + u_time * 2.0, h * 700.0 + 60.0)).b * 0.38;
-              wisp = smoothstep(0.52, 0.86, wisp) * smoothstep(0.02, 0.16, h) * smoothstep(0.62, 0.30, h);
-              col = mix(col, mix(u_low, u_sunc, 0.45), wisp * 0.34 * (1.0 - 0.7 * u_star));
-              col += (nz(p * 3.7 + 11.0).r - 0.5) * 0.012;
+              if (h > 0.02 && h < 0.62) {
+                mediump float wisp = nz(vec2(p.x * 0.10 + u_scroll * 0.004 + u_time * 1.2, h * 330.0)).g * 0.62 + nz(vec2(p.x * 0.33 + u_scroll * 0.008 + u_time * 2.0, h * 700.0 + 60.0)).b * 0.38;
+                wisp = smoothstep(0.52, 0.86, wisp) * smoothstep(0.02, 0.16, h) * smoothstep(0.62, 0.30, h);
+                col = mix(col, mix(u_low, u_sunc, 0.45), wisp * 0.34 * (1.0 - 0.7 * u_star));
+              }
+              col += (fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))) - 0.5) * 0.010;
               outColor = vec4(col, 1.0);
             }
             """,
@@ -230,7 +232,7 @@ final class GlPaint {
               mediump float a = nz(vec2(wx * 0.16 * f + u_time * 4.0, d * 1.5 * f - u_time * 5.0)).r, b = nz(vec2(wx * 0.42 * f - u_time * 7.0, d * 3.6 * f + 60.0)).g, n = a * 0.6 + b * 0.4;
               vec2 m = vec2(q.x + (a - 0.5) * (5.0 + d * 0.16), u_line - d * 0.94 + (b - 0.5) * (3.0 + d * 0.20));
               m.y = min(m.y, u_line - 0.5);
-              mediump vec3 c = textureLod(u_content, cu(m), clamp(d * 0.006, 0.0, 1.6)).rgb;
+              mediump vec3 c = texture(u_content, cu(m)).rgb;
               mediump float k = clamp(0.10 + d * 0.0030, 0.0, 0.62);
               c = mix(c * 0.94, u_sea, k);
               c = mix(c, c * 1.22 + 0.03, smoothstep(0.54, 0.70, n) * 0.55);
@@ -253,32 +255,30 @@ final class GlPaint {
               mediump vec3 col;
               if (away < 0.001 || span < 0.6) col = at(q);
               else {
-                int taps = span < 5.0 ? 5 : (span < 14.0 ? 9 : 13);
+                int taps = span < 6.0 ? 3 : (span < 16.0 ? 5 : 7);
                 mediump float inv = 1.0 / float(taps - 1), tone = 0.45 + 1.5 * clamp(u_split / 12.0, 0.0, 1.0);
                 mediump vec3 sum = vec3(0.0), total = vec3(0.0);
-                for (int i = 0; i < 13; i++) {
+                bool dry = q.y <= u_line - 24.0;
+                for (int i = 0; i < 7; i++) {
                   if (i >= taps) break;
                   mediump float t = float(i) * inv - 0.5;
                   mediump vec3 w = (1.0 - abs(t)) * vec3(1.0 - tone * t, 1.0, 1.0 + tone * t);
-                  sum += at(q + run * t + tint * t * 2.0) * w; total += w;
+                  vec2 sp = q + run * t + tint * t * 2.0;
+                  sum += (dry ? textureLod(u_content, cu(sp), 0.0).rgb : at(sp)) * w; total += w;
                 }
                 col = sum / total;
               }
               vec2 g = cu(vec2(q.x, min(q.y, u_line)));
-              vec2 o = u_invContent * 12.0;
-              mediump vec3 b = textureLod(u_content, g + vec2(o.x, o.y * 0.4), 4.0).rgb + textureLod(u_content, g + vec2(-o.x * 0.4, o.y), 4.0).rgb + textureLod(u_content, g + vec2(-o.x, -o.y * 0.4), 4.0).rgb + textureLod(u_content, g + vec2(o.x * 0.4, -o.y), 4.0).rgb;
-              mediump vec3 b2 = textureLod(u_content, g + o * 2.2, 5.6).rgb + textureLod(u_content, g - o * 2.2, 5.6).rgb + textureLod(u_content, g + vec2(o.x, -o.y) * 2.2, 5.6).rgb + textureLod(u_content, g + vec2(-o.x, o.y) * 2.2, 5.6).rgb;
-              b = b * 0.25; b2 = b2 * 0.25;
-              mediump vec3 hot = max(b - 0.62, 0.0) * 1.1 + max(b2 - 0.55, 0.0) * 1.2;
-              col = 1.0 - (1.0 - col) * (1.0 - min(hot * u_bloom, 0.85));
-              mediump vec3 halo = textureLod(u_glow, g, 0.0).rgb * u_glowK;
-              col = 1.0 - (1.0 - col) * (1.0 - min(halo, 0.9));
+              mediump vec3 halo = texture(u_glow, g).rgb * u_glowK;
+              col = 1.0 - (1.0 - col) * (1.0 - min(halo, 0.92));
               col = mix(col, col * col * (3.0 - 2.0 * col), 0.22);
               vec2 v = (v_uv - u_frame.yz) * u_invContent - 0.5;
               col *= 1.0 - u_dark * smoothstep(0.36, 0.86, length(v * vec2(1.0, 1.15))) * vec3(1.06, 0.92, 0.66); // 往冷里沉，不是往灰里沉：亮天的四角才不发脏
-              mediump float lum = dot(col, vec3(0.30, 0.56, 0.14));
-              col = mix(col, lum * u_cold, u_grey);
-              col = mix(col, u_flash.rgb, u_flash.a);
+              if (u_grey > 0.001) {
+                mediump float lum = dot(col, vec3(0.30, 0.56, 0.14));
+                col = mix(col, lum * u_cold, u_grey);
+              }
+              if (u_flash.a > 0.001) col = mix(col, u_flash.rgb, u_flash.a);
               outColor = vec4(clamp(col, 0.0, 1.0), 1.0);
             }
             """,

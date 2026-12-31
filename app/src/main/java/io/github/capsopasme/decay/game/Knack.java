@@ -284,6 +284,9 @@ final class Knack {
     private final float[] stance = new float[Pose.COUNT];
     /** 指尖点过的那一处（世界坐标），涟漪以它为心 */
     float tapX, tapY;
+    /** 时空裂痕锁定的敌人目标（世界坐标），跟随敌位而非写死 */
+    float riftWX, riftWY;
+    boolean riftLocked;
 
     void gain(float amount) {
         if (rite < 0) energy = Math.min(1, energy + amount);
@@ -302,6 +305,8 @@ final class Knack {
         rite = 0;
         beat = 0;
         cleft = false;
+        riftLocked = false;
+        pickRiftTarget();
         ultY = Math.max(h.y + (h.grounded ? 128 : 30), game.footing + 128);
         h.board(Pose.ULT_RISE);
         h.vy = 0;
@@ -313,13 +318,59 @@ final class Knack {
         game.tune.play(Cue.RITE, 0);
     }
 
+    /** 根据场上敌人位置动态锁定裂隙中心（Boss -> 精英/小怪 -> 可碎障碍 -> 兜底前方） */
+    private void pickRiftTarget() {
+        Runner h = game.hero;
+        if (game.boss()) {
+            riftWX = game.titan.x;
+            riftWY = game.titan.y;
+            riftLocked = true;
+            return;
+        }
+        Mob pick = null;
+        float best = 1e9f;
+        for (Mob m : game.mobs) {
+            if (!m.live || m.x < h.x - 260 || m.x > h.x + 1500) continue;
+            float score = Math.abs(m.x - (h.x + 360)) - (m.elite() ? 500 : 0);
+            if (score < best) {
+                best = score;
+                pick = m;
+            }
+        }
+        if (pick != null) {
+            riftWX = pick.x;
+            riftWY = pick.midY();
+            riftLocked = true;
+            return;
+        }
+        Peril bestP = null;
+        best = 1e9f;
+        for (Peril p : game.perils) {
+            if (!p.live || p.back || p.x < h.x - 80 || p.x > h.x + 1350) continue;
+            float score = Math.abs(p.x - (h.x + 340)) - (p.brittle() ? 220 : 0);
+            if (score < best) {
+                best = score;
+                bestP = p;
+            }
+        }
+        if (bestP != null) {
+            riftWX = bestP.x;
+            riftWY = center(bestP);
+            riftLocked = true;
+            return;
+        }
+        riftWX = h.x + 360;
+        riftWY = h.y + 92;
+        riftLocked = false;
+    }
+
     /** 天地间时间的流速 */
     float flow() {
         return rite < 0 ? 1 : Eclipse.flow(rite);
     }
 
     float zoom(float z) {
-        return rite < Eclipse.STOP ? 0.98f : rite < Eclipse.DRAW ? 0.90f : rite < Eclipse.SHUT ? 0.80f : 0.86f;
+        return rite < Eclipse.STOP ? 0.98f : rite < Eclipse.DRAW ? 0.90f : rite < Eclipse.SHUT ? 0.80f : rite < Eclipse.FLOW ? 0.85f : 0.90f;
     }
 
     private void rite(float dt) {
@@ -338,6 +389,7 @@ final class Knack {
             tapX = r.x(Rig.HAND_N) - r.oblX * r.z(Rig.HAND_N);
             tapY = r.y(Rig.HAND_N) - Rig.OBL_Y * r.z(Rig.HAND_N);
         }
+        if (t < Eclipse.DRAW) pickRiftTarget(); // 斩开前持续校准敌位，起斩一刻锁死
         beats(t);
         if (!cleft && t >= Eclipse.FLOW) cleave();
         if (t >= Hero.ULT_TIME) {
@@ -349,27 +401,43 @@ final class Knack {
         }
     }
 
-    /** 时间重新流动，断了的东西这才断开 */
+    /** 裂痕闭合后的终段爆破：时间重新流动，断了的东西随震波炸开 */
     private void cleave() {
         cleft = true;
         Runner h = game.hero;
+        float bx = riftWX, by = riftWY;
+        game.surge(1, -1350, 320);
+        game.shine(1.6f, 0.8f, -0.5f);
+        game.lens.still(0.06f);
+        game.lens.wave(bx, by, 680, 74);
+        game.lens.split(18);
+        game.lens.rush(0.22f);
+        game.lens.smear(-140, 34);
+        game.punch();
+        game.jolt(1.0f, 3);
+        game.motes.ring(bx, by, 720, 0.62f, 32, h.vx * 0.2f, 0xFFF2E8FF);
+        game.motes.ring(bx, by, 440, 0.44f, 18, h.vx * 0.2f, 0xFFA478FF);
+        game.motes.burst(Motes.CHIP, bx, by, 28, 860, 260, 12, 0.72f, 0xFFF6F0FF, 0xFF8A5CFF);
+        game.motes.burst(Motes.SPARK, bx, by, 26, 980, 180, 7, 0.52f, 0xFFFFFFFF, 0xFFC098FF);
         for (Mob m : game.mobs) if (m.live && m.x - h.x < 1500) game.strike(m, 9999);
         for (Peril p : game.perils) if (p.live && (p.brittle() || p.kind >= Peril.FIRE) && p.x > h.x - 400 && p.x < h.x + 1600) game.shatter(p, false);
         Titan b = game.titan;
         if (game.boss()) {
-            game.motes.ring(b.x, b.y, 620, 0.6f, 30, h.vx, 0xFFE8DCFF);
-            game.lens.wave(b.x, b.y, 300, 50);
+            game.motes.ring(b.x, b.y, 760, 0.66f, 34, h.vx, 0xFFF4ECFF);
+            game.lens.wave(b.x, b.y, 460, 62);
             b.hit(Math.round(b.most * 0.34f), b.x, b.y);
         }
+        game.tune.play(Cue.VOID, 1);
         game.tune.play(Cue.KILL, 1);
     }
 
-    /** 蚀日的几拍：三印、一点、涟漪漫过、崩开、合拢。震动、模糊都挂在拍子上 */
+    /** 蚀日的几拍：三印、一点、水波由慢到快轰出、崩开、闭合坍缩、终段爆破与余震 */
     private void beats(float t) {
         float swell = M.clamp((t - Eclipse.STOP) / Eclipse.SPREAD, 0, 1);
-        if (swell > 0.1f && swell < 1) {
-            game.jolt(0.18f + 0.42f * swell * swell, 0);
-            game.lens.rush(0.045f * swell * swell);
+        if (swell > 0.25f && swell < 1) {
+            float accel = swell * swell * swell;
+            game.jolt(0.10f + 0.76f * accel, 0);
+            game.lens.rush(0.095f * accel);
         }
         if (beat < 3 && t >= Eclipse.SEALS[beat]) {
             beat++;
@@ -379,19 +447,22 @@ final class Knack {
             game.lens.blink(3.4f);
             game.jolt(0, 1);
             game.tune.play(Cue.STAR, 0);
-        } else if (beat == 3 && t >= Eclipse.STOP) { // 一指点破：极轻的一下，之后才地动山摇
+        } else if (beat == 3 && t >= Eclipse.STOP) { // 一指点破水面：极轻一圈涟漪起势
             beat++;
-            game.surge(0.30f, -160, 60);
-            game.lens.split(3);
+            game.surge(0.24f, -120, 45);
+            game.lens.split(2.5f);
             game.punch();
             game.jolt(0, 1);
             game.tune.play(Cue.FREEZE, 0);
-        } else if (beat == 4 && t >= Eclipse.STOP + Eclipse.SPREAD * 0.93f) { // 涟漪撞上画面的边
+        } else if (beat == 4 && t >= Eclipse.STOP + Eclipse.SPREAD * 0.88f) { // 水波加速撞击画面边缘：强冲击
             beat++;
-            game.surge(1, -1000, 200);
-            game.lens.split(9);
-            game.lens.rush(0.13f);
-            game.jolt(0.95f, 3);
+            game.surge(1, -1220, 240);
+            game.lens.still(0.025f);
+            game.lens.split(12);
+            game.lens.rush(0.16f);
+            game.punch();
+            game.jolt(1.0f, 3);
+            game.tune.play(Cue.SHOCK, 0);
         } else if (beat == 5 && t >= Eclipse.DRAW) {
             beat++;
             game.surge(0.8f, -420, 260);
@@ -409,15 +480,23 @@ final class Knack {
         } else if (beat == 7 && t >= Eclipse.SHUT) {
             beat++;
             game.lens.blink(3);
-        } else if (beat == 8 && t >= Eclipse.SHUT + Eclipse.CLOSE - 0.02f) { // 合拢：一声闷响
+        } else if (beat == 8 && t >= Eclipse.SHUT + Eclipse.CLOSE - 0.02f) { // 合拢坍缩：向缝内急吸并短暂死寂蓄爆
             beat++;
-            game.surge(0.6f, 420, 60);
-            game.lens.rush(-0.16f);
-            game.lens.split(13);
-            game.lens.smear(-90, 18);
+            game.surge(0.75f, 520, 80);
+            game.lens.still(0.048f);
+            game.lens.rush(-0.20f);
+            game.lens.split(12);
+            game.lens.smear(-105, 22);
             game.punch();
             game.jolt(0.92f, 3);
             game.tune.play(Cue.SHOCK, 0);
+        } else if (beat == 9 && t >= Eclipse.FLOW + 0.14f) { // 终段冲击二次余震
+            beat++;
+            game.lens.wave(riftWX, riftWY, 480, 40);
+            game.lens.split(9);
+            game.lens.rush(0.09f);
+            game.jolt(0.68f, 2);
+            game.motes.ring(riftWX, riftWY, 560, 0.46f, 20, game.hero.vx * 0.2f, 0xFFD8C2FF);
         }
     }
 
@@ -490,6 +569,7 @@ final class Knack {
             riftEnd += dx;
         }
         tapX += dx;
+        riftWX += dx;
     }
 
     // ---------------------------------------------------------------- 绘制

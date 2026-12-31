@@ -485,7 +485,7 @@ abstract class Titan {
         for (int i = 0; i < 26; i++) game.loot(Loot.GLINT, game.hero.x + 620 + i * 46, game.footing + 100 + 150 * (0.5f + 0.5f * M.sin(i * 0.5f)));
         if (!game.bossMode) { // 首领模式里打完就收场，不再发坐骑
             game.loot(Loot.HEART, game.hero.x + 1250, game.footing + 150);
-            game.loot(Loot.FLOCK + game.rng.below(4), game.hero.x + 2100, game.footing + 160);
+            game.loot(game.pickRide(), game.hero.x + 2100, game.footing + 160);
         }
         game.course.release(true);
         game.course.bossIn = 72;

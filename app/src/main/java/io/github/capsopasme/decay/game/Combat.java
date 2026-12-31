@@ -83,12 +83,16 @@ final class Combat {
     float hatAge, hatX, hatY, hatOpen;
     final float[] hatPast = new float[16];
     private float hatFromX, hatFromY, hatToX, hatToY, hatTick;
+    private Foe hatLock;
+    private boolean hatLocked;
     private int hatMask;
     static final float HAT_OUT = 0.26f, HAT_DWELL = 0.80f, HAT_REACH = 200;
 
-    float devourAge = 9, devourX, devourY;
-    /** 从哪儿扑出去、扑多远（带方向） */
-    private float devourFrom, devourFar;
+    float devourAge = 9, devourX, devourY, devourAng;
+    /** 从哪儿扑出去、扑向哪儿（支持 2D 智能锁定与实时追踪） */
+    private float devourFrom, devourFromY, devourToX, devourToY, devourFar;
+    private Foe devourLock;
+    private boolean devourLocked;
     private int devourMask;
 
     /** 墨莲：中心、脚下地面高度、最终半径 */
@@ -302,27 +306,40 @@ final class Combat {
 
     /** @param run 人此刻的速度：跑着掷就停得远些 */
     void throwHat(float hx, float hy, float run, World world) {
+        throwHat(hx, hy, run, world, null, 0, 0, false);
+    }
+
+    /** 笠刃出手（支持芥子战智能锁定敌方，只要方向与距离合法即飞向目标并持续微调追踪） */
+    void throwHat(float hx, float hy, float run, World world, Foe lock, float lockX, float lockY, boolean locked) {
         hatPhase = OUT;
         hatAge = 0;
         hatMask = 0;
         hatOpen = 0;
+        hatLock = locked ? lock : null;
+        hatLocked = locked;
         hatX = hatFromX = hx + 20;
         hatY = hatFromY = hy + 142 * U;
-        // 贴着地形一路探过去：矮坎就越过去，够得着的崖就上到崖顶，再高就停在壁前
-        float far = 420 + 0.3f * Math.max(0, run), ty = hy + 96;
-        hatToX = hx + 60;
-        hatToY = ty;
-        for (float d = 60; d <= far; d += 20) {
-            float g = world.groundBelow(hx + d, Math.max(ty, hy) + 60), y = g > ty - 460 ? g + 96 : ty;
-            World.Mass m = world.solid(hx + d, y);
-            if (m != null) {
-                float over = world.clear(hx + d, y) + 96;
-                if (over - hy > 560) break;
-                y = over;
+        if (locked) {
+            float g = world.groundBelow(lockX, lockY + 90);
+            hatToX = lockX;
+            hatToY = g > -9000 ? Math.max(lockY, g + 44) : lockY;
+        } else {
+            // 贴着地形一路探过去：矮坎就越过去，够得着的崖就上到崖顶，再高就停在壁前
+            float far = 420 + 0.3f * Math.max(0, run), ty = hy + 96;
+            hatToX = hx + 60;
+            hatToY = ty;
+            for (float d = 60; d <= far; d += 20) {
+                float g = world.groundBelow(hx + d, Math.max(ty, hy) + 60), y = g > ty - 460 ? g + 96 : ty;
+                World.Mass m = world.solid(hx + d, y);
+                if (m != null) {
+                    float over = world.clear(hx + d, y) + 96;
+                    if (over - hy > 560) break;
+                    y = over;
+                }
+                ty = y;
+                hatToX = hx + d;
+                hatToY = y;
             }
-            ty = y;
-            hatToX = hx + d;
-            hatToY = y;
         }
         for (int i = 0; i < 8; i++) {
             hatPast[i * 2] = hatX;
@@ -338,15 +355,43 @@ final class Combat {
         }
         hatPhase = HOME;
         hatOpen = 0;
+        hatLock = null;
+        hatLocked = false;
     }
 
     void devour(float hx, float hy, float run) {
+        devour(hx, hy, run, null, 0, 0, false);
+    }
+
+    /** 鬼面噬出手（支持芥子战 2D 智能锁定与飞行中动态追踪） */
+    void devour(float hx, float hy, float run, Foe lock, float lockX, float lockY, boolean locked) {
         devourAge = 0;
         devourMask = 0;
         devourFrom = hx + 40;
+        devourFromY = hy + 104 * U;
         devourFar = 940 + 0.8f * Math.max(0, run);
-        devourX = hx + 40;
-        devourY = hy + 104 * U;
+        devourX = devourFrom;
+        devourY = devourFromY;
+        devourLock = locked ? lock : null;
+        devourLocked = locked;
+        if (locked) {
+            float dx = lockX - devourFrom, dy = lockY - devourFromY;
+            float dist = M.hypot(dx, dy);
+            float reach = M.clamp(dist + 210f, 420f, Math.max(devourFar, 1260f));
+            if (dist > 10f) {
+                devourToX = devourFrom + dx / dist * reach;
+                devourToY = devourFromY + dy / dist * reach;
+                devourAng = (float) Math.atan2(-dy, Math.max(24f, dx));
+            } else {
+                devourToX = devourFrom + reach;
+                devourToY = devourFromY;
+                devourAng = 0;
+            }
+        } else {
+            devourToX = devourFrom + devourFar;
+            devourToY = devourFromY;
+            devourAng = 0;
+        }
     }
 
     /** @param radius 半个屏幕宽：以人为心，前后上下都波及 */
@@ -522,6 +567,13 @@ final class Combat {
         hatPast[0] = hatX;
         hatPast[1] = hatY;
         if (hatPhase == OUT) {
+            if (hatLocked && hatLock != null && hatLock.alive) {
+                float tx = hatLock.x, ty = hatLock.y + hatLock.mid();
+                if (M.hypot(tx - hatFromX, ty - hatFromY) < 980f) {
+                    hatToX = M.approach(hatToX, tx, 16, dt);
+                    hatToY = M.approach(hatToY, ty, 16, dt);
+                }
+            }
             float u = Math.min(1, hatAge / HAT_OUT), e = 1 - (1 - u) * (1 - u) * (1 - u);
             hatX = M.lerp(hatFromX, hatToX, e);
             hatY = M.lerp(hatFromY, hatToY, M.smooth(0, 0.7f, u));
@@ -532,8 +584,16 @@ final class Combat {
                 hooks.hatOpened(hatX, hatY);
             }
         } else if (hatPhase == DWELL) {
-            // 停在半空张开三重轮刃：四周的东西被吸过来，一圈圈绞
+            // 停在半空张开三重轮刃：四周的东西被吸过来，一圈圈绞；若智能锁定敌方则小幅贴身吸附
             hatOpen = M.approach(hatOpen, 1, 14, dt);
+            if (hatLocked && hatLock != null && hatLock.alive) {
+                float dx = hatLock.x - hatX, dy = hatLock.y + hatLock.mid() - hatY, dist = M.hypot(dx, dy);
+                if (dist > 14f && dist < 340f) {
+                    float step = Math.min(dist, 240f * dt);
+                    hatX += dx / dist * step;
+                    hatY += dy / dist * step;
+                }
+            }
             for (Foe d : foes) {
                 float dx = hatX - d.x;
                 if (d.alive && Math.abs(dx) < 420 && Math.abs(d.y + d.mid() - hatY) < 220) d.vx += M.clamp(dx, -140, 140) * 26 * dt;
@@ -549,6 +609,8 @@ final class Combat {
                 hatPhase = BACK;
                 hatAge = 0;
                 hatMask = 0;
+                hatLock = null;
+                hatLocked = false;
             }
         } else {
             hatOpen = M.approach(hatOpen, 0, 9, dt);
@@ -577,16 +639,40 @@ final class Combat {
 
     private void stepDevour(float dt, float hx) {
         if (devourAge >= DEVOUR_TIME) return;
+        float prevX = devourX, prevY = devourY;
         devourAge += dt;
-        float u = M.clamp(devourAge / DEVOUR_TIME, 0, 1);
-        devourX = devourFrom + devourFar * (1 - (1 - u) * (1 - u));
-        devourY += M.sin(devourAge * 16) * 46 * dt;
+        float u = M.clamp(devourAge / DEVOUR_TIME, 0, 1), ease = 1 - (1 - u) * (1 - u);
+        if (devourLocked) {
+            if (devourLock != null && devourLock.alive && u < 0.72f) {
+                float lx = devourLock.x, ly = devourLock.y + devourLock.mid();
+                float ddx = lx - devourFrom, ddy = ly - devourFromY, dist = M.hypot(ddx, ddy);
+                if (dist > 10f && dist < 1320f) {
+                    float reach = M.clamp(dist + 210f, 420f, Math.max(Math.abs(devourFar), 1260f));
+                    devourToX = M.approach(devourToX, devourFrom + ddx / dist * reach, 10, dt);
+                    devourToY = M.approach(devourToY, devourFromY + ddy / dist * reach, 10, dt);
+                }
+            }
+            float baseX = M.lerp(devourFrom, devourToX, ease), baseY = M.lerp(devourFromY, devourToY, ease);
+            float wob = M.sin(devourAge * 16) * 14f * (1 - u);
+            devourX = baseX;
+            devourY = baseY + wob;
+            float vx = devourX - prevX, vy = devourY - prevY;
+            if (M.hypot(vx, vy) > 0.5f) {
+                float wantAng = M.clamp((float) Math.atan2(-vy, Math.abs(vx) + 1f), -0.92f, 0.92f);
+                devourAng = M.approach(devourAng, wantAng, 16, dt);
+            }
+        } else {
+            devourX = devourFrom + devourFar * ease;
+            devourY += M.sin(devourAge * 16) * 46 * dt;
+            devourAng = M.approach(devourAng, 0, 12, dt);
+        }
         float reach = 70 + 70 * M.smooth(0, 0.35f, u);
+        float pushDir = devourToX >= devourFrom ? 1 : -1;
         for (int i = 0; i < FOES; i++) {
             Foe d = foes[i];
-            if (d.alive && (devourMask & 1 << i) == 0 && Math.abs(d.x - devourX) < reach + d.rx - 16 && Math.abs(d.y + d.mid() - devourY) < reach + d.ry - 30) {
+            if (d.alive && (devourMask & 1 << i) == 0 && Math.abs(d.x - devourX) < reach + d.rx - 14 && Math.abs(d.y + d.mid() - devourY) < reach + d.ry - 24) {
                 devourMask |= 1 << i;
-                damage(d, 95, 3, 520 * Math.signum(devourFar), 260);
+                damage(d, 95, 3, 520 * pushDir, 260);
             }
         }
     }
@@ -722,8 +808,13 @@ final class Combat {
     /** 角色换了地方（复活）：在场的招式物全收掉 */
     void clear() {
         hatPhase = HOME;
+        hatLock = null;
+        hatLocked = false;
         for (Blade b : blades) b.phase = Blade.NONE;
         devourAge = lotusAge = 9;
+        devourLock = null;
+        devourLocked = false;
+        devourAng = 0;
         ultAge = -1;
         awake = 0;
         java.util.Arrays.fill(sporeAge, 9);
@@ -747,6 +838,7 @@ final class Combat {
         }
         devourX = -devourX;
         devourFrom = -devourFrom;
+        devourToX = -devourToX;
         devourFar = -devourFar;
         lotusX = -lotusX;
     }

@@ -365,46 +365,57 @@ final class Scape {
     private final float[] lxy = new float[8], luv = new float[8];
     private final int[] lc = new int[4];
     private static final int[] LAMPS = {24, 11, 5};
+    private final float[] lampBuf = new float[24 * 6]; // cx, y, s, a, flick, tilt
+    private final float[] eaveBuf = new float[24 * 4]; // sx, sy, flick, ang
+    private final float[] moteBuf = new float[64 * 4]; // x, y, r, a
+    private final float[] sandBuf = new float[12 * 3]; // sx, y, par
 
-    /** 孔明灯分三层：远的又小又密，近的大而稀，都慢慢往上飘 */
+    /** 孔明灯分三层：先合批所有外晕，再合批灯身，最后合批灯芯（每层从 3×N 次 DrawCall 降至 3 次） */
     private void skyLamps(Gfx g, float w, double scroll, float lift, int layer) {
         float par = layer == 0 ? 0.030f : layer == 1 ? 0.085f : 0.19f, rise = layer == 0 ? 5 : layer == 1 ? 9 : 15;
         float size = layer == 0 ? 14 : layer == 1 ? 29 : 52, fade = layer == 0 ? 0.80f : layer == 1 ? 0.92f : 1;
         double span = w + 240;
+        int cnt = 0;
         for (int i = 0; i < LAMPS[layer]; i++) {
             int n = layer * 997 + i * 13;
             double x = h(n) * span * 5 - scroll * par - time * (2 + 3 * h(n + 1)) * (layer + 1);
             x -= span * Math.floor(x / span);
-            // 从屋顶后头升起来，飘出画面顶上再回来
             float tall = 700, up = (float) ((h(n + 2) * tall + time * rise * (0.7f + 0.6f * h(n + 3))) % tall);
             float y = 560 - up + lift * (0.05f + 0.1f * layer) + 6 * M.sin(time * 0.7f + n);
             float s = size * (0.65f + 0.7f * h(n + 4)), a = fade * M.smooth(0, 90, up);
-            float cx = (float) x - 120 + 5 * M.sin(time * 0.5f + i * 2.1f), hw = s * 0.375f, hh = s * 0.5f;
-            float flick = 0.86f + 0.14f * M.sin(time * (5 + 3 * h(n + 5)) + n);
             if (y < -s || a < 0.02f) continue;
-            g.glow(cx, y, s * 1.7f, M.alpha(0xFFFF9A48, 0.15f * a * flick), true);
-            float tilt = 0.10f * M.sin(time * 0.8f + n), sx = tilt * hh;
-            lxy[0] = cx - hw + sx;
-            lxy[1] = y - hh;
-            lxy[2] = cx + hw + sx;
-            lxy[3] = y - hh;
-            lxy[4] = cx - hw - sx;
-            lxy[5] = y + hh;
-            lxy[6] = cx + hw - sx;
-            lxy[7] = y + hh;
-            luv[0] = 0;
-            luv[1] = 0;
-            luv[2] = lamp.w;
-            luv[3] = 0;
-            luv[4] = 0;
-            luv[5] = lamp.h;
-            luv[6] = lamp.w;
-            luv[7] = lamp.h;
-            for (int k = 0; k < 4; k++) lc[k] = M.alpha(0xFFFFFFFF, a);
-            g.lumen(layer > 0);
+            int o = cnt++ * 6;
+            lampBuf[o] = (float) x - 120 + 5 * M.sin(time * 0.5f + i * 2.1f);
+            lampBuf[o + 1] = y;
+            lampBuf[o + 2] = s;
+            lampBuf[o + 3] = a;
+            lampBuf[o + 4] = 0.86f + 0.14f * M.sin(time * (5 + 3 * h(n + 5)) + n);
+            lampBuf[o + 5] = 0.10f * M.sin(time * 0.8f + n);
+        }
+        if (cnt == 0) return;
+        for (int i = 0; i < cnt; i++) {
+            int o = i * 6;
+            g.glow(lampBuf[o], lampBuf[o + 1], lampBuf[o + 2] * 1.7f, M.alpha(0xFFFF9A48, 0.15f * lampBuf[o + 3] * lampBuf[o + 4]), true);
+        }
+        luv[0] = 0; luv[1] = 0; luv[2] = lamp.w; luv[3] = 0;
+        luv[4] = 0; luv[5] = lamp.h; luv[6] = lamp.w; luv[7] = lamp.h;
+        g.lumen(layer > 0);
+        for (int i = 0; i < cnt; i++) {
+            int o = i * 6;
+            float cx = lampBuf[o], y = lampBuf[o + 1], s = lampBuf[o + 2], a = lampBuf[o + 3];
+            float hw = s * 0.375f, hh = s * 0.5f, sx = lampBuf[o + 5] * hh;
+            lxy[0] = cx - hw + sx; lxy[1] = y - hh;
+            lxy[2] = cx + hw + sx; lxy[3] = y - hh;
+            lxy[4] = cx - hw - sx; lxy[5] = y + hh;
+            lxy[6] = cx + hw - sx; lxy[7] = y + hh;
+            int col = M.alpha(0xFFFFFFFF, a);
+            lc[0] = lc[1] = lc[2] = lc[3] = col;
             g.tris(lamp, lxy, luv, lc, 4, QUAD, 6, 0, false);
-            g.lumen(false);
-            g.glow(cx, y + hh * 0.62f, s * 0.40f, M.alpha(0xFFFFD890, 0.50f * a * flick), true);
+        }
+        g.lumen(false);
+        for (int i = 0; i < cnt; i++) {
+            int o = i * 6;
+            g.glow(lampBuf[o], lampBuf[o + 1] + lampBuf[o + 2] * 0.31f, lampBuf[o + 2] * 0.40f, M.alpha(0xFFFFD890, 0.50f * lampBuf[o + 3] * lampBuf[o + 4]), true);
         }
     }
 
@@ -540,9 +551,10 @@ final class Scape {
         if (shown() == Biome.CITY) eaveLamps(g, v, road, left, right);
     }
 
-    /** 灯城的路是城墙：檐下每隔一段挂一盏灯，把墙面照出一小团暖色 */
+    /** 灯城的路是城墙：檐下每隔一段挂一盏灯（三遍合批，从 3×N 次 DrawCall 降至 3 次） */
     private void eaveLamps(Gfx g, View v, Road road, float left, float right) {
-        float gap = 430;
+        float gap = 430, dim = 1 - 0.6f * gloom;
+        int cnt = 0;
         for (int i = 0; i < road.size; i++) {
             Road.Slab s = road.get(i);
             if (s.kind != Road.HILL) continue;
@@ -550,13 +562,29 @@ final class Scape {
             for (long k = k0; (float) (k * gap - origin) < Math.min(s.x1, v.camX + right + 100); k++) {
                 float x = (float) (k * gap - origin) + h((int) k * 7 + 3) * 120;
                 if (x < s.x0 + (s.joined ? 0 : 150) || x > s.x1 - (s.joins ? 0 : 150)) continue;
-                float sx = v.sx(x, 0), sy = v.sy(s.at(x) - 32, 0), flick = 0.90f + 0.10f * M.sin(time * 6 + k * 1.7f), dim = 1 - 0.6f * gloom;
-                g.glow(sx, sy + 42, 96, M.alpha(0xFFFF8A3C, 0.20f * flick * dim), true);
-                stone(g, 0.55f);
-                rel.spin(sheets, CityCut.DROP, sx, sy, 1, 1, 0.07f * M.sin(time * 1.9f + k * 2.3f), Relief.code(0.04f, 1, 0, 1));
-                rel.end();
-                g.glow(sx, sy + 36, 26, M.alpha(0xFFFFC070, 0.42f * flick * dim), true);
+                if (cnt * 4 >= eaveBuf.length) break;
+                int o = cnt++ * 4;
+                eaveBuf[o] = v.sx(x, 0);
+                eaveBuf[o + 1] = v.sy(s.at(x) - 32, 0);
+                eaveBuf[o + 2] = 0.90f + 0.10f * M.sin(time * 6 + k * 1.7f);
+                eaveBuf[o + 3] = 0.07f * M.sin(time * 1.9f + k * 2.3f);
             }
+        }
+        if (cnt == 0) return;
+        for (int i = 0; i < cnt; i++) {
+            int o = i * 4;
+            g.glow(eaveBuf[o], eaveBuf[o + 1] + 42, 96, M.alpha(0xFFFF8A3C, 0.20f * eaveBuf[o + 2] * dim), true);
+        }
+        stone(g, 0.55f);
+        int code = Relief.code(0.04f, 1, 0, 1);
+        for (int i = 0; i < cnt; i++) {
+            int o = i * 4;
+            rel.spin(sheets, CityCut.DROP, eaveBuf[o], eaveBuf[o + 1], 1, 1, eaveBuf[o + 3], code);
+        }
+        rel.end();
+        for (int i = 0; i < cnt; i++) {
+            int o = i * 4;
+            g.glow(eaveBuf[o], eaveBuf[o + 1] + 36, 26, M.alpha(0xFFFFC070, 0.42f * eaveBuf[o + 2] * dim), true);
         }
     }
 
@@ -673,6 +701,8 @@ final class Scape {
             return;
         }
         boolean sparks = b == Biome.GLOW || b == Biome.CITY || b == Biome.FORGE;
+        int col = look.rgb(Biome.SPARK);
+        int cnt = 0;
         for (int i = 0; i < n; i++) {
             float par = 0.35f + 0.95f * h(i * 5 + 1), fall = b == Biome.FROST ? 64 : b == Biome.GLOW ? -16 : b == Biome.CITY ? -30 : b == Biome.FORGE ? -70 : 14;
             double span = w + 160, x = h(i * 3) * span * 7 - scroll * par * 0.62 - time * (b == Biome.GLOW ? 6 : 34) * par + 26 * Math.sin(time * 1.2 + i);
@@ -681,9 +711,21 @@ final class Scape {
             y -= (ht + 80) * Math.floor(y / (ht + 80));
             float r = (2.2f + 3.2f * h(i + 40)) * par * (b == Biome.CITY ? 0.7f : b == Biome.FORGE ? 0.55f : 1), a = sparks ? 0.45f + 0.55f * M.sin(time * (1 + 2 * h(i)) + i * 1.9f) : 0.8f;
             if (a <= 0.02f) continue;
-            int col = look.rgb(Biome.SPARK);
-            if (sparks) g.glow((float) x - 80, (float) y - 40, r * 6, M.alpha(col, 0.5f * a), true);
-            g.glow((float) x - 80, (float) y - 40, r * 1.9f, M.alpha(col, a), false);
+            int o = cnt++ * 4;
+            moteBuf[o] = (float) x - 80;
+            moteBuf[o + 1] = (float) y - 40;
+            moteBuf[o + 2] = r;
+            moteBuf[o + 3] = a;
+        }
+        if (sparks) {
+            for (int i = 0; i < cnt; i++) {
+                int o = i * 4;
+                g.glow(moteBuf[o], moteBuf[o + 1], moteBuf[o + 2] * 6, M.alpha(col, 0.5f * moteBuf[o + 3]), true);
+            }
+        }
+        for (int i = 0; i < cnt; i++) {
+            int o = i * 4;
+            g.glow(moteBuf[o], moteBuf[o + 1], moteBuf[o + 2] * 1.9f, M.alpha(col, moteBuf[o + 3]), false);
         }
     }
 
@@ -729,9 +771,10 @@ final class Scape {
     private final int[] streakC = new int[3];
     private static final short[] TRI = {0, 1, 2};
 
-    /** 赤砂的风：一道道细长的沙线贴着画面刮过去 */
+    /** 赤砂的风：一道道细长的沙线贴着画面刮过去（分批绘制） */
     private void sand(Gfx g, float w, float ht, double scroll, float lift) {
         int col = look.rgb(Biome.SPARK);
+        int dots = 0;
         for (int i = 0; i < 34; i++) {
             float par = 0.4f + 1.0f * h(i * 5 + 1), long_ = 26 + 90 * h(i * 3 + 2) * par;
             double span = w + 260, x = h(i * 3) * span * 7 - scroll * par * 0.7 - time * 240 * par;
@@ -746,7 +789,17 @@ final class Scape {
             streakC[0] = M.alpha(col, (0.20f + 0.25f * h(i + 9)) * (1 - 0.6f * gloom));
             streakC[1] = streakC[2] = col & 0xFFFFFF;
             g.tris(null, streaks, null, streakC, 3, TRI, 3, 0, true);
-            if (i % 4 == 0) g.glow(sx, y, 3.4f * par, M.alpha(col, 0.45f * (1 - 0.6f * gloom)), false);
+            if (i % 4 == 0 && dots * 3 < sandBuf.length) {
+                int o = dots++ * 3;
+                sandBuf[o] = sx;
+                sandBuf[o + 1] = y;
+                sandBuf[o + 2] = par;
+            }
+        }
+        int dotCol = M.alpha(col, 0.45f * (1 - 0.6f * gloom));
+        for (int i = 0; i < dots; i++) {
+            int o = i * 3;
+            g.glow(sandBuf[o], sandBuf[o + 1], 3.4f * sandBuf[o + 2], dotCol, false);
         }
     }
 

@@ -138,8 +138,8 @@ final class Smoke {
     void upload() {
         if (!dirty) return;
         dirty = false;
-        int[] px = tex.px;
         byte[] rg = this.rg;
+        int[] px = rg != null ? null : tex.px;
         float[] d = this.d, e = this.e, edgeArr = EDGE;
         int lx = W, rx = -1, ty = H, by = -1;
         for (int j = 0; j < H; j++) {
@@ -148,17 +148,23 @@ final class Smoke {
                 int k = row + i;
                 float dk = d[k], ek = e[k];
                 if (dk <= 0.008f && ek <= 0.008f) {
-                    px[k] = 0xFF000000;
-                    rg[k * 2] = 0;
-                    rg[k * 2 + 1] = 0;
+                    if (rg != null) {
+                        rg[k * 2] = 0;
+                        rg[k * 2 + 1] = 0;
+                    } else {
+                        px[k] = 0xFF000000;
+                    }
                     continue;
                 }
                 float edge = edgeArr[k];
                 int r = (int) ((dk > 1 ? 1 : dk) * edge * 255);
                 int g = (int) ((ek > 1 ? 1 : ek) * edge * 255);
-                px[k] = 0xFF000000 | r << 16 | g << 8;
-                rg[k * 2] = (byte) r;
-                rg[k * 2 + 1] = (byte) g;
+                if (rg != null) {
+                    rg[k * 2] = (byte) r;
+                    rg[k * 2 + 1] = (byte) g;
+                } else {
+                    px[k] = 0xFF000000 | r << 16 | g << 8;
+                }
                 if (r > 2 || g > 2) {
                     if (i < lx) lx = i;
                     if (i > rx) rx = i;

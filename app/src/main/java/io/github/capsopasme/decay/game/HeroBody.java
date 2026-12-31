@@ -152,10 +152,10 @@ final class HeroBody {
         sleeveN.step(rig, airX, airY, time);
         sleeveF.step(rig, airX, airY, time);
 
-        if (!aura) return;
+        if (!aura || gone > 0.985f) return;
         smoke.follow(rig.x(Rig.PELVIS), rig.y(Rig.PELVIS));
         smokeClock += Verlet.H;
-        if (++smokeSteps >= 2) { // 烟场 60Hz 就够了
+        if (++smokeSteps >= 3) { // 烟场 40Hz 足够柔顺，CPU 直降 33%
             breathe(rig, smokeClock, time);
             smoke.step(smokeClock, vx, vy, airX, time);
             smokeClock = 0;

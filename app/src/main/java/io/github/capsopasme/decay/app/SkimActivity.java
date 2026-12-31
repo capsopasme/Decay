@@ -24,30 +24,30 @@ public final class SkimActivity extends Activity {
         setVolumeControlStream(AudioManager.STREAM_MUSIC);
         view = new SkimView(this);
         Intent in = getIntent();
-        view.begin(in.getIntExtra("at", -1), in.getIntExtra("place", -1), in.getIntExtra("only", -1), in.getStringExtra("event"), in.getBooleanExtra("perf", false));
+        view.begin(in.getIntExtra("at", -1), in.getIntExtra("place", -1), in.getIntExtra("only", -1), in.getStringExtra("event"), in.getBooleanExtra("perf", false), in.getIntExtra("fps", 90));
         setContentView(view);
         view.post(this::immersive);
-        highRefresh();
+        highRefresh(view.playFps());
         getOnBackInvokedDispatcher().registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, () -> view.back(this::finish));
     }
 
-    /** 尽量要 120Hz */
-    private void highRefresh() {
+    /** 按目标流畅帧率匹配硬件刷新率，并允许系统在静止/菜单时动态节能 */
+    private void highRefresh(int targetFps) {
         WindowManager.LayoutParams lp = getWindow().getAttributes();
-        lp.preferredRefreshRate = 120;
+        lp.preferredRefreshRate = targetFps;
         Display display = getDisplay();
         if (display != null) {
             Display.Mode now = display.getMode(), best = null;
             for (Display.Mode m : display.getSupportedModes()) {
                 if (m.getPhysicalWidth() != now.getPhysicalWidth() || m.getPhysicalHeight() != now.getPhysicalHeight()) continue;
-                if (best == null || Math.abs(m.getRefreshRate() - 120) < Math.abs(best.getRefreshRate() - 120)) best = m;
+                if (best == null || Math.abs(m.getRefreshRate() - targetFps) < Math.abs(best.getRefreshRate() - targetFps)) best = m;
             }
             if (best != null) lp.preferredDisplayModeId = best.getModeId();
         }
         getWindow().setAttributes(lp);
         if (Build.VERSION.SDK_INT >= 35) {
-            view.setRequestedFrameRate(120);
-            getWindow().setFrameRatePowerSavingsBalanced(false);
+            view.setRequestedFrameRate(targetFps);
+            getWindow().setFrameRatePowerSavingsBalanced(true);
         }
     }
 

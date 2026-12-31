@@ -84,7 +84,19 @@ public final class Skim implements Runner.Events, Course.Host, Mob.Host {
     int streak;
     private float streakLeft;
     private float heartGap, treatX, rideX0, skillX0, dartX, flightX;
-    private int treats, lastRide = -1, lastSkill = -1, lastDart = -1, lastFlight = -1;
+    private int treats;
+    private int openKind;
+    /** 跨局/局内伪随机洗牌袋：确保每次游玩尽量体验不同的场景、BOSS、精英与各类道具 */
+    private final Deck biomeDeck = new Deck(Biome.COUNT, "bag_biome");
+    private final Deck titanDeck = new Deck(Titan.KINDS, "bag_titan");
+    private final Deck eliteDeck = new Deck(Mob.KINDS - Mob.WARDEN, "bag_elite");
+    private final Deck mobDeck = new Deck(3, null);
+    private final Deck flightDeck = new Deck(Loot.FLIGHTS, "bag_flight");
+    private final Deck rideDeck = new Deck(Loot.RIDES, "bag_ride");
+    private final Deck skillDeck = new Deck(Loot.SKILLS, "bag_skill");
+    private final Deck dartDeck = new Deck(Loot.DARTS, "bag_dart");
+    private final Deck utilDeck = new Deck(3, "bag_util");
+    private final Deck openDeck = new Deck(4, "bag_open");
 
     /** 只算逻辑，不管披风和烟（测试用） */
     boolean bare;
@@ -158,7 +170,28 @@ public final class Skim implements Runner.Events, Course.Host, Mob.Host {
         best = platform.load("best");
         learned = platform.load("learned") > 0;
         tune.mute(platform.load("mute") > 0);
+        biomeDeck.load(platform);
+        titanDeck.load(platform);
+        eliteDeck.load(platform);
+        flightDeck.load(platform);
+        rideDeck.load(platform);
+        skillDeck.load(platform);
+        dartDeck.load(platform);
+        utilDeck.load(platform);
+        openDeck.load(platform);
         deal(false);
+    }
+
+    public boolean isPaused() {
+        return paused;
+    }
+
+    /** 建议刷新率：暂停时 0（静止休眠），标题/选关/结算 60Hz，实战全高刷 */
+    public int wantFps(int playFps) {
+        if (paused) return 0;
+        if (phase == TITLE || phase == SELECT || phase == OVER || phase == WON) return 60;
+        if (phase == DUEL && duel != null && duel.act == Duel.RESULT) return 60;
+        return playFps;
     }
 
     public void resize(float w, float left, float right) {
@@ -215,7 +248,16 @@ public final class Skim implements Runner.Events, Course.Host, Mob.Host {
         course.extend(3200);
         hero.begin(-300, 60);
         scape.origin = 40000 * rng.next();
-        if (real || stayBiome >= 0) scape.settle(stayBiome >= 0 ? stayBiome : Biome.MOOR);
+        if (stayBiome >= 0) {
+            scape.settle(stayBiome);
+        } else if (real) {
+            boolean saveBag = !bare && !bossMode;
+            int startPlace = biomeDeck.draw(rng, platform, saveBag);
+            scape.settle(startPlace);
+            openKind = openDeck.draw(rng, platform, saveBag);
+        } else {
+            scape.settle(biomeDeck.peek(rng));
+        }
         dwell = 0;
         if (!bare) body.reset(hero.rig);
         body.gone = 0;
@@ -267,6 +309,7 @@ public final class Skim implements Runner.Events, Course.Host, Mob.Host {
         go(PLAY);
         hud.knowsWard = platform.load("warded") > 0;
         hud.begin(learned);
+        hud.place(Biome.NAMES[scape.here]);
         tune.play(Cue.START, 0);
         platform.haptic(2);
     }
@@ -658,8 +701,8 @@ public final class Skim implements Runner.Events, Course.Host, Mob.Host {
         wasThere = false;
         arriving = 1.3f;
         scape.settle(stayBiome);
-        knack.take(Loot.FAN + rng.below(Loot.SKILLS)); // 开场先揣一样
-        darts.take(Loot.STAR + rng.below(Loot.DARTS));
+        knack.take(pickSkill()); // 开场先揣一样（走洗牌袋，避免反复同一样）
+        darts.take(pickDart());
         knack.energy = 0.4f; // 蚀日得边打边攒
         hud.begin(true);
         tune.play(Cue.START, 0);
@@ -941,13 +984,15 @@ public final class Skim implements Runner.Events, Course.Host, Mob.Host {
         heartGap += dx;
     }
 
-    /** 走够了就换一处天地 */
+    /** 走够了就换一处天地（洗牌袋伪随机，走遍十二景前不重复） */
     private void travel(float dt) {
         if (stayBiome >= 0) return;
         dwell += dt;
         if (dwell > (menu() ? 16 : 46) && !titan.live && scape.next == scape.here && ride.kind < 0 && !soar.on()) {
             dwell = 0;
-            scape.depart(Biome.after(scape.here));
+            boolean saveBag = phase == PLAY && !auto && !bare && !bossMode;
+            int nextPlace = biomeDeck.draw(rng, platform, saveBag, -1, 0f, 1 << scape.here);
+            scape.depart(nextPlace);
             if (phase == PLAY) {
                 hud.place(Biome.NAMES[scape.next]);
                 tune.play(Cue.TRAVEL, scape.next);
@@ -984,37 +1029,57 @@ public final class Skim implements Runner.Events, Course.Host, Mob.Host {
         }
     }
 
-    private int lastTitan = -1, lastMob = -1;
     int wantTitan = -1, wantMob = -1, wantElite = -1;
     private int elites;
 
-    private int lastElite = -1;
-
-    /** 头一个总是戟卫；往后朱阙多半是石狮、剑冢多半是碑傀，别处四位随便来，不连着来同一位 */
-    private int pickElite() {
-        if (wantElite >= 0) return Mob.WARDEN + wantElite;
-        int host = scape.here == Biome.PALACE ? Mob.LION : scape.here == Biome.TOMB ? Mob.STELE : -1;
-        int k = host >= 0 && host != lastElite && rng.next() < 0.75f ? host : elites == 0 ? Mob.WARDEN : Mob.WARDEN + rng.below(Mob.KINDS - Mob.WARDEN);
-        if (k == lastElite) k = Mob.WARDEN + (k - Mob.WARDEN + 1 + rng.below(Mob.KINDS - Mob.WARDEN - 1)) % (Mob.KINDS - Mob.WARDEN);
-        elites++;
-        return lastElite = k;
+    private boolean persistBag() {
+        return !auto && !bare;
     }
 
+    int pickFlight() {
+        return Loot.CRANE + flightDeck.draw(rng, platform, persistBag());
+    }
+
+    int pickRide() {
+        return Loot.FLOCK + rideDeck.draw(rng, platform, persistBag());
+    }
+
+    int pickSkill() {
+        int held = 0;
+        for (int i = 0; i < Knack.SLOTS; i++) {
+            int s = knack.slot[i];
+            if (s >= Loot.FAN && s < Loot.FAN + Loot.SKILLS) held |= 1 << (s - Loot.FAN);
+        }
+        return Loot.FAN + skillDeck.draw(rng, platform, persistBag(), -1, 0f, held);
+    }
+
+    int pickDart() {
+        return Loot.STAR + dartDeck.draw(rng, platform, persistBag());
+    }
+
+    int pickUtil() {
+        int u = utilDeck.draw(rng, platform, persistBag());
+        return u == 0 ? Loot.FEATHER : u == 1 ? Loot.SHELL : Loot.FIREFLY;
+    }
+
+    /** 精英洗牌袋：朱阙偏石狮、剑冢偏碑傀（仅在本轮未见过时生效），四位轮番登场不重复 */
+    private int pickElite() {
+        if (wantElite >= 0) return Mob.WARDEN + wantElite;
+        int host = scape.here == Biome.PALACE ? Mob.LION - Mob.WARDEN : scape.here == Biome.TOMB ? Mob.STELE - Mob.WARDEN : -1;
+        elites++;
+        return Mob.WARDEN + eliteDeck.draw(rng, platform, persistBag(), host, 0.72f, 0);
+    }
+
+    /** BOSS 洗牌袋：朱阙/剑冢主宰未打过时优先，十位 BOSS 轮换打满一轮才重置 */
     private int nextTitan() {
-        // 朱阙和剑冢各有各的主人：到了人家地界上，多半是主人出来
+        if (wantTitan >= 0) return wantTitan;
         int host = scape.here == Biome.PALACE ? Titan.WORM : scape.here == Biome.TOMB ? Titan.DEMON : -1;
-        int k = wantTitan >= 0 ? wantTitan : host >= 0 && host != lastTitan && rng.next() < 0.7f ? host : rng.below(Titan.KINDS);
-        if (k == lastTitan && wantTitan < 0) k = (k + 1 + rng.below(Titan.KINDS - 1)) % Titan.KINDS;
-        lastTitan = k;
-        return k;
+        return titanDeck.draw(rng, platform, persistBag(), host, 0.70f, 0);
     }
 
     private int pickMob() {
         if (wantMob >= 0) return wantMob;
-        int k = rng.below(3);
-        if (k == lastMob) k = (k + 1 + rng.below(2)) % 3;
-        lastMob = k;
-        return k;
+        return mobDeck.draw(rng, platform, false);
     }
 
     Mob mob(int kind) {
@@ -1061,7 +1126,7 @@ public final class Skim implements Runner.Events, Course.Host, Mob.Host {
         return null;
     }
 
-    /** 该给哪样了：先坐骑后技能，血少了偏心一点 */
+    /** 该给哪样了：开局头两样也按跨局洗牌袋轮换（飞兽/坐骑/技能/飞镖），同类内部走独立洗牌袋，血少时照顾补血 */
     @Override
     public int due(float x) {
         if (menu() && !bare) return -1;
@@ -1071,29 +1136,51 @@ public final class Skim implements Runner.Events, Course.Host, Mob.Host {
         if (hearts < HEARTS && (x - heartGap) / v > 20) {
             k = Loot.HEART;
             heartGap = x;
-        } else if ((treats == 0 || (x - flightX) / v > 24) && ride.kind < 0 && !soar.on()) { // 自己飞的几样，开局头一个就是
-            k = Loot.CRANE + rng.below(Loot.FLIGHTS);
-            if (k == lastFlight) k = Loot.CRANE + (k - Loot.CRANE + 1 + rng.below(Loot.FLIGHTS - 1)) % Loot.FLIGHTS;
-            lastFlight = k;
+        } else if (treats == 0) {
+            if (openKind == 0 && ride.kind < 0 && !soar.on()) {
+                k = pickFlight();
+                flightX = x;
+            } else if (openKind == 1 && ride.kind < 0 && !soar.on()) {
+                k = pickRide();
+                rideX0 = x;
+            } else if (openKind == 2) {
+                k = pickSkill();
+                skillX0 = x;
+            } else {
+                k = pickDart();
+                dartX = x;
+            }
+        } else if (treats == 1) {
+            if (openKind == 0) {
+                k = pickSkill();
+                skillX0 = x;
+            } else if (openKind == 1) {
+                k = pickDart();
+                dartX = x;
+            } else if (openKind == 2 && ride.kind < 0 && !soar.on()) {
+                k = pickFlight();
+                flightX = x;
+            } else if (ride.kind < 0 && !soar.on()) {
+                k = pickRide();
+                rideX0 = x;
+            } else {
+                k = pickSkill();
+                skillX0 = x;
+            }
+        } else if ((x - flightX) / v > 24 && ride.kind < 0 && !soar.on()) {
+            k = pickFlight();
             flightX = x;
-        } else if (treats == 1 || (x - rideX0) / v > 27) {
-            k = Loot.FLOCK + rng.below(Loot.RIDES);
-            if (k == lastRide) k = Loot.FLOCK + (k - Loot.FLOCK + 1 + rng.below(Loot.RIDES - 1)) % Loot.RIDES;
-            lastRide = k;
+        } else if ((x - rideX0) / v > 27 && ride.kind < 0 && !soar.on()) {
+            k = pickRide();
             rideX0 = x;
         } else if ((x - skillX0) / v > 14) {
-            k = Loot.FAN + rng.below(Loot.SKILLS);
-            if (k == lastSkill) k = Loot.FAN + (k - Loot.FAN + 1 + rng.below(Loot.SKILLS - 1)) % Loot.SKILLS;
-            lastSkill = k;
+            k = pickSkill();
             skillX0 = x;
         } else if (!darts.armed() && (x - dartX) / v > 18) { // 手里的飞行道具扔完了，再给一样
-            k = Loot.STAR + rng.below(Loot.DARTS);
-            if (k == lastDart) k = Loot.STAR + (k - Loot.STAR + 1 + rng.below(Loot.DARTS - 1)) % Loot.DARTS;
-            lastDart = k;
+            k = pickDart();
             dartX = x;
         } else {
-            float pick = rng.next();
-            k = pick < 0.36f ? Loot.FEATHER : pick < 0.66f ? Loot.SHELL : Loot.FIREFLY;
+            k = pickUtil();
         }
         treats++;
         treatX = x;
@@ -1696,7 +1783,7 @@ public final class Skim implements Runner.Events, Course.Host, Mob.Host {
             scape.flash = 0.5f;
             jolt(1, 3);
             for (int i = 0; i < 10; i++) loot(Loot.GLINT, m.x + 380 + i * 60, m.y + 60 + 60 * M.sin(i * 0.7f));
-            loot(hearts < HEARTS ? Loot.HEART : rng.next() < 0.5f ? Loot.STAR + rng.below(Loot.DARTS) : Loot.FAN + rng.below(Loot.SKILLS), m.x + 700, m.y + 112);
+            loot(hearts < HEARTS ? Loot.HEART : rng.next() < 0.5f ? pickDart() : pickSkill(), m.x + 700, m.y + 112);
         }
         gone(m, true);
     }
@@ -1992,7 +2079,7 @@ public final class Skim implements Runner.Events, Course.Host, Mob.Host {
             float cs = M.cos(roll), sn = M.sin(roll), mx = w / 2, my = h * 0.62f, k = 1 + Math.abs(sn) * 1.8f; // 歪的时候放大一点，四个角才不露底
             g.affine(cs * k, sn * k, -sn * k, cs * k, mx - k * (cs * mx - sn * my), my - k * (sn * mx + cs * my));
         }
-        if (halted) g.openLayer(); // 时停：除了他，整个天地都收进一层里冻住
+        if (halted) g.openLayer(24, false); // 时停：除了他，整个天地都收进一层里冻住
         if (soft > 0.05f) g.openLayer(); // 闪避镜头：远景虚下去
         // 路能爬高几百、沉下几百，远景只跟着挪一点，免得露底
         float lift = camY - 60;
@@ -2047,8 +2134,17 @@ public final class Skim implements Runner.Events, Course.Host, Mob.Host {
         scape.front(g, w, h, scroll, (camY - sole) * 0.9f + chasm + (ride.kind >= 0 || soar.on() ? 200 : 0));
         if (soft > 0.05f) g.closeLayer(soft * 1.6f, 0, null, null); // 贴着镜头的草叶虚得更厉害
         if (halted) {
-            float palmX = ox + (v.sx(knack.tapX, 0) - ox) * z, palmY = oy + (v.sy(knack.tapY, 0) - oy) * z, riftX = ox + (v.sx(hero.x + 30, 0) - ox) * z;
-            g.closeLayer(0, Shaders.HALT, eclipse.lens(ult, 1, palmX, palmY, riftX, chest, z, time), as.noise);
+            float palmX = ox + (v.sx(knack.tapX, 0) - ox) * z, palmY = oy + (v.sy(knack.tapY, 0) - oy) * z;
+            float rx = M.clamp(ox + (v.sx(knack.riftWX, 0) - ox) * z, -w * 0.05f, w * 1.05f);
+            float ry = M.clamp(oy + (v.sy(knack.riftWY, 0) - oy) * z, h * 0.10f, h * 0.90f);
+            float dx = rx - ox, dy = ry - chest;
+            if (!knack.riftLocked || M.hypot(dx, dy) < 48) {
+                dx = 1;
+                dy = -0.22f;
+            } else if (Math.abs(dy) < Math.abs(dx) * 0.14f) {
+                dy = -Math.abs(dx) * 0.18f; // 敌我几乎同高时给一道利落斜斩
+            }
+            g.closeLayer(0, Shaders.HALT, eclipse.lens(ult, palmX, palmY, rx, ry, dx, dy, z, time), as.noise);
             eclipse.shards(g, ult, false);
             g.save();
             zoomBy(g, z);

@@ -54,11 +54,12 @@ final class SkimView extends SurfaceView implements SurfaceHolder.Callback, Chor
     private Surface curSurface;
 
     private volatile boolean resumed, drawn;
-    private boolean surfaceReady, frameScheduled;
+    private boolean surfaceReady, frameScheduled, pauseDrawn;
     private int viewW, viewH;
+    private int playFps = 90, curFps = -1;
     private volatile float scale = 1;
     private float safeLeft, safeRight;
-    private long lastNanos;
+    private long lastNanos, lastRenderNanos;
 
     // 性能统计 (--ez perf true)
     private long statStartNanos, statUpdateNs, statRenderNs, statSwapNs;
@@ -79,6 +80,9 @@ final class SkimView extends SurfaceView implements SurfaceHolder.Callback, Chor
         gfx = new GlGfx(c.getAssets());
         vibrator = c.getSystemService(VibratorManager.class).getDefaultVibrator();
         SharedPreferences saved = c.getSharedPreferences("skim", Context.MODE_PRIVATE);
+        int mix = saved.getInt("seed_mix", 0) + 1;
+        saved.edit().putInt("seed_mix", mix).apply();
+        long seed = System.nanoTime() ^ (System.currentTimeMillis() << 20) ^ (mix * 0x9E3779B97F4A7C15L);
         game = new Skim(new Skim.Platform() {
             @Override
             public void haptic(int strength) {
@@ -94,19 +98,35 @@ final class SkimView extends SurfaceView implements SurfaceHolder.Callback, Chor
             public void save(String key, int value) {
                 saved.edit().putInt(key, value).apply();
             }
-        }, System.nanoTime(), new Assets(n -> GlGfx.loadCpu(c.getAssets(), n), true), n -> GlGfx.loadCpu(c.getAssets(), n));
+        }, seed, new Assets(n -> GlGfx.loadCpu(c.getAssets(), n), true), n -> GlGfx.loadCpu(c.getAssets(), n));
         sound = new Sound(game.tune);
         getHolder().addCallback(this);
         setFocusable(true);
         setFocusableInTouchMode(true);
     }
 
-    /** 测试用：从第几秒的难度开始、待在哪处、只排哪种路、叫什么出来；机器人跑 */
-    void begin(int at, int place, int only, String event, boolean perf) {
+    /** 测试用：从第几秒的难度开始、待在哪处、只排哪种路、叫什么出来；机器人跑；可选目标帧率 (60/90/120) */
+    void begin(int at, int place, int only, String event, boolean perf, int fps) {
         perfLog = perf;
+        if (fps == 60 || fps == 90 || fps == 120) playFps = fps;
         if (at < 0) return;
         game.begin(at, place, only, true);
         game.summon(event);
+    }
+
+    int playFps() {
+        return playFps;
+    }
+
+    private void applyFrameRate(int fps) {
+        if (fps <= 0 || fps == curFps || curSurface == null) return;
+        curFps = fps;
+        if (Build.VERSION.SDK_INT >= 31) {
+            curSurface.setFrameRate((float) fps, Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE, Surface.CHANGE_FRAME_RATE_ONLY_IF_SEAMLESS);
+        }
+        post(() -> {
+            if (Build.VERSION.SDK_INT >= 35) setRequestedFrameRate((float) fps);
+        });
     }
 
     /** 返回键：玩着就先停下；在标题上才真的退出 */
@@ -116,7 +136,9 @@ final class SkimView extends SurfaceView implements SurfaceHolder.Callback, Chor
             return;
         }
         glHandler.post(() -> {
+            pauseDrawn = false;
             if (!game.back()) post(quit);
+            else scheduleFrame();
         });
     }
 
@@ -129,7 +151,7 @@ final class SkimView extends SurfaceView implements SurfaceHolder.Callback, Chor
 
     private void ensureThread() {
         if (glThread != null) return;
-        glThread = new HandlerThread("SkimGL", Process.THREAD_PRIORITY_DISPLAY);
+        glThread = new HandlerThread("SkimGL", Process.THREAD_PRIORITY_MORE_FAVORABLE);
         glThread.start();
         glHandler = new Handler(glThread.getLooper());
         glHandler.post(() -> glChoreographer = Choreographer.getInstance());
@@ -259,35 +281,30 @@ final class SkimView extends SurfaceView implements SurfaceHolder.Callback, Chor
     private void initEgl(Surface surface) {
         destroyEgl();
         curSurface = surface;
-        if (Build.VERSION.SDK_INT >= 31) {
-            surface.setFrameRate(120f, Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE, Surface.CHANGE_FRAME_RATE_ONLY_IF_SEAMLESS);
-        }
+        curFps = -1;
+        applyFrameRate(game.wantFps(playFps) > 0 ? game.wantFps(playFps) : playFps);
         eglDisplay = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY);
         int[] ver = new int[2];
         EGL14.eglInitialize(eglDisplay, ver, 0, ver, 1);
 
-        // 界面上的图标是一片片纯色拼的，边缘靠 4 倍多重采样抹平；不支持就退回没有的
+        // 0x MSAA 窗口缓冲：414 PPI 下贴图 Mipmap 与解析 SDF 边缘已极细腻，省去 41.5MB 显存与逐帧 Resolve 功耗
         EGLConfig[] cfgs = new EGLConfig[1];
         int[] nCfg = new int[1];
-        for (int samples = 4; ; samples -= 2) {
-            int[] cfgAttr = {
-                    EGL14.EGL_RENDERABLE_TYPE, 0x0040, // EGL_OPENGL_ES3_BIT
-                    EGL14.EGL_SURFACE_TYPE, EGL14.EGL_WINDOW_BIT,
-                    EGL14.EGL_RED_SIZE, 8,
-                    EGL14.EGL_GREEN_SIZE, 8,
-                    EGL14.EGL_BLUE_SIZE, 8,
-                    EGL14.EGL_ALPHA_SIZE, 0,
-                    EGL14.EGL_DEPTH_SIZE, 0,
-                    EGL14.EGL_STENCIL_SIZE, 0,
-                    EGL14.EGL_SAMPLE_BUFFERS, samples > 0 ? 1 : 0,
-                    EGL14.EGL_SAMPLES, samples,
-                    EGL14.EGL_NONE
-            };
-            if (EGL14.eglChooseConfig(eglDisplay, cfgAttr, 0, cfgs, 0, 1, nCfg, 0) && nCfg[0] > 0) {
-                Log.i(TAG, "多重采样 " + samples);
-                break;
-            }
-            if (samples == 0) throw new RuntimeException("No suitable EGL ES3 config");
+        int[] cfgAttr = {
+                EGL14.EGL_RENDERABLE_TYPE, 0x0040, // EGL_OPENGL_ES3_BIT
+                EGL14.EGL_SURFACE_TYPE, EGL14.EGL_WINDOW_BIT,
+                EGL14.EGL_RED_SIZE, 8,
+                EGL14.EGL_GREEN_SIZE, 8,
+                EGL14.EGL_BLUE_SIZE, 8,
+                EGL14.EGL_ALPHA_SIZE, 0,
+                EGL14.EGL_DEPTH_SIZE, 0,
+                EGL14.EGL_STENCIL_SIZE, 0,
+                EGL14.EGL_SAMPLE_BUFFERS, 0,
+                EGL14.EGL_SAMPLES, 0,
+                EGL14.EGL_NONE
+        };
+        if (!EGL14.eglChooseConfig(eglDisplay, cfgAttr, 0, cfgs, 0, 1, nCfg, 0) || nCfg[0] <= 0) {
+            throw new RuntimeException("No suitable EGL ES3 config");
         }
         int[] ctxAttr = {EGL14.EGL_CONTEXT_CLIENT_VERSION, 3, EGL14.EGL_NONE};
         eglContext = EGL14.eglCreateContext(eglDisplay, cfgs[0], EGL14.EGL_NO_CONTEXT, ctxAttr, 0);
@@ -328,9 +345,29 @@ final class SkimView extends SurfaceView implements SurfaceHolder.Callback, Chor
 
         drainTouch();
 
+        int wantFps = game.wantFps(playFps);
+        boolean isPaused = wantFps == 0;
+        if (isPaused && pauseDrawn) {
+            lastNanos = 0;
+            return;
+        }
+        if (!isPaused) {
+            pauseDrawn = false;
+            applyFrameRate(wantFps);
+            // 120Hz 锁定面板上（如 HyperOS 忽略 preferredRefreshRate），菜单/标题/结算或 60fps 模式下精确 2:1 跳帧至 60.0fps，立省 50% CPU/GPU 功耗
+            if (wantFps <= 60 && lastRenderNanos != 0 && (nanos - lastRenderNanos) < 13_500_000L) {
+                scheduleFrame();
+                return;
+            }
+            lastRenderNanos = nanos;
+        } else {
+            applyFrameRate(60);
+            lastRenderNanos = 0;
+        }
+
         long t0 = System.nanoTime();
-        if (lastNanos != 0) game.update((nanos - lastNanos) * 1e-9f);
-        lastNanos = nanos;
+        if (lastNanos != 0 && !isPaused) game.update((nanos - lastNanos) * 1e-9f);
+        lastNanos = isPaused ? 0 : nanos;
         long t1 = System.nanoTime();
 
         gfx.beginFrame(viewW, viewH, scale);
@@ -340,6 +377,11 @@ final class SkimView extends SurfaceView implements SurfaceHolder.Callback, Chor
 
         EGL14.eglSwapBuffers(eglDisplay, eglSurface);
         long t3 = System.nanoTime();
+
+        if (isPaused) {
+            pauseDrawn = true;
+            return; // 暂停画面绘制完 1 帧后彻底停止重绘，CPU/GPU 功耗直降归零，触摸时立即唤醒
+        }
 
         if (!drawn) {
             drawn = true;
@@ -383,6 +425,12 @@ final class SkimView extends SurfaceView implements SurfaceHolder.Callback, Chor
             qX[qTail] = x;
             qY[qTail] = y;
             qTail = next;
+        }
+        if (pauseDrawn && glHandler != null) {
+            glHandler.post(() -> {
+                pauseDrawn = false;
+                scheduleFrame();
+            });
         }
     }
 

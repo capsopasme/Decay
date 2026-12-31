@@ -42,6 +42,9 @@ final class Duel implements Hero.Events, Combat.Hooks {
     private float focusX, focusY;
     private float quake = -1, quakeX, quakeY;
     private float lamp, tapX, tapY;
+    /** 蚀日时空裂痕锁定的敌方坐标（世界真实坐标） */
+    private float riftRealX, riftRealY;
+    private boolean riftLocked;
     private static final float U = Rig.S / 0.84f;
     private int moveName;
     private String shownName = "";
@@ -652,6 +655,7 @@ final class Duel implements Hero.Events, Combat.Hooks {
                 tapX = hero.rig.x(Rig.HAND_N) - hero.rig.oblX * hero.rig.z(Rig.HAND_N);
                 tapY = hero.rig.y(Rig.HAND_N) - Rig.OBL_Y * hero.rig.z(Rig.HAND_N);
             }
+            if (ult < Eclipse.DRAW) pickRiftTarget();
         }
         folding(dt);
         boolean bound = still();
@@ -1783,17 +1787,91 @@ final class Duel implements Hero.Events, Combat.Hooks {
         skim.haptic(1);
     }
 
+    private float lockSimX, lockSimY;
+    private Foe lockFoe;
+
+    /**
+     * 芥子战 1、2 技能智能索敌：只要目标在施法朝向（前方）且距离合法，即锁定其位置（优先本体，其次连珠伸手/小怪/可击飞弹珠与陀螺）。
+     * 捉迷藏隐藏期间不泄露真身。
+     */
+    private boolean smartLock(float maxDx, float maxDy, float maxDist) {
+        lockFoe = null;
+        int s = world.side;
+        float hx = hero.x, hy = hero.y + 96 * U;
+        float best = 1e9f;
+        boolean found = false;
+
+        // 1. 优先锁定场上存活的敌方实体（含芥子本体 Foe.CORE）
+        for (Foe d : combat.foes) {
+            if (!d.alive) continue;
+            float tx = d.x, ty = d.y + d.mid();
+            float dx = tx - hx, dy = ty - hy, dist = M.hypot(dx, dy);
+            if (dx < -40f || dx > maxDx || Math.abs(dy) > maxDy || dist > maxDist) continue;
+            float score = dist - (d.kind == Foe.CORE ? 320f : 0f);
+            if (score < best) {
+                best = score;
+                lockFoe = d;
+                lockSimX = tx;
+                lockSimY = ty;
+                found = true;
+            }
+        }
+        if (found) return true;
+
+        // 2. 连珠伸手：锁定从门洞伸出的手
+        if (kid.act == Kid.PAIR && kid.holeB.open > 0.5f) {
+            float tx = kid.holeB.x * s, ty = kid.holeB.y;
+            float dx = tx - hx, dy = ty - hy, dist = M.hypot(dx, dy);
+            if (dx >= -40f && dx <= maxDx && Math.abs(dy) <= maxDy && dist <= maxDist) {
+                lockSimX = tx;
+                lockSimY = ty;
+                return true;
+            }
+        }
+
+        // 3. 敌方飞行弹珠与旋转陀螺（可借 1/2 技能回击打飞）
+        for (Kid.Orb o : kid.orbs) {
+            if (!o.live || o.mine) continue;
+            float tx = o.x * s, ty = o.y;
+            float dx = tx - hx, dy = ty - hy, dist = M.hypot(dx, dy);
+            if (dx < -20f || dx > maxDx || Math.abs(dy) > maxDy || dist > maxDist) continue;
+            if (dist < best) {
+                best = dist;
+                lockSimX = tx;
+                lockSimY = ty;
+                found = true;
+            }
+        }
+        for (Kid.Toy o : kid.toys) {
+            if (!o.live || o.kind != Kid.TOP || o.mine) continue;
+            float tx = o.x * s, ty = o.y + 42f;
+            float dx = tx - hx, dy = ty - hy, dist = M.hypot(dx, dy);
+            if (dx < -20f || dx > maxDx || Math.abs(dy) > maxDy || dist > maxDist) continue;
+            if (dist < best) {
+                best = dist;
+                lockSimX = tx;
+                lockSimY = ty;
+                found = true;
+            }
+        }
+        return found;
+    }
+
     @Override
     public void released(int skill) {
         combat.cool[skill] = Combat.COOLDOWN[skill];
         cue(Cue.SKILL, skill);
         surge(1, skill == 2 ? -650 : -480, skill == 2 ? 420 : 100);
         if (skill == 0) {
-            combat.throwHat(hero.x, hero.y, hero.vx, world);
+            boolean locked = smartLock(860f, 620f, 920f);
+            combat.throwHat(hero.x, hero.y, hero.vx, world, lockFoe, lockSimX, lockSimY, locked);
+            if (locked) motes.ring(lockSimX * world.side, lockSimY, 118, 0.22f, 4.5f, 0, 0xE0DCC4FF);
             body.hatAway = true;
             kick(7, 0);
         } else if (skill == 1) {
-            combat.devour(hero.x, hero.y, hero.vx);
+            boolean locked = smartLock(1180f, 680f, 1260f);
+            combat.devour(hero.x, hero.y, hero.vx, lockFoe, lockSimX, lockSimY, locked);
+            if (locked) motes.ring(lockSimX * world.side, lockSimY, 134, 0.24f, 5.0f, 0, 0xE0C8A0FF);
             fx.burst(hero.x + 44, hero.y + 98, 12, 260, 18, 0.7f);
             body.burst(hero.x + 40, hero.y + 100, 26, 44, 44, 0.9f);
             shake(0.42f);
@@ -1821,6 +1899,8 @@ final class Duel implements Hero.Events, Combat.Hooks {
     @Override
     public void eclipsed() {
         rite = 0;
+        riftLocked = false;
+        pickRiftTarget();
         cue(Cue.RITE, 0);
         surge(0.7f, -160, 520);
         fx.kickOff(hero.x, hero.y + 6);
@@ -1829,17 +1909,53 @@ final class Duel implements Hero.Events, Combat.Hooks {
         skim.haptic(2);
     }
 
-    /** 蚀日的几拍：三印、一点、涟漪漫过、崩开、合拢、时间流动。震动、模糊、推拉都挂在拍子上 */
+    /** 芥子战里按敌人实时位置决定时空裂痕坐标（优先芥子本体，其次连珠伸手/场上敌方） */
+    private void pickRiftTarget() {
+        if (kid.open()) {
+            riftRealX = kid.x;
+            riftRealY = kid.y + 74;
+            riftLocked = true;
+            return;
+        }
+        if (kid.act == Kid.PAIR && kid.holeB.open > 0.5f) {
+            riftRealX = kid.holeB.x;
+            riftRealY = kid.holeB.y;
+            riftLocked = true;
+            return;
+        }
+        Foe bestF = null;
+        float best = 1e9f;
+        for (Foe d : combat.foes) {
+            if (!d.alive) continue;
+            float dist = M.hypot(d.x - hero.x, d.y + d.mid() - (hero.y + 76));
+            if (dist < best) {
+                best = dist;
+                bestF = d;
+            }
+        }
+        if (bestF != null) {
+            riftRealX = bestF.x * world.side;
+            riftRealY = bestF.y + bestF.mid();
+            riftLocked = true;
+            return;
+        }
+        riftRealX = (hero.x + 280) * world.side;
+        riftRealY = hero.y + 92;
+        riftLocked = false;
+    }
+
+    /** 蚀日的几拍：三印、一点、水波由慢到快轰出、崩开、闭合坍缩、终段爆破与余震 */
     private void rites(float t) {
-        // 涟漪越快，地动得越厉害；裂隙崩开之后余震渐渐平息；合拢前又隆隆地起来
+        // 水波前段轻缓，后段剧烈加速推向边缘
         float swell = M.clamp((t - Eclipse.STOP) / Eclipse.SPREAD, 0, 1);
-        if (swell > 0.1f && swell < 1) {
-            rumble(0.18f + 0.62f * swell * swell);
-            lens.rush(0.045f * swell * swell);
+        if (swell > 0.25f && swell < 1) {
+            float accel = swell * swell * swell;
+            rumble(0.10f + 0.85f * accel);
+            lens.rush(0.095f * accel);
         }
         if (t > Eclipse.TEAR && t < Eclipse.SHUT) rumble(0.62f * (float) Math.exp(-3.0f * (t - Eclipse.TEAR)));
         float shut = M.clamp((t - Eclipse.SHUT) / Eclipse.CLOSE, 0, 1);
-        if (shut > 0 && shut < 1) rumble(0.2f + 0.45f * shut * shut);
+        if (shut > 0 && shut < 1) rumble(0.2f + 0.52f * shut * shut);
         if (rite < 3 && t >= Eclipse.SEALS[rite]) {
             rite++;
             surge(0.22f, 0, 120);
@@ -1847,19 +1963,22 @@ final class Duel implements Hero.Events, Combat.Hooks {
             punch(0.05f);
             lens.blink(3.4f);
             skim.haptic(1);
-        } else if (rite == 3 && t >= Eclipse.STOP) { // 一指点破：极轻的一下，之后才地动山摇
+        } else if (rite == 3 && t >= Eclipse.STOP) { // 一指点破水面：轻起涟漪
             rite++;
-            surge(0.30f, -160, 60);
-            lens.split(3);
-            punch(0.10f);
+            surge(0.24f, -120, 45);
+            lens.split(2.5f);
+            punch(0.07f);
             skim.haptic(1);
-        } else if (rite == 4 && t >= Eclipse.STOP + Eclipse.SPREAD * 0.93f) { // 涟漪撞上画面的边
+        } else if (rite == 4 && t >= Eclipse.STOP + Eclipse.SPREAD * 0.88f) { // 水波高速冲击边缘
             rite++;
-            surge(1, -1000, 200);
-            lens.split(9);
-            lens.rush(0.13f);
-            shake(0.95f);
-            kick(-16, 5);
+            cue(Cue.SHOCK, 0);
+            surge(1, -1220, 240);
+            lens.still(0.025f);
+            lens.split(12);
+            lens.rush(0.16f);
+            shake(1.0f);
+            punch(0.12f);
+            kick(-18, 6);
             skim.haptic(3);
         } else if (rite == 5 && t >= Eclipse.DRAW) {
             rite++;
@@ -1880,16 +1999,26 @@ final class Duel implements Hero.Events, Combat.Hooks {
         } else if (rite == 7 && t >= Eclipse.SHUT) {
             rite++;
             lens.blink(3);
-        } else if (rite == 8 && t >= Eclipse.SHUT + Eclipse.CLOSE - 0.02f) { // 合拢：一声闷响
+        } else if (rite == 8 && t >= Eclipse.SHUT + Eclipse.CLOSE - 0.02f) { // 合拢坍缩：向缝内急吸蓄爆
             rite++;
-            surge(0.6f, 420, 60);
-            lens.rush(-0.16f);
-            lens.split(13);
-            lens.smear(-90, 18);
-            shake(0.92f);
-            punch(0.08f);
-            kick(8, -16);
+            cue(Cue.SHOCK, 0);
+            surge(0.75f, 520, 80);
+            lens.still(0.048f);
+            lens.rush(-0.20f);
+            lens.split(12);
+            lens.smear(-105, 22);
+            shake(0.95f);
+            punch(0.11f);
+            kick(10, -18);
             skim.haptic(3);
+        } else if (rite == 9 && t >= Eclipse.FLOW + 0.14f) { // 终段二次余震
+            rite++;
+            lens.wave(riftRealX, riftRealY, 460, 40);
+            lens.split(9);
+            lens.rush(0.09f);
+            shake(0.68f);
+            motes.ring(riftRealX, riftRealY, 520, 0.46f, 20, 0, 0xFFD8C2FF);
+            skim.haptic(2);
         }
     }
 
@@ -2075,12 +2204,23 @@ final class Duel implements Hero.Events, Combat.Hooks {
 
     @Override
     public void cleaved() {
-        surge(1, -760, 260);
-        lens.split(10);
-        lens.rush(0.12f);
-        shake(0.8f);
-        kick(0, 14);
-        fx.ring(hero.x, hero.y, 300);
+        surge(1, -1280, 320);
+        shine(1.6f, 0.8f, -0.5f);
+        lens.still(0.06f);
+        lens.wave(riftRealX, riftRealY, 640, 72);
+        lens.split(18);
+        lens.rush(0.22f);
+        lens.smear(-135 * world.side, 32);
+        shake(1.0f);
+        punch(0.14f);
+        kick(-14, 22);
+        fx.ring(riftRealX * world.side, riftRealY, 420);
+        motes.ring(riftRealX, riftRealY, 680, 0.60f, 30, 0, 0xFFF2E8FF);
+        motes.ring(riftRealX, riftRealY, 420, 0.42f, 16, 0, 0xFFA478FF);
+        motes.burst(Motes.CHIP, riftRealX, riftRealY, 26, 840, 240, 11, 0.70f, 0xFFF6F0FF, 0xFF8A5CFF);
+        motes.burst(Motes.SPARK, riftRealX, riftRealY, 24, 960, 160, 7, 0.50f, 0xFFFFFFFF, 0xFFC098FF);
+        cue(Cue.VOID, 1);
+        cue(Cue.KILL, 1);
         skim.haptic(3);
     }
 
@@ -2152,7 +2292,7 @@ final class Duel implements Hero.Events, Combat.Hooks {
             g.save();
         }
         float tilt = roll + (2.4f * trauma * trauma * (M.noise(time * 23 + 37) - 0.5f)) * M.DEG, c = M.cos(tilt), s = M.sin(tilt), k0 = 1 + 0.30f * Math.abs(s), mx = w / 2, my = h * 0.62f;
-        if (halted) g.openLayer();
+        if (halted) g.openLayer(24, false);
         boolean soft = Lens.soft(lens.back);
         if (soft) g.openLayer(Gfx.LAYER_PAD, false);
         yard.sky(g, mesh, w, h, camX, camY, z, night); // 天不跟着歪：歪的是他手里的院子
@@ -2195,8 +2335,17 @@ final class Duel implements Hero.Events, Combat.Hooks {
         g.restore();
         g.restore();
         if (halted) {
-            float palmX = px(tapX * side), palmY = py(tapY), riftX = px((hero.x + 30) * side);
-            g.closeLayer(0, Shaders.HALT, eclipse.lens(ult, side, palmX, palmY, riftX, Y, z, time), as.noise);
+            float palmX = px(tapX * side), palmY = py(tapY);
+            float rx = M.clamp(px(riftRealX), -w * 0.05f, w * 1.05f);
+            float ry = M.clamp(py(riftRealY), h * 0.10f, h * 0.90f);
+            float dx = rx - X, dy = ry - Y;
+            if (!riftLocked || M.hypot(dx, dy) < 48) {
+                dx = side;
+                dy = -0.22f;
+            } else if (Math.abs(dy) < Math.abs(dx) * 0.14f) {
+                dy = -Math.abs(dx) * 0.18f;
+            }
+            g.closeLayer(0, Shaders.HALT, eclipse.lens(ult, palmX, palmY, rx, ry, dx, dy, z, time), as.noise);
             eclipse.shards(g, ult, false);
             g.save();
             zoomTo(g);

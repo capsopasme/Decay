@@ -34,6 +34,9 @@ final class Course {
     /** 只排这一种（看画面、测试用） */
     int only = -1;
     private int last = -1, before = -1, count, lastForm = -1, prevForm = -1, lastStyle = -1, prevStyle = -1;
+    private final Deck segDeck = new Deck(KINDS, null);
+    private final Deck formDeck = new Deck(ALL - PLUNGE, null);
+    private final Deck styleDeck = new Deck(Strata.CAVE, null);
     private float sinceMob, sinceElite, sinceBoss, sinceForm, laid;
     /** 路的高低基准（见 {@link #band}）；地貌换到哪儿了 */
     float level;
@@ -56,6 +59,9 @@ final class Course {
         level = 0;
         last = before = -1;
         lastForm = prevForm = lastStyle = prevStyle = -1;
+        segDeck.reset();
+        formDeck.reset();
+        styleDeck.reset();
         count = 0;
         sinceMob = sinceElite = sinceBoss = laid = sinceForm = 0;
         dressed = x0 + 1100;
@@ -260,31 +266,25 @@ final class Course {
             form(nextForm());
             return;
         }
-        float sum = 0;
-        for (int i = 0; i < KINDS; i++) if (open(i)) sum += WEIGHT[i];
-        float pick = rng.next() * sum;
-        int k = 0;
-        for (int i = 0; i < KINDS; i++) {
-            if (!open(i)) continue;
-            pick -= WEIGHT[i];
-            k = i;
-            if (pick <= 0) break;
-        }
+        int openMask = 0;
+        for (int i = 0; i < KINDS; i++) if (open(i)) openMask |= 1 << i;
+        int k = segDeck.drawWeighted(rng, WEIGHT, openMask);
         before = last;
         last = k;
         lay(k);
         roll(M.lerp(0.55f, 0.30f, Math.min(1, heat)), 30);
     }
 
-    /** 下一个大地势：太高了就往下走，太低了就往上爬，别老是同一样 */
+    /** 下一个大地势：太高了就往下走，太低了就往上爬，局内洗牌袋保证五种大地势轮流出现 */
     private int nextForm() {
-        int k;
-        do {
-            k = PLUNGE + rng.below(ALL - PLUNGE);
-        } while (k == lastForm || k == prevForm || k == CLIMB && level > 700 || (k == PLUNGE || k == LEAP) && level < -500);
-        if (level > 900) k = lastForm == PLUNGE ? LEAP : PLUNGE;
-        if (level < -700) k = CLIMB;
-        return k;
+        if (level > 900) return lastForm == PLUNGE ? LEAP : PLUNGE;
+        if (level < -700) return CLIMB;
+        int forbid = 0;
+        if (lastForm >= PLUNGE) forbid |= 1 << (lastForm - PLUNGE);
+        if (prevForm >= PLUNGE) forbid |= 1 << (prevForm - PLUNGE);
+        if (level > 700) forbid |= 1 << (CLIMB - PLUNGE);
+        if (level < -500) forbid |= (1 << (PLUNGE - PLUNGE)) | (1 << (LEAP - PLUNGE));
+        return PLUNGE + formDeck.draw(rng, null, false, -1, 0f, forbid);
     }
 
     private void form(int k) {
@@ -294,14 +294,14 @@ final class Course {
         roll(0.6f, 30);
     }
 
-    /** 到了该换地貌的地方：往前铺一段新的 */
+    /** 到了该换地貌的地方：往前铺一段新的（洗牌袋伪随机轮换地貌纹理） */
     private void dress() {
         if (x < dressed || count < 1 || stage || arena) return; // 打首领的场子保持清爽
         float len = s(r(4.5f, 8));
-        int style;
-        do {
-            style = rng.below(Strata.CAVE); // 幽洞只跟着幽洞那个大地势走
-        } while (style == lastStyle || style == prevStyle);
+        int forbid = 0;
+        if (lastStyle >= 0) forbid |= 1 << lastStyle;
+        if (prevStyle >= 0) forbid |= 1 << prevStyle;
+        int style = styleDeck.draw(rng, null, false, -1, 0f, forbid);
         prevStyle = lastStyle;
         lastStyle = style;
         road.patch(x, x + len, style, rng.next());

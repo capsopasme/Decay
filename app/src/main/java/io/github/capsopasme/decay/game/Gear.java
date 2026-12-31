@@ -72,33 +72,62 @@ final class Gear {
         m.end();
     }
 
-    /** 扎在路上的先画，根脚让草皮盖住；路画得有进深的那两处反过来，后画，脚下再堆一圈碎石、积雪 */
+    /** 扎在路上的先画，根脚让草皮盖住（分批合批：光池 -> 底晕 -> 晶簇网格 -> 亮芯） */
     void gates(Gfx g, View v, float left, float right) {
         Mesh m = game.mesh;
         float beat = 0.82f + 0.18f * M.sin(game.worldTime * 4.2f);
+        boolean any = false;
+        for (Peril p : game.perils) {
+            if (!p.live || p.kind != Peril.THORN && p.kind != Peril.GATE || p.kind == Peril.GATE && p.note == 1) continue;
+            float x = v.sx(p.x, 0);
+            if (x < left - 220 || x > right + 220) continue;
+            any = true;
+            if (p.kind == Peril.THORN) pool(g, v, p.x, p.y + 8, Peril.THORN_W[p.note] * 0.7f + 62, M.alpha(0xFFFF2A40, 0.55f * beat));
+        }
+        if (!any) return;
+        for (Peril p : game.perils) {
+            if (!p.live || p.kind != Peril.THORN && p.kind != Peril.GATE || p.kind == Peril.GATE && p.note == 1) continue;
+            float x = v.sx(p.x, 0), y = v.sy(p.y, 0);
+            if (x < left - 220 || x > right + 220) continue;
+            if (p.kind == Peril.THORN) {
+                float h = Peril.THORN_H[p.note];
+                g.glow(x, y - h * 0.4f, Math.max(Peril.THORN_W[p.note] + 46, h * 0.72f), M.alpha(Gem.RUBY[6], 0.85f * beat), false);
+            } else {
+                g.glow(x, y - 210, 210, M.alpha(Gem.RUBY[6], 0.8f * beat), false);
+            }
+        }
+        m.begin(g);
+        float rootOff = game.scape.deep() ? 5 : 14;
         for (Peril p : game.perils) {
             if (!p.live || p.kind != Peril.THORN && p.kind != Peril.GATE || p.kind == Peril.GATE && p.note == 1) continue;
             float x = v.sx(p.x, 0), y = v.sy(p.y, 0);
             if (x < left - 220 || x > right + 220) continue;
             int seed = (int) (p.seed * 997);
             if (p.kind == Peril.THORN) {
-                float h = Peril.THORN_H[p.note];
-                pool(g, v, p.x, p.y + 8, Peril.THORN_W[p.note] * 0.7f + 62, M.alpha(0xFFFF2A40, 0.55f * beat));
-                g.glow(x, y - h * 0.4f, Math.max(Peril.THORN_W[p.note] + 46, h * 0.72f), M.alpha(Gem.RUBY[6], 0.85f * beat), false);
-                grow(g, m, x, y, p.note, seed, 1);
-                g.glow(x, y - h * 0.28f, h * 0.34f, M.alpha(0xFFFF5060, 0.34f * beat), true);
-                continue;
+                int n = cluster(p.note, seed, Peril.THORN_H[p.note]);
+                float root = y + rootOff;
+                for (int pass = 0; pass < 2; pass++) for (int k = 0; k < n; k++) {
+                    float bx = x + cx[k], tx = bx + cl[k], ty = y - ch[k];
+                    if (pass == 0) Gem.edge(m, bx, root, tx, ty, cw[k], false, seed + k, Gem.RUBY[0], 3.4f);
+                    else Gem.crystal(m, bx, root, tx, ty, cw[k], false, seed + k, Gem.RUBY);
+                }
+            } else {
+                for (int pass = 0; pass < 3; pass++) for (int k = 0; k < 5; k++) {
+                    int i = k == 4 ? 0 : k < 2 ? (k == 0 ? -2 : 2) : k == 2 ? -1 : 1;
+                    float h = M.hash(seed + k * 7), px = x + i * 37 + 6 * (h - 0.5f), bob = 4 * M.sin(game.worldTime * 1.7f + k * 1.9f), low = y - Peril.GATE_LOW - 7 - (i == 0 ? 0 : 8 + 16 * Math.abs(i) + 26 * h) + bob, top = y - Peril.GATE_TOP + (i == 0 ? 6 : 20 + 26 * Math.abs(i) + 60 * M.hash(seed + k)) + bob, w = i == 0 ? 24 : 13 + 7 * h;
+                    if (pass == 0) m.line(px, top, px, top - 420, 2.4f, 0.6f, 0xD0FFD0C8, 0x00FFD0C8);
+                    else if (pass == 1) Gem.edge(m, px, top, px, low, w, true, seed + k, Gem.RUBY[0], 3.4f);
+                    else Gem.crystal(m, px, top, px, low, w, true, seed + k, Gem.RUBY);
+                }
             }
-            g.glow(x, y - 210, 210, M.alpha(Gem.RUBY[6], 0.8f * beat), false);
-            m.begin(g);
-            for (int pass = 0; pass < 3; pass++) for (int k = 0; k < 5; k++) { // 一帘倒挂的长晶，悬在一根根光丝上
-                int i = k == 4 ? 0 : k < 2 ? (k == 0 ? -2 : 2) : k == 2 ? -1 : 1;
-                float h = M.hash(seed + k * 7), px = x + i * 37 + 6 * (h - 0.5f), bob = 4 * M.sin(game.worldTime * 1.7f + k * 1.9f), low = y - Peril.GATE_LOW - 7 - (i == 0 ? 0 : 8 + 16 * Math.abs(i) + 26 * h) + bob, top = y - Peril.GATE_TOP + (i == 0 ? 6 : 20 + 26 * Math.abs(i) + 60 * M.hash(seed + k)) + bob, w = i == 0 ? 24 : 13 + 7 * h;
-                if (pass == 0) m.line(px, top, px, top - 420, 2.4f, 0.6f, 0xD0FFD0C8, 0x00FFD0C8);
-                else if (pass == 1) Gem.edge(m, px, top, px, low, w, true, seed + k, Gem.RUBY[0], 3.4f);
-                else Gem.crystal(m, px, top, px, low, w, true, seed + k, Gem.RUBY);
-            }
-            m.end();
+        }
+        m.end();
+        for (Peril p : game.perils) {
+            if (!p.live || p.kind != Peril.THORN) continue;
+            float x = v.sx(p.x, 0), y = v.sy(p.y, 0);
+            if (x < left - 220 || x > right + 220) continue;
+            float h = Peril.THORN_H[p.note];
+            g.glow(x, y - h * 0.28f, h * 0.34f, M.alpha(0xFFFF5060, 0.34f * beat), true);
         }
         if (game.scape.deep()) for (Peril p : game.perils) {
             if (!p.live || p.kind != Peril.THORN) continue;
@@ -1243,29 +1272,44 @@ final class Gear {
 
     void loots(Gfx g, View v, float left, float right) {
         Mesh m = game.mesh;
+        boolean anyGlint = false;
         for (Loot o : game.loots) {
             if (!o.live || o.kind != Loot.GLINT) continue;
-            float x = v.sx(o.x, 0), y = v.sy(o.y, 0) + 4 * M.sin(game.time * 3 + o.x * 0.01f);
+            float x = v.sx(o.x, 0);
             if (x < left - 40 || x > right + 40) continue;
+            anyGlint = true;
             pool(g, v, o.x, o.y, 58, 0x60FFB030);
-            g.glow(x, y, 56, M.alpha(Gem.GOLD[6], 0.8f), false);
-            g.glow(x, y, 30, 0x70FFB428, true);
         }
-        m.begin(g);
-        for (Loot o : game.loots) {
-            if (!o.live || o.kind != Loot.GLINT) continue;
-            float x = v.sx(o.x, 0), y = v.sy(o.y, 0) + 4 * M.sin(game.time * 3 + o.x * 0.01f), a = game.time * 2.2f + o.x * 0.011f;
-            if (x < left - 40 || x > right + 40) continue;
-            Gem.coin(m, x, y, 22, a, Gem.GOLD);
-            float tw = (game.time * 0.8f + o.seed * 3) % 2.2f; // 隔一阵闪一下
-            if (tw < 0.4f) Gem.twinkle(m, x - 5, y - 9, 19 * M.sin(M.PI * tw / 0.4f), 0.3f, 0xFFFFFFFF);
-        }
-        m.end();
-        for (Loot o : game.loots) { // 晶面上最亮的那一点
-            if (!o.live || o.kind != Loot.GLINT) continue;
-            float x = v.sx(o.x, 0), y = v.sy(o.y, 0) + 4 * M.sin(game.time * 3 + o.x * 0.01f);
-            if (x < left - 40 || x > right + 40) continue;
-            g.glow(x - 3, y - 5, 9, M.alpha(0xFFFFF4C8, 0.55f + 0.3f * M.sin(game.time * 4 + o.seed * 7)), true);
+        if (anyGlint) {
+            int gCol = M.alpha(Gem.GOLD[6], 0.8f);
+            for (Loot o : game.loots) {
+                if (!o.live || o.kind != Loot.GLINT) continue;
+                float x = v.sx(o.x, 0);
+                if (x < left - 40 || x > right + 40) continue;
+                g.glow(x, v.sy(o.y, 0) + 4 * M.sin(game.time * 3 + o.x * 0.01f), 56, gCol, false);
+            }
+            for (Loot o : game.loots) {
+                if (!o.live || o.kind != Loot.GLINT) continue;
+                float x = v.sx(o.x, 0);
+                if (x < left - 40 || x > right + 40) continue;
+                g.glow(x, v.sy(o.y, 0) + 4 * M.sin(game.time * 3 + o.x * 0.01f), 30, 0x70FFB428, true);
+            }
+            m.begin(g);
+            for (Loot o : game.loots) {
+                if (!o.live || o.kind != Loot.GLINT) continue;
+                float x = v.sx(o.x, 0), y = v.sy(o.y, 0) + 4 * M.sin(game.time * 3 + o.x * 0.01f), a = game.time * 2.2f + o.x * 0.011f;
+                if (x < left - 40 || x > right + 40) continue;
+                Gem.coin(m, x, y, 22, a, Gem.GOLD);
+                float tw = (game.time * 0.8f + o.seed * 3) % 2.2f; // 隔一阵闪一下
+                if (tw < 0.4f) Gem.twinkle(m, x - 5, y - 9, 19 * M.sin(M.PI * tw / 0.4f), 0.3f, 0xFFFFFFFF);
+            }
+            m.end();
+            for (Loot o : game.loots) { // 晶面上最亮的那一点
+                if (!o.live || o.kind != Loot.GLINT) continue;
+                float x = v.sx(o.x, 0), y = v.sy(o.y, 0) + 4 * M.sin(game.time * 3 + o.x * 0.01f);
+                if (x < left - 40 || x > right + 40) continue;
+                g.glow(x - 3, y - 5, 9, M.alpha(0xFFFFF4C8, 0.55f + 0.3f * M.sin(game.time * 4 + o.seed * 7)), true);
+            }
         }
         for (Loot o : game.loots) {
             if (!o.live || o.kind == Loot.GLINT) continue;
@@ -1393,7 +1437,7 @@ final class Gear {
                 m.line(-15, 19, 2, -5, 2, 1, c, c);
                 break;
             case Loot.SHELL:
-                m.shape(new float[]{0, -17, 14, -11, 13, 5, 0, 18, -13, 5, -14, -11}, 1, c, c);
+                m.shape(SHELL_POLY, 1, c, c);
                 break;
             case Loot.HEART:
                 m.disc(-6.4f, -5, 8.4f, c);
@@ -1529,6 +1573,8 @@ final class Gear {
         }
         m.pop();
     }
+
+    private static final float[] SHELL_POLY = {0, -17, 14, -11, 13, 5, 0, 18, -13, 5, -14, -11};
 
     private static void bird(Mesh m, float x, float y, float k, int c) {
         m.bend(x, y + 3 * k, x - 7 * k, y - 9 * k, x - 15 * k, y - 3 * k, 5 * k, 0.6f, c);

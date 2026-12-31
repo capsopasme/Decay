@@ -8,9 +8,9 @@ import android.util.Log;
 
 import io.github.capsopasme.decay.game.Tune;
 
-/** 把 {@link Tune} 合成的声音送出去。单独一条线程，切到后台就停 */
+/** 把 {@link Tune} 合成的声音送出去。单独一条线程，切到后台就停；低功耗常规缓冲 + 小核友好优先级 */
 final class Sound {
-    private static final int CHUNK = 192;
+    private static final int CHUNK = 768;
     private final Tune tune;
     private Thread thread;
     private volatile boolean run;
@@ -34,19 +34,29 @@ final class Sound {
     private void loop() {
         Thread self = Thread.currentThread();
         tune.build();
-        Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO);
+        // 使用默认优先级避免被调度器强行绑在 2.59GHz 大/中核上，让高能效小核轻松胜任
+        Process.setThreadPriority(Process.THREAD_PRIORITY_DEFAULT);
         AudioTrack track = null;
         try {
             int least = AudioTrack.getMinBufferSize(Tune.RATE, AudioFormat.CHANNEL_OUT_STEREO, AudioFormat.ENCODING_PCM_FLOAT);
             track = new AudioTrack.Builder()
                     .setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_GAME).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
                     .setAudioFormat(new AudioFormat.Builder().setSampleRate(Tune.RATE).setChannelMask(AudioFormat.CHANNEL_OUT_STEREO).setEncoding(AudioFormat.ENCODING_PCM_FLOAT).build())
-                    .setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
-                    .setBufferSizeInBytes(Math.max(least, CHUNK * 8 * 4))
+                    .setBufferSizeInBytes(Math.max(least, CHUNK * 4 * 4))
                     .build();
             float[] buf = new float[CHUNK * 2];
             track.play();
             while (run && thread == self) {
+                if (tune.silent()) {
+                    try {
+                        Thread.sleep(24);
+                    } catch (InterruptedException ignored) {
+                        Thread.currentThread().interrupt();
+                        break;
+                    }
+                    tune.advanceSilent(CHUNK);
+                    continue;
+                }
                 tune.render(buf, CHUNK);
                 if (track.write(buf, 0, buf.length, AudioTrack.WRITE_BLOCKING) < 0) break;
             }

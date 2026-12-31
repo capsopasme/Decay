@@ -364,12 +364,14 @@ final class Hud {
         m.disc(tx + 3, 99, 3.6f, 0xC0FF7A9A);
     }
 
+    private static final float[] HEART_POLY = {0, -19, 14, -3, 0, 19, -14, -3};
+
     /** 心火：满的是一枚亮晶，空的只剩个框 */
     private void heart(Mesh m, float x, float y, boolean on, float going, float coming) {
         float s = on ? 1 + 0.5f * (1 - coming) : 1;
         m.push();
         m.at(x, y, 0, s, s);
-        m.shape(new float[]{0, -19, 14, -3, 0, 19, -14, -3}, 1, 0x80140A20, 0x80140A20);
+        m.shape(HEART_POLY, 1, 0x80140A20, 0x80140A20);
         if (on || going < 1) {
             float a = on ? 1 : 1 - going;
             m.tri(0, -15, -10.5f, -2.5f, 0, 15, M.alpha(0xFFFF8AA8, a));

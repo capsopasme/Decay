@@ -13,17 +13,20 @@ package io.github.capsopasme.decay.game;
 final class Eclipse {
     static final float[] SEALS = {0.52f, 0.92f, 1.34f};
     static final float STOP = 1.70f, DRAW = 3.02f, TEAR = 3.10f, SHUT = 4.16f, FLOW = 4.62f;
-    /** 涟漪漫过整个画面要多久；合拢要多久 */
-    static final float SPREAD = 1.02f, CLOSE = 0.34f;
-    /** 裂隙的走向：往前上方斜，屏幕坐标 */
-    private static final float DIR = -11 * M.DEG;
-    private float ex = M.cos(DIR), nx = -M.sin(DIR);
-    private static final float EY = M.sin(DIR), NY = M.cos(DIR);
+    /** 涟漪漫过整个画面要多久；合拢要多久；闭合后终段冲击持续多久 */
+    static final float SPREAD = 1.06f, CLOSE = 0.34f, BLAST = 0.80f;
+    /** 默认裂隙走向（画面里没有明确敌人时才用） */
+    private static final float DEF_DIR = -11 * M.DEG;
+    private float ex = M.cos(DEF_DIR), ey = M.sin(DEF_DIR);
+    private float nx = -M.sin(DEF_DIR), ny = M.cos(DEF_DIR);
 
     private final Assets as;
     private final Batch batch = new Batch();
     private final Brush brush = new Brush();
     private final float[] u = new float[25], tri = new float[6];
+    private final float[] shardV = new float[44 * 6];
+    private final int[] shardCol = new int[44];
+    private final boolean[] shardOn = new boolean[44];
 
     /** 裂隙穿过的那一点（屏幕）、镜头倍数，每帧由 {@link #lens} 记下 */
     private float px, py, zoom = 1;
@@ -51,7 +54,7 @@ final class Eclipse {
 
     /** 时停那层滤镜是否要开 */
     static boolean halted(float t) {
-        return t >= STOP && t < FLOW + 0.80f;
+        return t >= STOP && t < FLOW + 0.88f;
     }
 
     /** 天色沉下去的程度 */
@@ -98,48 +101,92 @@ final class Eclipse {
 
     // ---------------------------------------------------------------- 滤镜参数
 
-    /** 涟漪前沿：起初只在指尖洇开一点，越荡越快 */
+    /** 涟漪前沿：起初只在指尖像水面落珠般缓缓荡开，中后段剧烈加速轰向画边 */
     static float front(float k) {
-        k = M.clamp(k, 0, 1.2f);
-        return 2300 * (0.035f * M.smooth(0, 0.16f, k) + 0.965f * (float) Math.pow(k, 3.1));
+        if (k <= 0) return 0;
+        k = M.clamp(k, 0, 1.22f);
+        float slow = 110f * M.smooth(0, 0.34f, k) + 65f * k;
+        float k2 = k * k;
+        return slow + 2205f * k2 * k2;
+    }
+
+    /** 涟漪前沿的相对推进速度（0.18..1.35）：越快，折射壁与冲击感越猛 */
+    static float frontVel(float k) {
+        k = M.clamp(k, 0, 1.15f);
+        return M.clamp(0.18f + 1.15f * k * k * k, 0.18f, 1.35f);
+    }
+
+    /** 闭合后自裂痕爆开的水震波前沿 */
+    static float blastFront(float k) {
+        if (k <= 0) return 0;
+        k = M.clamp(k, 0, 1.28f);
+        return 2400f * (0.28f * k + 0.72f * k * k);
+    }
+
+    float[] lens(float t, int side, float hx, float hy, float cx, float cy, float z, float clock) {
+        return lens(t, hx, hy, cx, cy, side * M.cos(DEF_DIR), M.sin(DEF_DIR), z, clock);
     }
 
     /**
-     * @param side  画面此刻朝哪边
-     * @param hx,hy 指尖点过的那一处在屏幕上的位置
-     * @param cx,cy 裂隙穿过的那一点在屏幕上的位置
+     * @param hx,hy     指尖点过的那一处在屏幕上的位置
+     * @param cx,cy     裂隙穿过的敌人中心在屏幕上的位置
+     * @param dirX,dirY 裂隙走向（由主角指向敌人的屏幕矢量）
      */
-    float[] lens(float t, int side, float hx, float hy, float cx, float cy, float z, float clock) {
+    float[] lens(float t, float hx, float hy, float cx, float cy, float dirX, float dirY, float z, float clock) {
         px = cx;
         py = cy;
         zoom = z;
-        ex = side * M.cos(DIR);
-        nx = -side * M.sin(DIR);
+        float dLen = M.hypot(dirX, dirY);
+        if (dLen > 1e-3f) {
+            ex = dirX / dLen;
+            ey = dirY / dLen;
+        } else {
+            ex = M.cos(DEF_DIR);
+            ey = M.sin(DEF_DIR);
+        }
+        float sgn = ex < 0 ? -1f : 1f;
+        nx = -ey * sgn;
+        ny = ex * sgn;
+
         float k = (t - STOP) / SPREAD;
+        float v1 = frontVel(k);
+        float bk = (t - FLOW) / 0.62f;
         u[3] = clock % 64;
         u[4] = hx;
         u[5] = hy;
-        u[6] = k > 1.12f ? 0 : front(k);
+        u[6] = k > 1.14f ? 0 : front(k);
         u[7] = k < 0.34f ? 0 : k > 1.6f ? 6000 : front(k - 0.34f);
-        u[8] = t < FLOW ? 0 : front((t - FLOW) / 0.86f + 0.12f);
+        u[8] = t < FLOW ? 0 : blastFront(bk);
         u[9] = 0.96f;
         u[10] = cx;
         u[11] = cy;
         u[12] = ex;
-        u[13] = EY;
-        u[14] = reach(t, 1000);
-        u[15] = reach(t, 1500);
+        u[13] = ey;
+        u[14] = reach(t, 1250);
+        u[15] = reach(t, 1350);
         u[16] = width(t) * z;
         u[17] = slip(t) * z;
         u[18] = smooth(DRAW, TEAR + 0.03f, t) * smooth(SHUT + CLOSE + 0.10f, SHUT + CLOSE - 0.12f, t);
-        u[19] = M.lerp(60, 178, burst(t - TEAR)) * z;
-        float strike = t >= TEAR ? Math.max(1 - (t - TEAR) / 0.45f, 0) : 0, shut = t >= SHUT + CLOSE - 0.05f ? Math.max(1 - (t - SHUT - CLOSE + 0.05f) / 0.3f, 0) : 0;
-        u[20] = t < DRAW ? 0 : 0.74f + 1.5f * strike * strike + 1.3f * shut;
-        u[21] = 0;
-        // 涟漪的波长随它荡开而拉长；第二道（颜色回来）轻一些
-        u[22] = 26 + 0.085f * u[6];
-        u[23] = 8 + 0.030f * u[6];
-        u[24] = 30 + 0.070f * u[8];
+        u[19] = M.lerp(64, 186, burst(t - TEAR)) * z;
+        float strike = t >= TEAR ? Math.max(1 - (t - TEAR) / 0.45f, 0) : 0;
+        float shutPeak = t >= SHUT + CLOSE - 0.06f && t < FLOW + 0.20f
+                ? smooth(SHUT + CLOSE - 0.06f, SHUT + CLOSE + 0.01f, t) * smooth(FLOW + 0.20f, FLOW + 0.02f, t)
+                : 0;
+        u[20] = t < DRAW ? 0 : 0.74f + 1.5f * strike * strike + 2.2f * shutPeak;
+        // u[21] (u_glass.w): < 0 表示闭合瞬间向缝内坍缩聚能，> 0 表示闭合后终段爆破冲击进度 (0..1)
+        if (t >= FLOW && t < FLOW + BLAST) {
+            u[21] = M.clamp((t - FLOW) / BLAST, 0.002f, 1.0f);
+        } else if (t >= SHUT + CLOSE - 0.05f && t < FLOW) {
+            float pinch = smooth(SHUT + CLOSE - 0.05f, SHUT + CLOSE + 0.02f, t) * (0.72f + 0.28f * smooth(SHUT + CLOSE, FLOW - 0.01f, t));
+            u[21] = -Math.max(0.01f, pinch);
+        } else {
+            u[21] = 0;
+        }
+        // 3D 水波前锋宽度、3D 液面折射/起伏深度（随速度由慢到快剧增）、终段爆破水波强度
+        u[22] = 16f + 36f * v1;
+        u[23] = 11f + 38f * v1;
+        float bDecay = t >= FLOW ? Math.max(0, 1 - (t - FLOW) / 0.72f) : 0;
+        u[24] = 16f + 42f * bDecay * bDecay;
         return u;
     }
 
@@ -278,31 +325,47 @@ final class Eclipse {
 
     // ---------------------------------------------------------------- 碎片、余痕
 
-    /** 从裂口崩出来的空间碎片：极慢地翻着，合拢时全被吸回去；time 流动后只剩光屑往下落 */
+    /** 从裂口崩出来的空间碎片：极慢地翻着，合拢时全被吸回去；闭合终段随冲击炸开四散（分批绘制减少 DrawCall） */
     void shards(Gfx g, float t, boolean front) {
         if (t < DRAW) return;
         float life = t - TEAR;
         if (life > 0 && t < SHUT + CLOSE) {
-            float pull = (float) Math.pow(M.clamp((t - SHUT) / CLOSE, 0, 1), 2.4), spread = burst(life) * (1 - pull); // 碎片也是先飞散、再渐渐悬停
+            float pull = (float) Math.pow(M.clamp((t - SHUT) / CLOSE, 0, 1), 2.4), spread = burst(life) * (1 - pull);
+            boolean any = false;
             for (int i = front ? 0 : 1; i < 44; i += front ? 5 : 1) {
+                shardOn[i] = false;
                 if (!front && i % 5 == 0) continue;
-                float s = (M.hash(i * 7 + 1) * 1.55f - 0.50f) * 1050, side = i % 2 == 0 ? 1 : -1, h1 = M.hash(i * 13), h2 = M.hash(i * 5 + 3);
+                float s = (M.hash(i * 7 + 1) * 1.85f - 0.92f) * 860, side = i % 2 == 0 ? 1 : -1, h1 = M.hash(i * 13), h2 = M.hash(i * 5 + 3);
                 float off = side * (8 + (26 + 150 * h1 * h1) * spread) * zoom, slide = (h2 - 0.4f) * 70 * spread;
-                float x = px + ex * (s + slide) + nx * off, y = py + EY * (s + slide) + NY * off;
+                float x = px + ex * (s + slide) + nx * off, y = py + ey * (s + slide) + ny * off;
                 float r = (front ? 13 : 5) + (front ? 16 : 14) * h2, a = h1 * M.TAU + (h2 - 0.5f) * 1.9f * life + 5 * pull * (h1 - 0.5f), tilt = M.sin(h2 * 9 + life * (0.7f + h1));
                 r *= (1 - 0.8f * pull) * smooth(0, 0.14f, life);
                 if (r < 1) continue;
+                int o = i * 6;
                 for (int k = 0; k < 3; k++) {
                     float b = a + k * M.TAU / 3 + (M.hash(i * 3 + k) - 0.5f) * 1.1f, rr = r * (0.65f + 0.7f * M.hash(i * 11 + k));
-                    tri[k * 2] = x + M.cos(b) * rr;
-                    tri[k * 2 + 1] = y + M.sin(b) * rr * (0.35f + 0.65f * Math.abs(tilt));
+                    shardV[o + k * 2] = x + M.cos(b) * rr;
+                    shardV[o + k * 2 + 1] = y + M.sin(b) * rr * (0.35f + 0.65f * Math.abs(tilt));
                 }
                 float gleam = (float) Math.pow(Math.max(0, tilt), 6);
-                g.poly(tri, 3, M.mix(0x80584A90, 0xF0F4ECFF, 0.25f * (0.5f + 0.5f * tilt) + 0.75f * gleam));
+                shardCol[i] = M.mix(0x80584A90, 0xF0F4ECFF, 0.25f * (0.5f + 0.5f * tilt) + 0.75f * gleam);
+                shardOn[i] = true;
+                any = true;
+            }
+            if (any) {
+                for (int i = front ? 0 : 1; i < 44; i += front ? 5 : 1) {
+                    if (!shardOn[i]) continue;
+                    System.arraycopy(shardV, i * 6, tri, 0, 6);
+                    g.poly(tri, 3, shardCol[i]);
+                }
                 batch.begin(g, as.soft, false);
-                for (int k = 0; k < 3; k++) {
-                    int q = (k + 1) % 3;
-                    batch.line(tri[k * 2], tri[k * 2 + 1], tri[q * 2], tri[q * 2 + 1], 1.0f, 0.7f, k == 0 ? 0xF0FFFFFF : 0xA0C4A8FF, k == 0 ? 0xC0D8C4FF : 0x60A080F0);
+                for (int i = front ? 0 : 1; i < 44; i += front ? 5 : 1) {
+                    if (!shardOn[i]) continue;
+                    int o = i * 6;
+                    for (int k = 0; k < 3; k++) {
+                        int q = (k + 1) % 3;
+                        batch.line(shardV[o + k * 2], shardV[o + k * 2 + 1], shardV[o + q * 2], shardV[o + q * 2 + 1], 1.0f, 0.7f, k == 0 ? 0xF0FFFFFF : 0xA0C4A8FF, k == 0 ? 0xC0D8C4FF : 0x60A080F0);
+                    }
                 }
                 batch.end();
             }
@@ -328,29 +391,85 @@ final class Eclipse {
         return sum;
     }
 
-    /** 合拢后空气里还留着一道将熄的光痕，时间一流动就碎成屑落下来 */
+    /** 闭合坍缩光缝 + 终段爆破冲击：聚能白芒 -> 十字斩爆 -> 双重冲击环 -> 沿法线猛烈炸飞的空间裂片 */
     private void scar(Gfx g, float t) {
-        float k = t - SHUT - CLOSE + 0.04f;
-        if (k < 0 || t > FLOW + 0.95f) return;
-        batch.begin(g, as.soft, false);
-        float glow = smooth(FLOW + 0.30f, FLOW - 0.05f, t) * smooth(0, 0.12f, k);
-        for (int i = 0; i < 90 && glow > 0.01f; i++) {
-            float a = i / 90f, b = (i + 1) / 90f, s0 = M.lerp(-520, 1000, a), s1 = M.lerp(-520, 1000, b);
-            float keep = smooth(0.2f, 0.5f, M.noise(i * 0.36f) + glow * 0.75f - 0.35f) * glow;
-            float w0 = bent(s0), w1 = bent(s1);
-            float x0 = px + ex * s0 + nx * w0, y0 = py + EY * s0 + NY * w0, x1 = px + ex * s1 + nx * w1, y1 = py + EY * s1 + NY * w1;
-            batch.line(x0, y0, x1, y1, 6, 6, M.alpha(0x907A44F0, keep), M.alpha(0x907A44F0, keep));
-            batch.line(x0, y0, x1, y1, 1.3f, 1.3f, M.alpha(0xFFFAF4FF, keep), M.alpha(0xFFFAF4FF, keep));
-        }
+        float k = t - SHUT - CLOSE + 0.05f;
+        if (k < 0 || t > FLOW + 0.90f) return;
         float fall = t - FLOW;
+
+        // 1. 闭合瞬间在敌方中心聚拢的奇点白芒，以及爆破头一瞬的强烈核闪
+        if (fall < 0.24f) {
+            float pinch = smooth(0, 0.07f, k) * smooth(0.24f, 0.0f, Math.max(0, fall));
+            float flash = fall >= 0 ? (1 - fall / 0.24f) * (1 - fall / 0.24f) : 0;
+            g.glow(px, py, (78 + 165 * flash) * zoom, M.alpha(0xD89862FF, pinch * 0.7f + flash * 0.85f), true);
+            g.glow(px, py, (28 + 62 * flash) * zoom, M.alpha(0xFFFFFFFF, pinch * 0.85f + flash), true);
+        }
+
+        batch.begin(g, as.soft, true);
+        // 2. 闭合白炽光痕（沿着裂隙原本的弯曲中线，与着色器完全贴合）
+        float glow = smooth(FLOW + 0.34f, FLOW - 0.02f, t) * smooth(0, 0.08f, k);
+        if (glow > 0.01f) {
+            float surgeW = fall >= 0 && fall < 0.22f ? 1 + 2.4f * (1 - fall / 0.22f) : 1;
+            for (int i = 0; i < 84; i++) {
+                float a = i / 84f, b = (i + 1) / 84f, s0 = M.lerp(-880, 920, a), s1 = M.lerp(-880, 920, b);
+                float keep = smooth(0.18f, 0.48f, M.noise(i * 0.36f) + glow * 0.78f - 0.32f) * glow;
+                if (keep < 0.01f) continue;
+                float w0 = bent(s0), w1 = bent(s1);
+                float x0 = px + ex * s0 + nx * w0, y0 = py + ey * s0 + ny * w0;
+                float x1 = px + ex * s1 + nx * w1, y1 = py + ey * s1 + ny * w1;
+                batch.line(x0, y0, x1, y1, 8.5f * surgeW, 8.5f * surgeW, M.alpha(0x98884CFF, keep), M.alpha(0x98884CFF, keep));
+                batch.line(x0, y0, x1, y1, 2.0f * surgeW, 2.0f * surgeW, M.alpha(0xFFFFFFFF, keep), M.alpha(0xFFFFFFFF, keep));
+            }
+        }
+
+        // 3. 敌心十字闪芒（闭合聚能 -> 终段爆开的锐利交叉斩光）
+        if (fall < 0.28f) {
+            float star = fall < 0 ? smooth(0, 0.12f, k) * 0.85f : (1 - fall / 0.28f);
+            float eLen = (fall < 0 ? 180 + 240 * star : 620 * out(fall / 0.16f) + 260) * zoom;
+            float nLen = (fall < 0 ? 52 + 68 * star : 340 * out(fall / 0.18f) + 80) * zoom;
+            float thick = (fall < 0 ? 3.5f + 4.5f * star : 11f * star * star + 1.5f) * zoom;
+            int coreC = M.alpha(0xFFFFFFFF, star), haloC = M.alpha(0xC8A474FF, star * 0.85f);
+            batch.line(px - ex * eLen, py - ey * eLen, px + ex * eLen, py + ey * eLen, thick * 2.2f, thick * 2.2f, haloC, haloC);
+            batch.line(px - ex * eLen, py - ey * eLen, px + ex * eLen, py + ey * eLen, thick * 0.6f, thick * 0.6f, coreC, coreC);
+            batch.line(px - nx * nLen, py - ny * nLen, px + nx * nLen, py + ny * nLen, thick * 1.6f, thick * 1.6f, haloC, haloC);
+            batch.line(px - nx * nLen, py - ny * nLen, px + nx * nLen, py + ny * nLen, thick * 0.45f, thick * 0.45f, coreC, coreC);
+        }
+
+        // 4. 终段双重水震冲击环 + 沿法线猛烈炸飞的空间光屑
         if (fall > 0) {
-            for (int i = 0; i < 70; i++) {
-                float s = (M.hash(i * 7) * 1.5f - 0.5f) * 1000, late = M.hash(i * 3) * 0.18f, q = fall - late;
-                if (q <= 0) continue;
-                float x = px + ex * s + (M.hash(i * 5) - 0.5f) * 160 * q, y = py + EY * s + 60 * q + 420 * q * q * (0.4f + 0.6f * M.hash(i * 11));
-                float fade = 1 - M.clamp(q / 0.75f, 0, 1), len = 2 + 5 * M.hash(i * 13);
-                int c = M.alpha(i % 3 == 0 ? 0xFFFFFFFF : i % 3 == 1 ? 0xF0C09CFF : 0xE08050E0, fade * (0.6f + 0.4f * M.sin(t * 40 + i)));
-                batch.line(x, y - len, x, y + len, 1.7f, 0.5f, c, c);
+            for (int ring = 0; ring < 2; ring++) {
+                float q = fall - ring * 0.09f, dur = ring == 0 ? 0.46f : 0.40f;
+                if (q <= 0 || q >= dur) continue;
+                float u0 = q / dur, rr = (26 + (ring == 0 ? 740 : 480) * out(u0)) * zoom;
+                float al = (1 - u0) * (1 - u0) * (ring == 0 ? 0.95f : 0.72f);
+                float rw = (ring == 0 ? 8.5f : 4.5f) * (1 - u0 * 0.72f) * zoom;
+                int c0 = M.alpha(ring == 0 ? 0xFFF4ECFF : 0xFFBC94FF, al);
+                int c1 = M.alpha(0xA07E46F6, al * 0.65f);
+                int segs = 40;
+                for (int i = 0; i < segs; i++) {
+                    float a0 = i * M.TAU / segs, a1 = (i + 1) * M.TAU / segs;
+                    float x0 = px + M.cos(a0) * rr, y0 = py + M.sin(a0) * rr;
+                    float x1 = px + M.cos(a1) * rr, y1 = py + M.sin(a1) * rr;
+                    batch.line(x0, y0, x1, y1, rw * 2.4f, rw * 2.4f, c1, c1);
+                    batch.line(x0, y0, x1, y1, rw * 0.65f, rw * 0.65f, c0, c0);
+                }
+            }
+            for (int i = 0; i < 64; i++) {
+                float s = (M.hash(i * 7) * 1.85f - 0.92f) * 860, side = (i & 1) == 0 ? 1 : -1;
+                float late = M.hash(i * 3) * 0.08f, q = fall - late;
+                if (q <= 0 || q > 0.78f) continue;
+                float h1 = M.hash(i * 5), h2 = M.hash(i * 11), h3 = M.hash(i * 13);
+                float drag = 1 - (float) Math.exp(-5.4f * q);
+                float distN = side * (45 + 310 * h1 * h1) * drag * zoom;
+                float distE = (h2 - 0.5f) * 160 * drag * zoom;
+                float w0 = bent(s);
+                float x = px + ex * (s + distE) + nx * (w0 + distN);
+                float y = py + ey * (s + distE) + ny * (w0 + distN) + 190 * q * q * (0.35f + 0.65f * h2);
+                float fade = 1 - M.clamp(q / 0.78f, 0, 1);
+                float spd = (1 - drag) * (16 + 26 * h1) + 4;
+                float vx = nx * side * spd + ex * (h2 - 0.5f) * 6, vy = ny * side * spd + ey * (h2 - 0.5f) * 6;
+                int c = M.alpha(i % 3 == 0 ? 0xFFFFFFFF : i % 3 == 1 ? 0xF0CCB0FF : 0xE08A5AFF, fade * fade * (0.65f + 0.35f * M.sin(t * 36 + i)));
+                batch.line(x - vx * 0.5f, y - vy * 0.5f, x + vx * 0.5f, y + vy * 0.5f, 2.2f * (0.4f + 0.6f * h3), 0.5f, c, M.alpha(c, 0.15f));
             }
         }
         batch.end();

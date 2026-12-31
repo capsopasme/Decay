@@ -389,52 +389,84 @@ final class Yard {
     /** 家什后头那一层（捉迷藏时投在墙上的影子） */
     Looming looming;
 
-    /** 身后的东西：墙、树、树屋、秋千架、家什、门 */
+    /** 身后的东西：墙、树、树屋、秋千架、家什、门（同图集合批 + 视锥剔除，大幅降低 Draw Call） */
     void back(Gfx g, View v, Mesh m, float left, float right, float hidden) {
         for (int h = 0; h < 2; h++) {
             g.save();
             g.translate(ox[h], -oy[h]);
             float a = folding >= 0 ? 0.92f : 1;
             if (h == 0) {
-                if (seen(560, 380, h, left, right)) {
-                    shadow(m, g, v, 560, 380, 0.5f);
-                    put(g, v, YardArt.WALL, 560, 0, 1, 0, a);
+                boolean wVis = seen(560, 420, h, left, right);
+                boolean fVis = seen(SWING_X, 260, h, left, right);
+                if (wVis || fVis) {
+                    m.begin(g);
+                    if (wVis) m.haze(v.sx(560, 0), v.sy(-6, 0), 380, 15, M.alpha(0xC0181024, 0.5f));
+                    if (fVis) m.haze(v.sx(SWING_X, 0), v.sy(-6, 0), 190, 15, M.alpha(0xC0181024, 0.35f));
+                    m.end();
                 }
-                put(g, v, YardArt.WOOD, 640, -4, 0.52f, 0, a);
-                if (seen(SWING_X, 260, h, left, right)) {
-                    shadow(m, g, v, SWING_X, 190, 0.35f);
+                if (wVis) put(g, v, YardArt.WALL, 560, 0, 1, 0, a);
+                if (seen(640, 220, h, left, right)) put(g, v, YardArt.WOOD, 640, -4, 0.52f, 0, a);
+                if (fVis) {
                     on(g, v, YARD, SWING_X, 0);
                     p.put(YardArt.FRAME);
                     p.end();
                 }
             } else {
-                shadow(m, g, v, 2150, 330, 0.6f);
-                on(g, v, YARD, 2140, -8);
-                leaves.t = clock;
-                leaves.amp = 9;
-                leaves.from = 330;
-                leaves.tall = 560;
-                p.grid(YardArt.TREE, 13, 12, leaves);
-                p.end();
-                on(g, v, YARD, HUT_X, HUT_Y);
-                p.put(YardArt.HUT);
-                p.end();
-                glow(g, v, HUT_X + 118, HUT_Y + 96, 110, 0xFFFF9A3A, 0.30f + 0.06f * M.noise(clock * 6));
-                put(g, v, YardArt.LEAF0, HUT_X + 296, HUT_Y - 196, 0.72f, 0.03f * M.sin(clock * 0.9f), a);
-                put(g, v, YardArt.LEAF1, HUT_X + 120, HUT_Y - 118, 0.56f, 0.04f * M.sin(clock * 1.1f + 1), a);
-                put(g, v, YardArt.TRIKE, 2790, -6, 0.50f, 0, a);
-                lamp(g, v, 2452, 0, a);
-                // 晾衣绳
-                put(g, v, YardArt.POLE_L, 2912, -4, 0.70f, 0.02f, a);
-                put(g, v, YardArt.POLE_R, 3200, -4, 0.62f, -0.01f, a);
-                put(g, v, YardArt.WELL, WELL_X, -4, 1.12f, 0, a);
+                boolean tVis = seen(2150, 520, h, left, right);
+                boolean hutVis = seen(HUT_X + 260, 420, h, left, right);
+                boolean lampVis = seen(2452, 220, h, left, right);
+                if (tVis) shadow(m, g, v, 2150, 330, 0.6f);
+                if (tVis) {
+                    on(g, v, YARD, 2140, -8);
+                    leaves.t = clock;
+                    leaves.amp = 9;
+                    leaves.from = 330;
+                    leaves.tall = 560;
+                    p.grid(YardArt.TREE, 13, 12, leaves);
+                    p.end();
+                }
+                if (hutVis) {
+                    on(g, v, YARD, HUT_X, HUT_Y);
+                    p.put(YardArt.HUT);
+                    p.end();
+                    put(g, v, YardArt.LEAF0, HUT_X + 296, HUT_Y - 196, 0.72f, 0.03f * M.sin(clock * 0.9f), a);
+                    put(g, v, YardArt.LEAF1, HUT_X + 120, HUT_Y - 118, 0.56f, 0.04f * M.sin(clock * 1.1f + 1), a);
+                }
+                if (seen(2790, 220, h, left, right)) put(g, v, YardArt.TRIKE, 2790, -6, 0.50f, 0, a);
+                if (lampVis) put(g, v, YardArt.LAMP, 2452, 0, 1.35f, 0, a);
+                if (seen(2912, 160, h, left, right)) put(g, v, YardArt.POLE_L, 2912, -4, 0.70f, 0.02f, a);
+                if (seen(3200, 160, h, left, right)) put(g, v, YardArt.POLE_R, 3200, -4, 0.62f, -0.01f, a);
+                if (seen(WELL_X, 240, h, left, right)) put(g, v, YardArt.WELL, WELL_X, -4, 1.12f, 0, a);
+                if (hutVis) glow(g, v, HUT_X + 118, HUT_Y + 96, 110, 0xFFFF9A3A, 0.30f + 0.06f * M.noise(clock * 6));
+                if (lampVis) {
+                    glow(g, v, 2452 + 58, 62, 80, 0xFFFFA040, 0.42f + 0.08f * M.noise(clock * 7 + 2452));
+                    glow(g, v, 2452 + 58, 62, 260, 0xFFFF9A4A, 0.16f);
+                }
             }
             if (looming != null) looming.run(g, v, h);
-            for (int i = 0; i < PROPS; i++) if ((PROP_X[i] < FOLD ? 0 : 1) == h && propGone[i] <= 0) prop(g, v, m, i, a);
+            // 批量画本半场可见家什影子 -> YARD 家什 -> TOYS 家什，避免交错打断合批
+            boolean anyProp = false;
+            for (int i = 0; i < PROPS; i++) {
+                if ((PROP_X[i] < FOLD ? 0 : 1) == h && propGone[i] <= 0 && seen(PROP_X[i], 150, h, left, right)) {
+                    if (!anyProp) { m.begin(g); anyProp = true; }
+                    m.haze(v.sx(PROP_X[i], 0), v.sy(-6, 0), PROP_W[i] * 1.5f, 15, M.alpha(0xC0181024, 0.6f));
+                }
+            }
+            if (anyProp) {
+                m.end();
+                for (int pass = 0; pass < 2; pass++) {
+                    for (int i = 0; i < PROPS; i++) {
+                        if ((PROP_X[i] < FOLD ? 0 : 1) != h || propGone[i] > 0 || !seen(PROP_X[i], 150, h, left, right)) continue;
+                        if ((PROP_ART[i] < 0) != (pass == 1)) continue;
+                        float x = PROP_X[i], s = propShake[i], j = s * M.sin(clock * 46) * 0.055f;
+                        put(g, v, PROP_ART[i], x + 60 * j, -4 + propHop[i] + 7 * Math.abs(M.sin(clock * 23)) * s, PROP_K[i], j, a);
+                    }
+                }
+            }
             g.restore();
         }
-        gate(g, v, m, GATE_L, YardArt.GATE_L);
-        gate(g, v, m, GATE_R, YardArt.GATE_R);
+        if (GATE_L + 220 > left && GATE_L - 220 < right) gate(g, v, m, GATE_L, YardArt.GATE_L);
+        if (GATE_R + 220 > left && GATE_R - 220 < right) gate(g, v, m, GATE_R, YardArt.GATE_R);
     }
 
     private boolean seen(float x, float half, int h, float left, float right) {
@@ -529,7 +561,6 @@ final class Yard {
             float x = b.x(), y = oy[h], t = b.t;
             if (b.state == WHOLE) {
                 if (x < right && x + BLOCK > left) soil(g, v, b.i % 3, x, y, 1, 0, 1);
-                if (b.crack > 0) crack(g, v, m, b);
                 continue;
             }
             lips(g, v, b);
@@ -540,6 +571,10 @@ final class Yard {
                 float u = t / 0.34f;
                 chunk(g, v, b, b.mid(), M.lerp(900, -60, u * u), 1, 0.10f * (1 - u) * (b.seed - 0.5f), 1);
             }
+        }
+        // 地裂纹延后到所有土块之后画，避免打断土块图集合批
+        for (Block b : blocks) {
+            if (!lost[b.i] && b.state == WHOLE && b.crack > 0 && b.x() < right && b.x() + BLOCK > left) crack(g, v, m, b);
         }
     }
 
@@ -614,11 +649,13 @@ final class Yard {
             g.save();
             g.translate(ox[h], -oy[h]);
             if (h == 0) {
-                put(g, v, YardArt.STAND, SAW_X, -4, 0.75f, 0, 1);
+                if (seen(SAW_X, 260, h, left, right)) put(g, v, YardArt.STAND, SAW_X, -4, 0.75f, 0, 1);
             } else {
-                line(g, v, m);
-                shardWell(g, v);
-                if (wellGlow > 0.02f) glow(g, v, WELL_X, WELL_Y, 220, 0xFF9AB8FF, 0.9f * wellGlow);
+                if (seen(3056, 260, h, left, right)) line(g, v, m);
+                if (seen(WELL_X, 220, h, left, right)) {
+                    shardWell(g, v);
+                    if (wellGlow > 0.02f) glow(g, v, WELL_X, WELL_Y, 220, 0xFF9AB8FF, 0.9f * wellGlow);
+                }
             }
             g.restore();
         }
@@ -648,14 +685,14 @@ final class Yard {
     }
 
     private final float[] half = {0, 0.56f, 1, 0.56f, 0, 1, 1, 1};
+    private final float[] wellAt = new float[2];
 
     /** 井口前沿再盖一遍，人落进去才像落进去 */
     private void shardWell(Gfx g, View v) {
         on(g, v, YARD, WELL_X, -4);
         p.at(0, 0, 0, 1.12f, 1.12f);
-        float[] at = new float[2];
-        p.middle(YardArt.WELL, half, at);
-        p.at(at[0], at[1], 0);
+        p.middle(YardArt.WELL, half, wellAt);
+        p.at(wellAt[0], wellAt[1], 0);
         p.shard(YardArt.WELL, half, 1, 1);
         p.end();
     }

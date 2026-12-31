@@ -220,6 +220,16 @@ final class Arts {
         float alpha = 1 - smooth(0.76f, 1, u);
         float x = v.sx(c.devourX, 0), y = v.sy(c.devourY, 0);
         float bite = 1 + 0.16f * M.sin(c.devourAge * 30); // 一张一合
+        float ang = c.devourAng;
+        boolean tilt = Math.abs(ang) > 0.01f;
+        if (tilt) {
+            float ct = M.cos(ang), st = M.sin(ang);
+            g.save();
+            g.translate(x, y);
+            g.affine(ct, st, -st, ct, 0, 0);
+            x = 0;
+            y = 0;
+        }
         g.glow(x - 20 * k, y, 150 * k, M.alpha(0xD0100820, alpha), false);
         trails(g, x, y, k, c.devourAge, alpha);
         face(g, x - 26, y + 4, k * 1.22f, bite, 0.08f, M.alpha(0xFF3A1C68, alpha * 0.75f), false);
@@ -227,6 +237,7 @@ final class Arts {
         face(g, x, y, k, bite, 0, M.alpha(0xFF4A1C90, alpha * 0.28f), true);
         g.glow(x - 9 * k, y - 6 * k * bite, 17 * k, M.alpha(0xF0C070FF, alpha), true);
         g.glow(x + 20 * k, y - 5 * k * bite, 15 * k, M.alpha(0xF0C070FF, alpha), true);
+        if (tilt) g.restore();
     }
 
     // ---------------------------------------------------------------- 墨莲

@@ -40,16 +40,23 @@ import io.github.capsopasme.decay.game.Tex;
 final class GlGfx implements Gfx {
     private static final String TAG = "DecayGL";
 
-    private static final int MAX_VERTS = 32768;
+    private static final int MAX_STD_VERTS = 32768;
+    private static final int MAX_PRIM_VERTS = 16384;
     private static final int MAX_INDICES = 98304;
-    private static final int RING = 6;
-    private static final int MAP_FLAGS = GLES30.GL_MAP_WRITE_BIT | GLES30.GL_MAP_UNSYNCHRONIZED_BIT;
+    private static final int SLOTS = 24;
+    private static final int FRAME_FENCES = 6;
+    /** 离屏世界层渲染缩放（0.75 -> 1800x810，仍高于 720p 原生美术分辨率 12.5%，世界像素填充直降 44%，HUD 保持 100% 原生 2400x1080） */
+    private static final float WORLD_SCALE = 0.75f;
     // 标准顶点: x, y, u, v (4 floats) + rgba8 (1 int) = 20 bytes; PRIMITIVE 加 px, py (2 floats) = 28 bytes
     private static final int STD_STRIDE = 20;
     private static final int PRIM_STRIDE = 28;
-    private static final int VBO_BYTES = MAX_VERTS * PRIM_STRIDE;
+    private static final int STD_VBO_BYTES = MAX_STD_VERTS * STD_STRIDE;
+    private static final int PRIM_VBO_BYTES = MAX_PRIM_VERTS * PRIM_STRIDE;
+    private static final int IBO_BYTES = MAX_INDICES * 2;
 
     private static final int MODE_NONE = 0, MODE_SOLID = 1, MODE_TEX = 2, MODE_PRIM = 3;
+    private static final int CMD_SHADED = 4, CMD_EFFECT = 5, CMD_VIG = 6;
+    private static final int MAX_CMDS = 512, MAX_CMD_FLOATS = 4096;
 
     // ---------------------------------------------------------------- 着色器句柄
 
@@ -58,6 +65,10 @@ final class GlGfx implements Gfx {
         final int uOrtho, uZ, uTex, uInvTex, uLift;
         final int uNoise, uDens, uInvDens, uContent, uInvContent, uInvVol, uVol;
         final int[] u;
+        final byte[] uArity;
+        final int uFloats;
+        int orthoGen = -1;
+        float lastZ = Float.NaN;
 
         Prog(String vs, String fs, String[] floatNames) {
             id = link(vs, fs);
@@ -73,27 +84,48 @@ final class GlGfx implements Gfx {
             uInvContent = GLES30.glGetUniformLocation(id, "u_invContent");
             uVol = GLES30.glGetUniformLocation(id, "u_vol");
             uInvVol = GLES30.glGetUniformLocation(id, "u_invVol");
+            // 纹理采样单元恒定（0=noise, 1=tex/dens/content, 2=vol），编译期一次绑定终身免设
+            GLES30.glUseProgram(id);
+            if (uNoise >= 0) GLES30.glUniform1i(uNoise, 0);
+            if (uTex >= 0) GLES30.glUniform1i(uTex, 1);
+            if (uDens >= 0) GLES30.glUniform1i(uDens, 1);
+            if (uContent >= 0) GLES30.glUniform1i(uContent, 1);
+            if (uVol >= 0) GLES30.glUniform1i(uVol, 2);
             if (floatNames != null) {
                 u = new int[floatNames.length];
+                uArity = new byte[floatNames.length];
+                int sum = 0;
                 for (int i = 0; i < floatNames.length; i++) {
-                    String name = "u_" + floatNames[i].substring(0, floatNames[i].indexOf(':'));
+                    String s = floatNames[i];
+                    String name = "u_" + s.substring(0, s.indexOf(':'));
                     u[i] = GLES30.glGetUniformLocation(id, name);
+                    int a = s.charAt(s.length() - 1) - '0';
+                    uArity[i] = (byte) a;
+                    sum += a;
                 }
+                uFloats = sum;
             } else {
                 u = null;
+                uArity = null;
+                uFloats = 0;
             }
         }
     }
 
-    private Prog pSolid, pTex, pPrim, pVig, pBlurDown, pBlurSep;
+    private Prog pSolid, pTex, pPrim, pVig, pBlurDown, pBlurSep, pGradeFast;
     private int vigResLoc, vigDarkLoc;
     private int blurDownMinLoc, blurDownMaxLoc;
     private int blurSepDirLoc, blurSepMinLoc, blurSepMaxLoc;
+    private int gfFrameLoc, gfDarkLoc, gfGreyLoc, gfColdLoc, gfFlashLoc, gfGlowLoc, gfGlowKLoc;
+    private int brightBloomLoc;
     private final Prog[] pGame = new Prog[Paints.ALL];
 
     /** 着色器用到才编译；开场时 {@link #warm} 先把要用的都编好 */
     private Prog game(int i) {
-        if (pGame[i] == null) pGame[i] = new Prog(GlShaders.VS_QUAD, i < GlShaders.GAME_COUNT ? GlShaders.GAME_FS[i] : GlPaint.FS[i - GlShaders.GAME_COUNT], Paints.uniforms(i));
+        if (pGame[i] == null) {
+            pGame[i] = new Prog(GlShaders.VS_QUAD, i < GlShaders.GAME_COUNT ? GlShaders.GAME_FS[i] : GlPaint.FS[i - GlShaders.GAME_COUNT], Paints.uniforms(i));
+            curProgId = pGame[i].id;
+        }
         return pGame[i];
     }
 
@@ -114,31 +146,56 @@ final class GlGfx implements Gfx {
         }
     }
 
-    // ---------------------------------------------------------------- GL 缓冲与状态
+    // ---------------------------------------------------------------- 每 Pass 独立围栏缓冲池、Pass 命令队列与状态
 
-    private final int[] vbos = new int[RING], ibos = new int[RING];
-    private final int[] vaoStdRing = new int[RING], vaoPrimRing = new int[RING];
-    private final long[] ringFence = new long[RING];
-    private int ringIdx, vbo, ibo, vaoStd, vaoPrim;
-    private final ByteBuffer vBuf = ByteBuffer.allocateDirect(VBO_BYTES).order(ByteOrder.nativeOrder());
-    private final FloatBuffer vFloat = vBuf.asFloatBuffer();
-    private final java.nio.IntBuffer vInt = vBuf.asIntBuffer();
-    private final ByteBuffer iBuf = ByteBuffer.allocateDirect(MAX_INDICES * 2).order(ByteOrder.nativeOrder());
+    private final int[] vboStdPool = new int[SLOTS], vboPrimPool = new int[SLOTS], iboPool = new int[SLOTS];
+    private final int[] vaoStdPool = new int[SLOTS], vaoPrimPool = new int[SLOTS];
+    private final int[] capStd = new int[SLOTS], capPrim = new int[SLOTS], capIdx = new int[SLOTS];
+    private final int[] slotFrame = new int[SLOTS];
+    private final long[] frameFence = new long[FRAME_FENCES];
+    private int nextSlot, frameSlot;
+    private int unitVbo, unitVao;
+    private final ByteBuffer vStdBuf = ByteBuffer.allocateDirect(STD_VBO_BYTES).order(ByteOrder.nativeOrder());
+    private final FloatBuffer vStdFloat = vStdBuf.asFloatBuffer();
+    private final java.nio.IntBuffer vStdInt = vStdBuf.asIntBuffer();
+    private final ByteBuffer vPrimBuf = ByteBuffer.allocateDirect(PRIM_VBO_BYTES).order(ByteOrder.nativeOrder());
+    private final FloatBuffer vPrimFloat = vPrimBuf.asFloatBuffer();
+    private final java.nio.IntBuffer vPrimInt = vPrimBuf.asIntBuffer();
+    private final ByteBuffer iBuf = ByteBuffer.allocateDirect(IBO_BYTES).order(ByteOrder.nativeOrder());
     private final ShortBuffer iShort = iBuf.asShortBuffer();
-    private int vByteOff, iByteOff;
+    private int passStdVerts, passPrimVerts, passIdx;
 
-    private int batchMode = MODE_NONE;
-    private int batchTexId, batchTexW, batchTexH, batchLift;
-    private boolean batchAdd;
-    private int batchVerts, batchIndices;
+    // 零 GC Pass 命令队列：整遍 FBO 绘制仅一次 glMapBufferRange 上传，彻底免除每批次 map/unmap 与 glVertexAttribPointer
+    private final int[] cmdKind = new int[MAX_CMDS];
+    private final int[] cmdProg = new int[MAX_CMDS];
+    private final int[] cmdTex1 = new int[MAX_CMDS];
+    private final int[] cmdTex2 = new int[MAX_CMDS];
+    private final int[] cmdTexW = new int[MAX_CMDS];
+    private final int[] cmdTexH = new int[MAX_CMDS];
+    private final int[] cmdVolW = new int[MAX_CMDS];
+    private final int[] cmdVolH = new int[MAX_CMDS];
+    private final int[] cmdLift = new int[MAX_CMDS];
+    private final int[] cmdFlags = new int[MAX_CMDS];
+    private final int[] cmdIBase = new int[MAX_CMDS];
+    private final int[] cmdICount = new int[MAX_CMDS];
+    private final int[] cmdUOff = new int[MAX_CMDS];
+    private final int[] cmdNoise = new int[MAX_CMDS];
+    private final float[] cmdZ = new float[MAX_CMDS];
+    private final float[] cmdFloats = new float[MAX_CMD_FLOATS];
+    private int cmdCount, cmdFloatCount;
+
     private float drawZ = 0.0f;
     private boolean depthPrepass, depthTesting;
 
     // 屏幕与层状态
     private int screenW, screenH;
-    private float scale = 1.0f;
+    private float scale = 1.0f, curScale = 1.0f;
     private int curFbo, curW, curH;
     private float curOrthoSX, curOrthoSY, curOrthoOX, curOrthoOY;
+    private int orthoGen;
+    // GL 状态缓存：减少驱动层冗余绑定与 Uniform 调用开销
+    private int curProgId, curVaoId, curTex1Id, curTex2Id, curNoiseId, curBlendKey;
+    private boolean glBlendOn = true;
 
     // 2x3 仿射矩阵栈: a, b, c, d, e, f (x' = a*x + c*y + e, y' = b*x + d*y + f)
     private final float[] matStack = new float[32 * 6];
@@ -156,8 +213,8 @@ final class GlGfx implements Gfx {
         int ms, msColor;
     }
 
-    /** 整屏的层用几倍采样抹平边缘；硬件不肯就退到 0 */
-    private int samples = 4;
+    /** 离屏层关闭多重采样（414 PPI + 解析 SDF AA + 贴图 Mipmap 已经足够平滑，立省 41.5MB 显存与 4x TBDR 分块和 Blit Resolve 开销） */
+    private int samples = 0;
 
     private final Fbo[] layerPool = new Fbo[4];
     private final Fbo[] blurScratch = new Fbo[2];
@@ -167,6 +224,7 @@ final class GlGfx implements Gfx {
     private final int[] openParentFbo = new int[4];
     private final int[] openParentW = new int[4];
     private final int[] openParentH = new int[4];
+    private final float[] openParentScale = new float[4], openLayerScale = new float[4];
     private final boolean[] openTight = new boolean[4];
     private final float[] openMinX = new float[4], openMinY = new float[4], openMaxX = new float[4], openMaxY = new float[4];
     private final float[] openSavedMat = new float[4 * 6];
@@ -253,7 +311,9 @@ final class GlGfx implements Gfx {
     private final short[] vigRingIdx = new short[16 * 6];
     private final float[] filmU = new float[10];
     private final int[] invalidateBuf = {GLES30.GL_DEPTH};
+    private final int[] invalidateColor = {GLES30.GL_COLOR};
     private final int[] invalidateFboDepth = {GLES30.GL_DEPTH_ATTACHMENT};
+    private final int[] invalidateFboColor = {GLES30.GL_COLOR_ATTACHMENT0};
     private final float[] liftVec = new float[3];
     private final float[] rockU = new float[7];
     private final float[] tmpV = new float[4];
@@ -322,9 +382,19 @@ final class GlGfx implements Gfx {
         blurDownMaxLoc = GLES30.glGetUniformLocation(pBlurDown.id, "u_maxUv");
         pBlurSep = new Prog(GlShaders.VS_QUAD, GlShaders.FS_BLUR_SEP, null);
         pBright = new Prog(GlShaders.VS_QUAD, GlShaders.FS_BRIGHT, null);
+        brightBloomLoc = GLES30.glGetUniformLocation(pBright.id, "u_bloom");
         pGlowDown = new Prog(GlShaders.VS_QUAD, GlShaders.FS_GLOW_DOWN, null);
         pGlowUp = new Prog(GlShaders.VS_QUAD, GlShaders.FS_GLOW_UP, null);
         glowTintLoc = GLES30.glGetUniformLocation(pGlowUp.id, "u_tint");
+        pGradeFast = new Prog(GlShaders.VS_QUAD, GlShaders.FS_GRADE_FAST, null);
+        gfFrameLoc = GLES30.glGetUniformLocation(pGradeFast.id, "u_frame");
+        gfDarkLoc = GLES30.glGetUniformLocation(pGradeFast.id, "u_dark");
+        gfGreyLoc = GLES30.glGetUniformLocation(pGradeFast.id, "u_grey");
+        gfColdLoc = GLES30.glGetUniformLocation(pGradeFast.id, "u_cold");
+        gfFlashLoc = GLES30.glGetUniformLocation(pGradeFast.id, "u_flash");
+        gfGlowLoc = GLES30.glGetUniformLocation(pGradeFast.id, "u_glow");
+        gfGlowKLoc = GLES30.glGetUniformLocation(pGradeFast.id, "u_glowK");
+        if (gfGlowLoc >= 0) GLES30.glUniform1i(gfGlowLoc, 2);
         java.util.Arrays.fill(glowPool, null);
         gradeGlowLoc = -2;
         blurSepDirLoc = GLES30.glGetUniformLocation(pBlurSep.id, "u_dir");
@@ -332,23 +402,22 @@ final class GlGfx implements Gfx {
         blurSepMaxLoc = GLES30.glGetUniformLocation(pBlurSep.id, "u_maxUv");
         java.util.Arrays.fill(pGame, null);
 
-        int[] bufs = new int[RING * 2];
-        GLES30.glGenBuffers(RING * 2, bufs, 0);
-        int[] vaos = new int[RING * 2];
-        GLES30.glGenVertexArrays(RING * 2, vaos, 0);
-        for (int r = 0; r < RING; r++) {
-            vbos[r] = bufs[r * 2];
-            ibos[r] = bufs[r * 2 + 1];
-            vaoStdRing[r] = vaos[r * 2];
-            vaoPrimRing[r] = vaos[r * 2 + 1];
-            GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, vbos[r]);
-            GLES30.glBufferData(GLES30.GL_ARRAY_BUFFER, VBO_BYTES, null, GLES30.GL_STREAM_DRAW);
-            GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER, ibos[r]);
-            GLES30.glBufferData(GLES30.GL_ELEMENT_ARRAY_BUFFER, MAX_INDICES * 2, null, GLES30.GL_STREAM_DRAW);
+        int[] bufs = new int[SLOTS * 3];
+        GLES30.glGenBuffers(SLOTS * 3, bufs, 0);
+        int[] vaos = new int[SLOTS * 2];
+        GLES30.glGenVertexArrays(SLOTS * 2, vaos, 0);
+        for (int s = 0; s < SLOTS; s++) {
+            vboStdPool[s] = bufs[s * 3];
+            vboPrimPool[s] = bufs[s * 3 + 1];
+            iboPool[s] = bufs[s * 3 + 2];
+            vaoStdPool[s] = vaos[s * 2];
+            vaoPrimPool[s] = vaos[s * 2 + 1];
+            capStd[s] = capPrim[s] = capIdx[s] = 0;
+            slotFrame[s] = -1;
 
-            GLES30.glBindVertexArray(vaoStdRing[r]);
-            GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, vbos[r]);
-            GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER, ibos[r]);
+            GLES30.glBindVertexArray(vaoStdPool[s]);
+            GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, vboStdPool[s]);
+            GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER, iboPool[s]);
             GLES30.glEnableVertexAttribArray(0);
             GLES30.glVertexAttribPointer(0, 2, GLES30.GL_FLOAT, false, STD_STRIDE, 0);
             GLES30.glEnableVertexAttribArray(1);
@@ -356,9 +425,9 @@ final class GlGfx implements Gfx {
             GLES30.glEnableVertexAttribArray(2);
             GLES30.glVertexAttribPointer(2, 4, GLES30.GL_UNSIGNED_BYTE, true, STD_STRIDE, 16);
 
-            GLES30.glBindVertexArray(vaoPrimRing[r]);
-            GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, vbos[r]);
-            GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER, ibos[r]);
+            GLES30.glBindVertexArray(vaoPrimPool[s]);
+            GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, vboPrimPool[s]);
+            GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER, iboPool[s]);
             GLES30.glEnableVertexAttribArray(0);
             GLES30.glVertexAttribPointer(0, 2, GLES30.GL_FLOAT, false, PRIM_STRIDE, 0);
             GLES30.glEnableVertexAttribArray(1);
@@ -368,15 +437,34 @@ final class GlGfx implements Gfx {
             GLES30.glEnableVertexAttribArray(3);
             GLES30.glVertexAttribPointer(3, 2, GLES30.GL_FLOAT, false, PRIM_STRIDE, 20);
         }
-        ringIdx = 0;
-        vbo = vbos[0];
-        ibo = ibos[0];
-        vaoStd = vaoStdRing[0];
-        vaoPrim = vaoPrimRing[0];
-        java.util.Arrays.fill(ringFence, 0);
+        nextSlot = 0;
+        frameSlot = 0;
+        java.util.Arrays.fill(frameFence, 0);
+        // 静态单位全屏四边形（0..1），用于 5 遍 Bloom 零上传绘制
+        int[] ub = new int[1], uv = new int[1];
+        GLES30.glGenBuffers(1, ub, 0);
+        GLES30.glGenVertexArrays(1, uv, 0);
+        unitVbo = ub[0];
+        unitVao = uv[0];
+        vStdBuf.clear();
+        vStdFloat.put(0, 0f); vStdFloat.put(1, 0f); vStdFloat.put(2, 0f); vStdFloat.put(3, 0f); vStdInt.put(4, 0xFFFFFFFF);
+        vStdFloat.put(5, 1f); vStdFloat.put(6, 0f); vStdFloat.put(7, 1f); vStdFloat.put(8, 0f); vStdInt.put(9, 0xFFFFFFFF);
+        vStdFloat.put(10, 0f); vStdFloat.put(11, 1f); vStdFloat.put(12, 0f); vStdFloat.put(13, 1f); vStdInt.put(14, 0xFFFFFFFF);
+        vStdFloat.put(15, 1f); vStdFloat.put(16, 1f); vStdFloat.put(17, 1f); vStdFloat.put(18, 1f); vStdInt.put(19, 0xFFFFFFFF);
+        vStdBuf.position(0).limit(4 * STD_STRIDE);
+        GLES30.glBindVertexArray(unitVao);
+        GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, unitVbo);
+        GLES30.glBufferData(GLES30.GL_ARRAY_BUFFER, 4 * STD_STRIDE, vStdBuf, GLES30.GL_STATIC_DRAW);
+        GLES30.glEnableVertexAttribArray(0);
+        GLES30.glVertexAttribPointer(0, 2, GLES30.GL_FLOAT, false, STD_STRIDE, 0);
+        GLES30.glEnableVertexAttribArray(1);
+        GLES30.glVertexAttribPointer(1, 2, GLES30.GL_FLOAT, false, STD_STRIDE, 8);
+        GLES30.glEnableVertexAttribArray(2);
+        GLES30.glVertexAttribPointer(2, 4, GLES30.GL_UNSIGNED_BYTE, true, STD_STRIDE, 16);
+        vStdBuf.limit(STD_VBO_BYTES);
         GLES30.glBindVertexArray(0);
 
-        initRockCache();
+        // RockCache 改为懒初始化，未用到 Shaders.ROCK 时立省 33.5MB 显存
         initTextAtlas();
 
         // 清理旧的缓存引用（Surface 重建后）
@@ -384,8 +472,10 @@ final class GlGfx implements Gfx {
         allTex.clear();
         warmed = 0;
         noiseTexId = 0;
-        vByteOff = 0;
-        iByteOff = 0;
+        passStdVerts = passPrimVerts = passIdx = cmdCount = cmdFloatCount = 0;
+        curProgId = curVaoId = curTex1Id = curTex2Id = curNoiseId = 0;
+        curBlendKey = -1;
+        glBlendOn = true;
         GLES30.glDisable(GLES30.GL_CULL_FACE);
         GLES30.glDisable(GLES30.GL_DEPTH_TEST);
         GLES30.glEnable(GLES30.GL_BLEND);
@@ -400,18 +490,24 @@ final class GlGfx implements Gfx {
         noiseTexId = 0;
         rcFbo = rcTex = 0;
         taTex = 0;
+        unitVbo = unitVao = 0;
         taMap.clear();
         rcMap.clear();
         for (RockSlot s : rcSlots) s.valid = false;
         for (int i = 0; i < layerPool.length; i++) layerPool[i] = null;
         for (int i = 0; i < blurScratch.length; i++) blurScratch[i] = null;
-        java.util.Arrays.fill(ringFence, 0);
+        java.util.Arrays.fill(frameFence, 0);
+        java.util.Arrays.fill(slotFrame, -1);
+        java.util.Arrays.fill(capStd, 0);
+        java.util.Arrays.fill(capPrim, 0);
+        java.util.Arrays.fill(capIdx, 0);
     }
 
     private void initRockCache() {
         int[] tex = new int[1];
         GLES30.glGenTextures(1, tex, 0);
         rcTex = tex[0];
+        curTex1Id = rcTex;
         GLES30.glActiveTexture(GLES30.GL_TEXTURE1);
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, rcTex);
         GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_LINEAR);
@@ -498,6 +594,7 @@ final class GlGfx implements Gfx {
             int[] ids = new int[1];
             GLES30.glGenTextures(1, ids, 0);
             gt.id = ids[0];
+            curTex1Id = gt.id;
             GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, gt.id);
             int wrap = gt.repeat ? GLES30.GL_REPEAT : GLES30.GL_CLAMP_TO_EDGE;
             GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, wrap);
@@ -542,6 +639,7 @@ final class GlGfx implements Gfx {
         } else if (t.rg != null && gt.version != t.version) {
             GLES30.glActiveTexture(GLES30.GL_TEXTURE1);
             GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, gt.id);
+            curTex1Id = gt.id;
             smokeBuf.clear();
             smokeBuf.put(t.rg, 0, t.w * t.h * 2).flip();
             GLES30.glTexSubImage2D(GLES30.GL_TEXTURE_2D, 0, 0, 0, t.w, t.h, GLES30.GL_RG, GLES30.GL_UNSIGNED_BYTE, smokeBuf);
@@ -549,6 +647,7 @@ final class GlGfx implements Gfx {
         } else if (t.px != null && gt.version != t.version) {
             GLES30.glActiveTexture(GLES30.GL_TEXTURE1);
             GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, gt.id);
+            curTex1Id = gt.id;
             ByteBuffer rgba = packRgba(t.px, t.w * t.h);
             GLES30.glTexSubImage2D(GLES30.GL_TEXTURE_2D, 0, 0, 0, t.w, t.h, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, rgba);
             gt.version = t.version;
@@ -570,12 +669,18 @@ final class GlGfx implements Gfx {
         return buf;
     }
 
+    private void bindNoiseId(int id) {
+        if (id == 0 || curNoiseId == id) return;
+        curNoiseId = id;
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0);
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, id);
+    }
+
     private void bindNoise(Tex noise) {
         if (noise == null) return;
         int id = ensureTex(noise).id;
         noiseTexId = id;
-        GLES30.glActiveTexture(GLES30.GL_TEXTURE0);
-        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, id);
+        bindNoiseId(id);
     }
 
     // ---------------------------------------------------------------- 帧生命周期
@@ -584,6 +689,7 @@ final class GlGfx implements Gfx {
         screenW = w;
         screenH = h;
         scale = s;
+        curScale = s;
         if (Math.abs(rcScale - s) > 0.05f && rcMap.size() > 0) {
             rcScale = s;
             rcMap.clear();
@@ -594,14 +700,23 @@ final class GlGfx implements Gfx {
         curFbo = 0;
         curW = w;
         curH = h;
+        curProgId = 0;
+        curVaoId = 0;
+        curTex1Id = 0;
+        curTex2Id = 0;
+        curNoiseId = 0;
+        curBlendKey = -1;
+        glBlendOn = true;
         layerUsed = 0;
         layerDepth = 0;
         matTop = 0;
         ma = md = 1;
         mb = mc = me = mf = 0;
-        batchMode = MODE_NONE;
-        batchVerts = 0;
-        batchIndices = 0;
+        passStdVerts = 0;
+        passPrimVerts = 0;
+        passIdx = 0;
+        cmdCount = 0;
+        cmdFloatCount = 0;
         drawZ = 0;
         depthPrepass = false;
         depthTesting = false;
@@ -609,20 +724,10 @@ final class GlGfx implements Gfx {
         statFlushes = 0;
         statRockHits = 0;
         statRockMisses = 0;
-        // 6 缓冲流式 VBO/IBO 轮转 + fence 同步，杜绝 GPU 读取与 CPU 写入竞态导致的闪屏
+        // 6 帧围栏轮转：先等 6 帧前那批 Pass 槽位完全离开 GPU，彻底杜绝 Adreno 740 缓冲区读写竞态闪屏
         GLES30.glBindVertexArray(0);
-        ringIdx = (ringIdx + 1) % RING;
-        if (ringFence[ringIdx] != 0) {
-            GLES30.glClientWaitSync(ringFence[ringIdx], GLES30.GL_SYNC_FLUSH_COMMANDS_BIT, 1_000_000_000L);
-            GLES30.glDeleteSync(ringFence[ringIdx]);
-            ringFence[ringIdx] = 0;
-        }
-        vbo = vbos[ringIdx];
-        ibo = ibos[ringIdx];
-        vaoStd = vaoStdRing[ringIdx];
-        vaoPrim = vaoPrimRing[ringIdx];
-        vByteOff = 0;
-        iByteOff = 0;
+        frameSlot = (frameSlot + 1) % FRAME_FENCES;
+        retireFrame(frameSlot);
 
         setOrthoLogical(w, h, s, 0, 0);
         warmNext();
@@ -631,27 +736,47 @@ final class GlGfx implements Gfx {
         GLES30.glDisable(GLES30.GL_SCISSOR_TEST);
         GLES30.glDisable(GLES30.GL_DEPTH_TEST);
         GLES30.glColorMask(true, true, true, true);
-        GLES30.glDepthMask(true);
-        GLES30.glClearColor(0.92f, 0.91f, 0.89f, 1.0f);
-        GLES30.glClearDepthf(1.0f);
-        GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT | GLES30.GL_DEPTH_BUFFER_BIT);
-        GLES30.glDepthMask(false);
         GLES30.glEnable(GLES30.GL_BLEND);
-        GLES30.glBlendFunc(GLES30.GL_ONE, GLES30.GL_ONE_MINUS_SRC_ALPHA);
+        blend(false, false);
         // 绑定 noise 到 unit 0 常驻
-        if (noiseTexId != 0) {
-            GLES30.glActiveTexture(GLES30.GL_TEXTURE0);
-            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, noiseTexId);
+        if (noiseTexId != 0) bindNoiseId(noiseTexId);
+    }
+
+    private void retireFrame(int fIdx) {
+        if (frameFence[fIdx] != 0) {
+            GLES30.glClientWaitSync(frameFence[fIdx], GLES30.GL_SYNC_FLUSH_COMMANDS_BIT, 1_000_000_000L);
+            GLES30.glDeleteSync(frameFence[fIdx]);
+            frameFence[fIdx] = 0;
         }
+        for (int s = 0; s < SLOTS; s++) {
+            if (slotFrame[s] == fIdx) slotFrame[s] = -1;
+        }
+    }
+
+    private int acquireSlot() {
+        int s = nextSlot;
+        nextSlot = (nextSlot + 1) % SLOTS;
+        int owner = slotFrame[s];
+        if (owner >= 0) {
+            if (owner == frameSlot) {
+                // 单帧超过 24 遍极端情况：同步当前命令流后安全复用
+                GLES30.glFinish();
+                for (int i = 0; i < SLOTS; i++) if (slotFrame[i] == frameSlot) slotFrame[i] = -1;
+            } else {
+                retireFrame(owner);
+            }
+        }
+        slotFrame[s] = frameSlot;
+        return s;
     }
 
     void endFrame() {
         flush();
-        GLES30.glBindVertexArray(0);
+        bindVao(0);
         // TBDR 优化：主缓冲 Depth 无需回写 DRAM
         GLES30.glInvalidateFramebuffer(GLES30.GL_FRAMEBUFFER, 1, invalidateBuf, 0);
-        if (ringFence[ringIdx] != 0) GLES30.glDeleteSync(ringFence[ringIdx]);
-        ringFence[ringIdx] = GLES30.glFenceSync(GLES30.GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+        if (frameFence[frameSlot] != 0) GLES30.glDeleteSync(frameFence[frameSlot]);
+        frameFence[frameSlot] = GLES30.glFenceSync(GLES30.GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
     }
 
     private void setOrthoLogical(int pxW, int pxH, float s, float originX, float originY) {
@@ -661,6 +786,7 @@ final class GlGfx implements Gfx {
         curOrthoSY = -2.0f * s / pxH;
         curOrthoOX = 2.0f * originX / pxW - 1.0f;
         curOrthoOY = 1.0f - 2.0f * originY / pxH;
+        orthoGen++;
     }
 
     private void setOrthoPx(int pxW, int pxH) {
@@ -668,6 +794,7 @@ final class GlGfx implements Gfx {
         curOrthoSY = -2.0f / pxH;
         curOrthoOX = -1.0f;
         curOrthoOY = 1.0f;
+        orthoGen++;
     }
 
     // ---------------------------------------------------------------- Early-Z 深度预通道
@@ -682,7 +809,7 @@ final class GlGfx implements Gfx {
         flush();
         depthPrepass = true;
         GLES30.glColorMask(false, false, false, false);
-        GLES30.glDisable(GLES30.GL_BLEND);
+        setBlendEnabled(false);
         GLES30.glEnable(GLES30.GL_DEPTH_TEST);
         GLES30.glDepthMask(true);
         GLES30.glDepthFunc(GLES30.GL_ALWAYS);
@@ -695,8 +822,8 @@ final class GlGfx implements Gfx {
         depthPrepass = false;
         depthTesting = true;
         GLES30.glColorMask(true, true, true, true);
-        GLES30.glEnable(GLES30.GL_BLEND);
-        blend(false);
+        setBlendEnabled(true);
+        blend(false, lumen);
         GLES30.glDepthMask(false);
         GLES30.glDepthFunc(GLES30.GL_LEQUAL);
         drawZ = 0.5f;
@@ -797,163 +924,247 @@ final class GlGfx implements Gfx {
         return premul(argb);
     }
 
-    // ---------------------------------------------------------------- 批处理刷新
+    // ---------------------------------------------------------------- Pass 命令队列与每 Pass 独立围栏批量上传
+
+    private void ensureSpace(int needStd, int needPrim, int needIdx, int needCmd, int needFloats) {
+        if (passStdVerts + needStd > MAX_STD_VERTS
+                || passPrimVerts + needPrim > MAX_PRIM_VERTS
+                || passIdx + needIdx > MAX_INDICES
+                || cmdCount + needCmd > MAX_CMDS
+                || cmdFloatCount + needFloats > MAX_CMD_FLOATS) {
+            flush();
+        }
+    }
 
     private void ensureBatch(int mode, int texId, int texW, int texH, int lift, boolean add, int needVerts, int needIdx) {
-        int stride = mode == MODE_PRIM ? PRIM_STRIDE : STD_STRIDE;
-        boolean same = batchMode == mode && batchAdd == add
-                && (mode != MODE_TEX || (batchTexId == texId && batchLift == lift));
-        if (!same || batchVerts + needVerts > MAX_VERTS || batchIndices + needIdx > MAX_INDICES
-                || (vByteOff + (batchVerts + needVerts) * stride) > VBO_BYTES
-                || (iByteOff + (batchIndices + needIdx) * 2) > MAX_INDICES * 2) {
-            flush();
-            if (vByteOff + needVerts * stride > VBO_BYTES) {
-                GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, vbo);
-                GLES30.glBufferData(GLES30.GL_ARRAY_BUFFER, VBO_BYTES, null, GLES30.GL_STREAM_DRAW);
-                vByteOff = 0;
-            }
-            if (iByteOff + needIdx * 2 > MAX_INDICES * 2) {
-                GLES30.glBindVertexArray(0);
-                GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER, ibo);
-                GLES30.glBufferData(GLES30.GL_ELEMENT_ARRAY_BUFFER, MAX_INDICES * 2, null, GLES30.GL_STREAM_DRAW);
-                iByteOff = 0;
-            }
-            batchMode = mode;
-            batchTexId = texId;
-            batchTexW = texW;
-            batchTexH = texH;
-            batchLift = lift;
-            batchAdd = add;
-            batchVerts = 0;
-            batchIndices = 0;
-            vFloat.clear();
-            iShort.clear();
-        }
-    }
-
-    private void uploadBuffers(int targetVao, int vBase, int vBytes, int iBase, int iBytes) {
-        GLES30.glBindVertexArray(targetVao);
-        GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, vbo);
-        vBuf.position(0).limit(vBytes);
-        ByteBuffer vDst = (ByteBuffer) GLES30.glMapBufferRange(GLES30.GL_ARRAY_BUFFER, vBase, vBytes, MAP_FLAGS);
-        if (vDst != null) {
-            vDst.put(vBuf);
-            GLES30.glUnmapBuffer(GLES30.GL_ARRAY_BUFFER);
-        } else {
-            GLES30.glBufferSubData(GLES30.GL_ARRAY_BUFFER, vBase, vBytes, vBuf);
-        }
-        vBuf.limit(VBO_BYTES);
-
-        GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER, ibo);
-        iBuf.position(0).limit(iBytes);
-        ByteBuffer iDst = (ByteBuffer) GLES30.glMapBufferRange(GLES30.GL_ELEMENT_ARRAY_BUFFER, iBase, iBytes, MAP_FLAGS);
-        if (iDst != null) {
-            iDst.put(iBuf);
-            GLES30.glUnmapBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER);
-        } else {
-            GLES30.glBufferSubData(GLES30.GL_ELEMENT_ARRAY_BUFFER, iBase, iBytes, iBuf);
-        }
-        iBuf.limit(MAX_INDICES * 2);
-    }
-
-    private void flush() {
-        if (batchIndices == 0) {
-            batchMode = MODE_NONE;
-            batchVerts = 0;
+        int flags = (add ? 1 : 0) | (depthPrepass ? 8 : 0) | (lumen ? 16 : 0);
+        boolean canMerge = cmdCount > 0 && cmdKind[cmdCount - 1] == mode
+                && cmdFlags[cmdCount - 1] == flags && cmdZ[cmdCount - 1] == drawZ
+                && (mode != MODE_TEX || (cmdTex1[cmdCount - 1] == texId && cmdLift[cmdCount - 1] == lift));
+        ensureSpace(mode == MODE_PRIM ? 0 : needVerts, mode == MODE_PRIM ? needVerts : 0, needIdx, canMerge ? 0 : 1, 0);
+        if (canMerge && cmdCount > 0) {
+            cmdICount[cmdCount - 1] += needIdx;
             return;
         }
-        int stride = batchMode == MODE_PRIM ? PRIM_STRIDE : STD_STRIDE;
-        int vBytes = batchVerts * stride;
-        int iBytes = batchIndices * 2;
-        int vBase = vByteOff;
-        int iBase = iByteOff;
-        int targetVao = batchMode == MODE_PRIM ? vaoPrim : vaoStd;
+        int c = cmdCount++;
+        cmdKind[c] = mode;
+        cmdTex1[c] = texId;
+        cmdTexW[c] = texW;
+        cmdTexH[c] = texH;
+        cmdLift[c] = lift;
+        cmdFlags[c] = flags;
+        cmdIBase[c] = passIdx;
+        cmdICount[c] = needIdx;
+        cmdZ[c] = drawZ;
+    }
 
-        uploadBuffers(targetVao, vBase, vBytes, iBase, iBytes);
-
-        if (!depthPrepass) {
-            blend(batchAdd);
+    private void useProg(int id) {
+        if (curProgId != id) {
+            curProgId = id;
+            GLES30.glUseProgram(id);
         }
+    }
 
-        if (batchMode == MODE_SOLID) {
-            GLES30.glUseProgram(pSolid.id);
-            GLES30.glUniform4f(pSolid.uOrtho, curOrthoSX, curOrthoSY, curOrthoOX, curOrthoOY);
-            GLES30.glUniform1f(pSolid.uZ, drawZ);
-            GLES30.glBindVertexArray(vaoStd);
-            GLES30.glVertexAttribPointer(0, 2, GLES30.GL_FLOAT, false, STD_STRIDE, vBase);
-            GLES30.glVertexAttribPointer(1, 2, GLES30.GL_FLOAT, false, STD_STRIDE, vBase + 8);
-            GLES30.glVertexAttribPointer(2, 4, GLES30.GL_UNSIGNED_BYTE, true, STD_STRIDE, vBase + 16);
-        } else if (batchMode == MODE_TEX) {
-            GLES30.glUseProgram(pTex.id);
-            GLES30.glUniform4f(pTex.uOrtho, curOrthoSX, curOrthoSY, curOrthoOX, curOrthoOY);
-            GLES30.glUniform1f(pTex.uZ, drawZ);
-            GLES30.glUniform1i(pTex.uTex, 1);
-            GLES30.glUniform2f(pTex.uInvTex, 1.0f / batchTexW, 1.0f / batchTexH);
-            if (batchLift == 0) {
-                GLES30.glUniform3f(pTex.uLift, 0, 0, 0);
-            } else {
-                GLES30.glUniform3f(pTex.uLift, ((batchLift >> 16) & 255) / 255f, ((batchLift >> 8) & 255) / 255f, (batchLift & 255) / 255f);
-            }
+    private void bindVao(int id) {
+        if (curVaoId != id) {
+            curVaoId = id;
+            GLES30.glBindVertexArray(id);
+        }
+    }
+
+    private void bindTex1(int id) {
+        if (curTex1Id != id) {
+            curTex1Id = id;
             GLES30.glActiveTexture(GLES30.GL_TEXTURE1);
-            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, batchTexId);
-            GLES30.glBindVertexArray(vaoStd);
-            GLES30.glVertexAttribPointer(0, 2, GLES30.GL_FLOAT, false, STD_STRIDE, vBase);
-            GLES30.glVertexAttribPointer(1, 2, GLES30.GL_FLOAT, false, STD_STRIDE, vBase + 8);
-            GLES30.glVertexAttribPointer(2, 4, GLES30.GL_UNSIGNED_BYTE, true, STD_STRIDE, vBase + 16);
-        } else {
-            GLES30.glUseProgram(pPrim.id);
-            GLES30.glUniform4f(pPrim.uOrtho, curOrthoSX, curOrthoSY, curOrthoOX, curOrthoOY);
-            GLES30.glUniform1f(pPrim.uZ, drawZ);
-            GLES30.glBindVertexArray(vaoPrim);
-            GLES30.glVertexAttribPointer(0, 2, GLES30.GL_FLOAT, false, PRIM_STRIDE, vBase);
-            GLES30.glVertexAttribPointer(1, 2, GLES30.GL_FLOAT, false, PRIM_STRIDE, vBase + 8);
-            GLES30.glVertexAttribPointer(2, 4, GLES30.GL_UNSIGNED_BYTE, true, PRIM_STRIDE, vBase + 16);
-            GLES30.glVertexAttribPointer(3, 2, GLES30.GL_FLOAT, false, PRIM_STRIDE, vBase + 20);
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, id);
+        }
+    }
+
+    private void bindTex2(int id) {
+        if (curTex2Id != id) {
+            curTex2Id = id;
+            GLES30.glActiveTexture(GLES30.GL_TEXTURE2);
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, id);
+        }
+    }
+
+    private void setBlendEnabled(boolean on) {
+        if (glBlendOn != on) {
+            glBlendOn = on;
+            if (on) GLES30.glEnable(GLES30.GL_BLEND);
+            else GLES30.glDisable(GLES30.GL_BLEND);
+        }
+    }
+
+    private void syncOrthoZ(Prog p, float z) {
+        if (p.orthoGen != orthoGen) {
+            p.orthoGen = orthoGen;
+            GLES30.glUniform4f(p.uOrtho, curOrthoSX, curOrthoSY, curOrthoOX, curOrthoOY);
+        }
+        if (p.lastZ != z) {
+            p.lastZ = z;
+            GLES30.glUniform1f(p.uZ, z);
+        }
+    }
+
+    /** 向独占且已围栏同步的 Pass 槽位从偏移 0 单次上传（免 glMapBufferRange、免 UNSYNCHRONIZED 缓存行竞态、零 DirectByteBuffer 分配） */
+    private void uploadSlot(int target, int bufId, int[] caps, int slot, ByteBuffer src, int bytes, int maxCap) {
+        GLES30.glBindBuffer(target, bufId);
+        src.position(0).limit(bytes);
+        if (bytes > caps[slot]) {
+            int grow = Math.min(maxCap, Math.max(bytes, Math.max(1024, caps[slot] * 2)));
+            GLES30.glBufferData(target, grow, null, GLES30.GL_STREAM_DRAW);
+            caps[slot] = grow;
+        }
+        GLES30.glBufferSubData(target, 0, bytes, src);
+        src.limit(maxCap);
+    }
+
+    /** 整遍 FBO 绘制独占一个围栏槽位单次上传，零 glVertexAttribPointer 连续分发全部命令 */
+    private void flush() {
+        if (cmdCount == 0) {
+            passStdVerts = passPrimVerts = passIdx = cmdFloatCount = 0;
+            return;
+        }
+        int s = acquireSlot();
+        int vaoS = vaoStdPool[s], vaoP = vaoPrimPool[s];
+        if (passStdVerts > 0) {
+            bindVao(vaoS);
+            uploadSlot(GLES30.GL_ARRAY_BUFFER, vboStdPool[s], capStd, s, vStdBuf, passStdVerts * STD_STRIDE, STD_VBO_BYTES);
+        }
+        if (passPrimVerts > 0) {
+            bindVao(vaoP);
+            uploadSlot(GLES30.GL_ARRAY_BUFFER, vboPrimPool[s], capPrim, s, vPrimBuf, passPrimVerts * PRIM_STRIDE, PRIM_VBO_BYTES);
+        }
+        if (passIdx > 0) {
+            bindVao(passPrimVerts > 0 && passStdVerts == 0 ? vaoP : vaoS);
+            uploadSlot(GLES30.GL_ELEMENT_ARRAY_BUFFER, iboPool[s], capIdx, s, iBuf, passIdx * 2, IBO_BYTES);
         }
 
-        GLES30.glDrawElements(GLES30.GL_TRIANGLES, batchIndices, GLES30.GL_UNSIGNED_SHORT, iBase);
-        statDraws++;
-        statFlushes++;
+        int n = cmdCount;
+        for (int c = 0; c < n; c++) {
+            int kind = cmdKind[c];
+            int fl = cmdFlags[c];
+            boolean add = (fl & 1) != 0;
+            boolean opaque = (fl & 2) != 0;
+            boolean prepass = (fl & 8) != 0;
+            boolean lum = (fl & 16) != 0;
+            float z = cmdZ[c];
 
-        // 128-byte align for Adreno 740 L2 cache line / glMapBufferRange
-        vByteOff = (vBase + vBytes + 127) & ~127;
-        iByteOff = (iBase + iBytes + 127) & ~127;
-        batchMode = MODE_NONE;
-        batchVerts = 0;
-        batchIndices = 0;
+            if (!prepass) {
+                if (opaque) {
+                    setBlendEnabled(false);
+                } else {
+                    setBlendEnabled(true);
+                    blend(add, lum);
+                }
+            }
+
+            if (kind == MODE_SOLID) {
+                useProg(pSolid.id);
+                syncOrthoZ(pSolid, z);
+                bindVao(vaoS);
+            } else if (kind == MODE_TEX) {
+                useProg(pTex.id);
+                syncOrthoZ(pTex, z);
+                GLES30.glUniform2f(pTex.uInvTex, 1.0f / cmdTexW[c], 1.0f / cmdTexH[c]);
+                int lift = cmdLift[c];
+                if (lift == 0) {
+                    GLES30.glUniform3f(pTex.uLift, 0, 0, 0);
+                } else {
+                    GLES30.glUniform3f(pTex.uLift, ((lift >> 16) & 255) / 255f, ((lift >> 8) & 255) / 255f, (lift & 255) / 255f);
+                }
+                bindTex1(cmdTex1[c]);
+                bindVao(vaoS);
+            } else if (kind == MODE_PRIM) {
+                useProg(pPrim.id);
+                syncOrthoZ(pPrim, z);
+                bindVao(vaoP);
+            } else if (kind == CMD_SHADED) {
+                if (cmdNoise[c] != 0) bindNoiseId(cmdNoise[c]);
+                Prog p = pGame[cmdProg[c]];
+                useProg(p.id);
+                syncOrthoZ(p, z);
+                if (cmdTex1[c] != 0 && p.uTex >= 0) {
+                    bindTex1(cmdTex1[c]);
+                    if (p.uInvTex >= 0) GLES30.glUniform2f(p.uInvTex, 1.0f / cmdTexW[c], 1.0f / cmdTexH[c]);
+                }
+                if (cmdTex2[c] != 0 && p.uVol >= 0) {
+                    bindTex2(cmdTex2[c]);
+                    if (p.uInvVol >= 0) GLES30.glUniform2f(p.uInvVol, 1.0f / cmdVolW[c], 1.0f / cmdVolH[c]);
+                }
+                uploadFloats(p, cmdFloats, cmdUOff[c]);
+                bindVao(vaoS);
+            } else if (kind == CMD_EFFECT) {
+                if (cmdNoise[c] != 0) bindNoiseId(cmdNoise[c]);
+                Prog p = pGame[cmdProg[c]];
+                useProg(p.id);
+                syncOrthoZ(p, z);
+                if (cmdTex1[c] != 0) {
+                    bindTex1(cmdTex1[c]);
+                    if ((fl & 4) != 0) {
+                        if (p.uInvDens >= 0) GLES30.glUniform2f(p.uInvDens, 1.0f / cmdTexW[c], 1.0f / cmdTexH[c]);
+                    } else if (p.uInvTex >= 0) {
+                        GLES30.glUniform2f(p.uInvTex, 1.0f / cmdTexW[c], 1.0f / cmdTexH[c]);
+                    }
+                }
+                uploadFloats(p, cmdFloats, cmdUOff[c]);
+                bindVao(vaoS);
+            } else { // CMD_VIG
+                useProg(pVig.id);
+                syncOrthoZ(pVig, z);
+                int uo = cmdUOff[c];
+                GLES30.glUniform2f(vigResLoc, cmdFloats[uo], cmdFloats[uo + 1]);
+                GLES30.glUniform1f(vigDarkLoc, cmdFloats[uo + 2]);
+                bindVao(vaoS);
+            }
+
+            GLES30.glDrawElements(GLES30.GL_TRIANGLES, cmdICount[c], GLES30.GL_UNSIGNED_SHORT, cmdIBase[c] * 2);
+            statDraws++;
+        }
+        statFlushes++;
+        passStdVerts = passPrimVerts = passIdx = cmdCount = cmdFloatCount = 0;
+    }
+
+    private int stdBase() {
+        return passStdVerts;
+    }
+
+    private int primBase() {
+        return passPrimVerts;
     }
 
     private void putStd(float x, float y, float u, float v, int pmCol) {
-        int o = batchVerts * 5;
-        vFloat.put(o, x);
-        vFloat.put(o + 1, y);
-        vFloat.put(o + 2, u);
-        vFloat.put(o + 3, v);
-        vInt.put(o + 4, pmCol);
+        int o = passStdVerts * 5;
+        vStdFloat.put(o, x);
+        vStdFloat.put(o + 1, y);
+        vStdFloat.put(o + 2, u);
+        vStdFloat.put(o + 3, v);
+        vStdInt.put(o + 4, pmCol);
         trackBounds(x, y);
-        batchVerts++;
+        passStdVerts++;
     }
 
     private void putPrim(float x, float y, float u, float v, int pmCol, float p0, float p1) {
-        int o = batchVerts * 7;
-        vFloat.put(o, x);
-        vFloat.put(o + 1, y);
-        vFloat.put(o + 2, u);
-        vFloat.put(o + 3, v);
-        vInt.put(o + 4, pmCol);
-        vFloat.put(o + 5, p0);
-        vFloat.put(o + 6, p1);
+        int o = passPrimVerts * 7;
+        vPrimFloat.put(o, x);
+        vPrimFloat.put(o + 1, y);
+        vPrimFloat.put(o + 2, u);
+        vPrimFloat.put(o + 3, v);
+        vPrimInt.put(o + 4, pmCol);
+        vPrimFloat.put(o + 5, p0);
+        vPrimFloat.put(o + 6, p1);
         trackBounds(x, y);
-        batchVerts++;
+        passPrimVerts++;
     }
 
     private void putQuadIdx(int base) {
-        iShort.put(batchIndices++, (short) base);
-        iShort.put(batchIndices++, (short) (base + 1));
-        iShort.put(batchIndices++, (short) (base + 2));
-        iShort.put(batchIndices++, (short) (base + 2));
-        iShort.put(batchIndices++, (short) (base + 1));
-        iShort.put(batchIndices++, (short) (base + 3));
+        iShort.put(passIdx++, (short) base);
+        iShort.put(passIdx++, (short) (base + 1));
+        iShort.put(passIdx++, (short) (base + 2));
+        iShort.put(passIdx++, (short) (base + 2));
+        iShort.put(passIdx++, (short) (base + 1));
+        iShort.put(passIdx++, (short) (base + 3));
     }
 
     // ---------------------------------------------------------------- 基础图元
@@ -962,7 +1173,7 @@ final class GlGfx implements Gfx {
     public void rect(float l, float t, float r, float b, int color) {
         if ((color >>> 24) == 0) return;
         ensureBatch(MODE_SOLID, 0, 0, 0, 0, false, 4, 6);
-        int base = batchVerts, pm = premul(color);
+        int base = stdBase(), pm = premul(color);
         putStd(tx(l, t), ty(l, t), 0, 0, pm);
         putStd(tx(r, t), ty(r, t), 0, 0, pm);
         putStd(tx(l, b), ty(l, b), 0, 0, pm);
@@ -973,11 +1184,11 @@ final class GlGfx implements Gfx {
     @Override
     public void circle(float x, float y, float r, int color) {
         if (r <= 0 || (color >>> 24) == 0) return;
-        float pad = r + 1.5f / scale;
+        float pad = r + 1.5f / curScale;
         float ext = pad / r;
-        float fw = 1.0f / (r * scale);
+        float fw = 1.0f / (r * curScale);
         ensureBatch(MODE_PRIM, 0, 0, 0, 0, false, 4, 6);
-        int base = batchVerts, pm = premul(color);
+        int base = primBase(), pm = premul(color);
         putPrim(tx(x - pad, y - pad), ty(x - pad, y - pad), -ext, -ext, pm, 1.0f, fw);
         putPrim(tx(x + pad, y - pad), ty(x + pad, y - pad), ext, -ext, pm, 1.0f, fw);
         putPrim(tx(x - pad, y + pad), ty(x - pad, y + pad), -ext, ext, pm, 1.0f, fw);
@@ -989,7 +1200,7 @@ final class GlGfx implements Gfx {
     public void glow(float x, float y, float r, int color, boolean add) {
         if (r <= 0 || (color >>> 24) == 0) return;
         ensureBatch(MODE_PRIM, 0, 0, 0, 0, add, 4, 6);
-        int base = batchVerts, pm = premul(color);
+        int base = primBase(), pm = premul(color);
         float kind = add ? -1.0f : 0.0f; // 发光的和当影子用的不是同一条衰减曲线
         putPrim(tx(x - r, y - r), ty(x - r, y - r), -1, -1, pm, kind, 0.0f);
         putPrim(tx(x + r, y - r), ty(x + r, y - r), 1, -1, pm, kind, 0.0f);
@@ -1007,7 +1218,7 @@ final class GlGfx implements Gfx {
         float ux = len < 1e-4f ? 1 : dx / len;
         float uy = len < 1e-4f ? 0 : dy / len;
         float nx = -uy, ny = ux;
-        float aa = 1.5f / Math.max(scale, 0.1f);
+        float aa = 1.5f / Math.max(curScale, 0.1f);
         float e = hw + aa;
         float halfRatio = len * 0.5f / hw;
         float uEnd = (len * 0.5f + e) / hw;
@@ -1016,7 +1227,7 @@ final class GlGfx implements Gfx {
         float lx = ux * (len * 0.5f + e), ly = uy * (len * 0.5f + e);
         float px = nx * e, py = ny * e;
         ensureBatch(MODE_PRIM, 0, 0, 0, 0, false, 4, 6);
-        int base = batchVerts, pm = premul(color);
+        int base = primBase(), pm = premul(color);
         putPrim(tx(mx - lx - px, my - ly - py), ty(mx - lx - px, my - ly - py), -uEnd, -vEnd, pm, 2.0f, halfRatio);
         putPrim(tx(mx + lx - px, my + ly - py), ty(mx + lx - px, my + ly - py), uEnd, -vEnd, pm, 2.0f, halfRatio);
         putPrim(tx(mx - lx + px, my - ly + py), ty(mx - lx + px, my - ly + py), -uEnd, vEnd, pm, 2.0f, halfRatio);
@@ -1074,12 +1285,12 @@ final class GlGfx implements Gfx {
         int triCount = earClip(tmpPolyXy, tmpPolyIdx, m, tmpTriIdx);
         if (triCount <= 0) return;
         ensureBatch(MODE_SOLID, 0, 0, 0, 0, false, m, triCount);
-        int base = batchVerts;
+        int base = stdBase();
         for (int i = 0; i < m; i++) {
             putStd(tmpPolyXy[i * 2], tmpPolyXy[i * 2 + 1], 0, 0, tmpTriCol[i]);
         }
         for (int i = 0; i < triCount; i++) {
-            iShort.put(batchIndices++, (short) (base + tmpTriIdx[i]));
+            iShort.put(passIdx++, (short) (base + tmpTriIdx[i]));
         }
     }
 
@@ -1137,21 +1348,21 @@ final class GlGfx implements Gfx {
         if (count <= 0 || verts <= 0) return;
         if (t == null) {
             ensureBatch(MODE_SOLID, 0, 0, 0, 0, add, verts, count);
-            int base = batchVerts;
+            int base = stdBase();
             for (int i = 0; i < verts; i++) {
                 float x = xy[i * 2], y = xy[i * 2 + 1];
                 putStd(tx(x, y), ty(x, y), 0, 0, premul(colors[i]));
             }
-            for (int i = 0; i < count; i++) iShort.put(batchIndices++, (short) (base + idx[i]));
+            for (int i = 0; i < count; i++) iShort.put(passIdx++, (short) (base + idx[i]));
         } else {
             GlTex gt = ensureTex(t);
             ensureBatch(MODE_TEX, gt.id, gt.w, gt.h, lift, add, verts, count);
-            int base = batchVerts;
+            int base = stdBase();
             for (int i = 0; i < verts; i++) {
                 float x = xy[i * 2], y = xy[i * 2 + 1];
                 putStd(tx(x, y), ty(x, y), uv[i * 2], uv[i * 2 + 1], unpremulTint(colors[i]));
             }
-            for (int i = 0; i < count; i++) iShort.put(batchIndices++, (short) (base + idx[i]));
+            for (int i = 0; i < count; i++) iShort.put(passIdx++, (short) (base + idx[i]));
         }
     }
 
@@ -1165,76 +1376,46 @@ final class GlGfx implements Gfx {
             drawRockCached(u, noise, xy, uv, colors, verts, idx, count);
             return;
         }
-        flush();
-        bindNoise(noise);
-        if (tex != null) ensureTex(tex); // 两张都先传好再绑：上传要占用 1 号单元
-        if (map != null) ensureTex(map);
         Prog p = game(shader);
-        GLES30.glUseProgram(p.id);
-        GLES30.glUniform4f(p.uOrtho, curOrthoSX, curOrthoSY, curOrthoOX, curOrthoOY);
-        GLES30.glUniform1f(p.uZ, drawZ);
-        if (p.uNoise >= 0) GLES30.glUniform1i(p.uNoise, 0);
-        if (tex != null && p.uTex >= 0) {
-            GlTex gt = ensureTex(tex);
-            GLES30.glActiveTexture(GLES30.GL_TEXTURE1);
-            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, gt.id);
-            GLES30.glUniform1i(p.uTex, 1);
-            if (p.uInvTex >= 0) GLES30.glUniform2f(p.uInvTex, 1.0f / gt.w, 1.0f / gt.h);
-        }
-        if (map != null && p.uVol >= 0) {
-            GlTex gm = ensureTex(map);
-            GLES30.glActiveTexture(GLES30.GL_TEXTURE2);
-            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, gm.id);
-            GLES30.glUniform1i(p.uVol, 2);
-            if (p.uInvVol >= 0) GLES30.glUniform2f(p.uInvVol, 1.0f / gm.w, 1.0f / gm.h);
-        }
-        uploadFloats(p, Paints.uniforms(shader), u);
+        int nid = noise != null ? ensureTex(noise).id : 0;
+        if (nid != 0) noiseTexId = nid;
+        GlTex gt = tex != null ? ensureTex(tex) : null;
+        GlTex gm = map != null ? ensureTex(map) : null;
 
-        int vBytes = verts * STD_STRIDE;
-        int iBytes = count * 2;
-        GLES30.glBindVertexArray(vaoStd);
-        if (vByteOff + vBytes > VBO_BYTES) {
-            GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, vbo);
-            GLES30.glBufferData(GLES30.GL_ARRAY_BUFFER, VBO_BYTES, null, GLES30.GL_STREAM_DRAW);
-            vByteOff = 0;
+        ensureSpace(verts, 0, count, 1, p.uFloats);
+        int c = cmdCount++;
+        cmdKind[c] = CMD_SHADED;
+        cmdProg[c] = shader;
+        cmdNoise[c] = nid;
+        cmdTex1[c] = gt != null ? gt.id : 0;
+        cmdTexW[c] = gt != null ? gt.w : 1;
+        cmdTexH[c] = gt != null ? gt.h : 1;
+        cmdTex2[c] = gm != null ? gm.id : 0;
+        cmdVolW[c] = gm != null ? gm.w : 1;
+        cmdVolH[c] = gm != null ? gm.h : 1;
+        cmdFlags[c] = (add ? 1 : 0) | (lumen ? 16 : 0);
+        cmdIBase[c] = passIdx;
+        cmdICount[c] = count;
+        cmdUOff[c] = cmdFloatCount;
+        cmdZ[c] = drawZ;
+        if (p.uFloats > 0) {
+            System.arraycopy(u, 0, cmdFloats, cmdFloatCount, p.uFloats);
+            cmdFloatCount += p.uFloats;
         }
-        if (iByteOff + iBytes > MAX_INDICES * 2) {
-            GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER, ibo);
-            GLES30.glBufferData(GLES30.GL_ELEMENT_ARRAY_BUFFER, MAX_INDICES * 2, null, GLES30.GL_STREAM_DRAW);
-            iByteOff = 0;
-        }
-        vFloat.clear();
+        int base = stdBase();
         for (int i = 0; i < verts; i++) {
             float x = tx(xy[i * 2], xy[i * 2 + 1]);
             float y = ty(xy[i * 2], xy[i * 2 + 1]);
-            int o = i * 5;
-            vFloat.put(o, x);
-            vFloat.put(o + 1, y);
-            vFloat.put(o + 2, uv[i * 2]);
-            vFloat.put(o + 3, uv[i * 2 + 1]);
-            vInt.put(o + 4, unpremulTint(colors[i]));
-            trackBounds(x, y);
+            putStd(x, y, uv[i * 2], uv[i * 2 + 1], unpremulTint(colors[i]));
         }
-        iShort.clear();
-        iShort.put(idx, 0, count);
-
-        int vBase = vByteOff, iBase = iByteOff;
-        uploadBuffers(vaoStd, vBase, vBytes, iBase, iBytes);
-
-        blend(add);
-        GLES30.glBindVertexArray(vaoStd);
-        GLES30.glVertexAttribPointer(0, 2, GLES30.GL_FLOAT, false, STD_STRIDE, vBase);
-        GLES30.glVertexAttribPointer(1, 2, GLES30.GL_FLOAT, false, STD_STRIDE, vBase + 8);
-        GLES30.glVertexAttribPointer(2, 4, GLES30.GL_UNSIGNED_BYTE, true, STD_STRIDE, vBase + 16);
-        GLES30.glDrawElements(GLES30.GL_TRIANGLES, count, GLES30.GL_UNSIGNED_SHORT, iBase);
-        statDraws++;
-        vByteOff = (vBase + vBytes + 127) & ~127;
-        iByteOff = (iBase + iBytes + 127) & ~127;
+        for (int i = 0; i < count; i++) iShort.put(passIdx++, (short) (base + idx[i]));
     }
 
     /** 静态 ROCK LRU 瓦片缓存：先单次切换 FBO 烘焙所有缺失瓦片，再合批采样绘制，杜绝 TBDR 反复切换开销 */
     private void drawRockCached(float[] u, Tex noise, float[] xy, float[] uv, int[] colors, int verts, short[] idx, int count) {
-        if (rcFbo == 0 || verts < 4) return;
+        if (verts < 4) return;
+        if (rcFbo == 0) initRockCache();
+        if (rcFbo == 0) return;
         float sizeX = u[0], sizeY = u[1], seed = u[2], ledge = u[3], openX = u[4], openY = u[5], mist = u[6];
         int dirSign = sizeY >= 0 ? 1 : -1;
         float sizeYAbs = Math.abs(sizeY);
@@ -1274,12 +1455,13 @@ final class GlGfx implements Gfx {
                         GLES30.glViewport(0, 0, RC_ATLAS_W, RC_ATLAS_H);
                         if (wasDepth) GLES30.glDisable(GLES30.GL_DEPTH_TEST);
                         GLES30.glEnable(GLES30.GL_SCISSOR_TEST);
-                        GLES30.glDisable(GLES30.GL_BLEND);
+                        setBlendEnabled(false);
                         Prog p = game(Shaders.ROCK);
-                        GLES30.glUseProgram(p.id);
+                        useProg(p.id);
+                        p.orthoGen = -1;
+                        p.lastZ = 0.0f;
                         GLES30.glUniform4f(p.uOrtho, 2.0f / RC_ATLAS_W, 2.0f / RC_ATLAS_H, -1.0f, -1.0f);
                         GLES30.glUniform1f(p.uZ, 0.0f);
-                        if (p.uNoise >= 0) GLES30.glUniform1i(p.uNoise, 0);
                         rockU[0] = sizeX;
                         rockU[1] = dirSign * (ledge > 0.5f ? sizeYAbs : 1000f);
                         rockU[2] = seedI;
@@ -1287,7 +1469,7 @@ final class GlGfx implements Gfx {
                         rockU[4] = openX;
                         rockU[5] = openY;
                         rockU[6] = mist;
-                        uploadFloats(p, Shaders.FLOATS[Shaders.ROCK], rockU);
+                        uploadFloats(p, rockU, 0);
                     }
                     bakeRockTile(h, seedI, sizeX, keySizeY, dirSign, ledge, openX, openY, mist, tix, tiy, tileLogical);
                 }
@@ -1295,8 +1477,8 @@ final class GlGfx implements Gfx {
         }
         if (baking) {
             GLES30.glDisable(GLES30.GL_SCISSOR_TEST);
-            GLES30.glEnable(GLES30.GL_BLEND);
-            blend(false);
+            setBlendEnabled(true);
+            blend(false, lumen);
             if (wasDepth) GLES30.glEnable(GLES30.GL_DEPTH_TEST);
             GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, curFbo);
             GLES30.glViewport(0, 0, curW, curH);
@@ -1374,7 +1556,7 @@ final class GlGfx implements Gfx {
                     rcTileUv[6] = uR; rcTileUv[7] = vBR;
 
                     ensureBatch(MODE_TEX, rcTex, RC_ATLAS_W, RC_ATLAS_H, 0, false, 4, 6);
-                    int base = batchVerts, pm = unpremulTint(colVal);
+                    int base = stdBase(), pm = unpremulTint(colVal);
                     putStd(tx(rcTileXy[0], rcTileXy[1]), ty(rcTileXy[0], rcTileXy[1]), rcTileUv[0], rcTileUv[1], pm);
                     putStd(tx(rcTileXy[2], rcTileXy[3]), ty(rcTileXy[2], rcTileXy[3]), rcTileUv[2], rcTileUv[3], pm);
                     putStd(tx(rcTileXy[4], rcTileXy[5]), ty(rcTileXy[4], rcTileXy[5]), rcTileUv[4], rcTileUv[5], pm);
@@ -1446,43 +1628,42 @@ final class GlGfx implements Gfx {
             drawVignetteRing(l, t, r, b, u[0], u[1], u[2]);
             return;
         }
-        flush();
-        bindNoise(t0);
         Prog p = game(shader);
-        GLES30.glUseProgram(p.id);
-        GLES30.glUniform4f(p.uOrtho, curOrthoSX, curOrthoSY, curOrthoOX, curOrthoOY);
-        GLES30.glUniform1f(p.uZ, drawZ);
-        if (p.uNoise >= 0) GLES30.glUniform1i(p.uNoise, 0);
-        if (t1 != null) {
-            GlTex g1 = ensureTex(t1);
-            GLES30.glActiveTexture(GLES30.GL_TEXTURE1);
-            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, g1.id);
-            if (p.uDens >= 0) {
-                GLES30.glUniform1i(p.uDens, 1);
-                if (p.uInvDens >= 0) GLES30.glUniform2f(p.uInvDens, 1.0f / g1.w, 1.0f / g1.h);
-            } else if (p.uTex >= 0) {
-                GLES30.glUniform1i(p.uTex, 1);
-                if (p.uInvTex >= 0) GLES30.glUniform2f(p.uInvTex, 1.0f / g1.w, 1.0f / g1.h);
-            }
+        int nid = t0 != null ? ensureTex(t0).id : 0;
+        if (nid != 0) noiseTexId = nid;
+        GlTex g1 = t1 != null ? ensureTex(t1) : null;
+        // litLayer 内部靠混合方程将 alpha 通道清零作为泛光遮罩，不可关闭 GL_BLEND 否则天空/云层整体泛白
+        boolean inLit = lightDepth > 0 && layerDepth == lightDepth;
+        boolean opaque = !inLit && (shader == Paints.HEAVEN || shader == Paints.MIRROR || shader == Shaders.SKY);
+
+        ensureSpace(4, 0, 6, 1, p.uFloats);
+        int c = cmdCount++;
+        cmdKind[c] = CMD_EFFECT;
+        cmdProg[c] = shader;
+        cmdNoise[c] = nid;
+        cmdTex1[c] = g1 != null ? g1.id : 0;
+        cmdTexW[c] = g1 != null ? g1.w : 1;
+        cmdTexH[c] = g1 != null ? g1.h : 1;
+        cmdFlags[c] = (opaque ? 2 : 0) | (p.uDens >= 0 ? 4 : 0) | (lumen ? 16 : 0);
+        cmdIBase[c] = passIdx;
+        cmdICount[c] = 6;
+        cmdUOff[c] = cmdFloatCount;
+        cmdZ[c] = drawZ;
+        if (p.uFloats > 0) {
+            System.arraycopy(u, 0, cmdFloats, cmdFloatCount, p.uFloats);
+            cmdFloatCount += p.uFloats;
         }
-        uploadFloats(p, Paints.uniforms(shader), u);
-        blend(false);
 
         // 对局部坐标着色器（SKY/WATER/CAVE/SMOKE/FILM/VOID），v_uv 是 (l..r, t..b)
-        float x0 = tx(l, t), y0 = ty(l, t);
-        float x1 = tx(r, t), y1 = ty(r, t);
-        float x2 = tx(l, b), y2 = ty(l, b);
-        float x3 = tx(r, b), y3 = ty(r, b);
-        trackBounds(x0, y0);
-        trackBounds(x1, y1);
-        trackBounds(x2, y2);
-        trackBounds(x3, y3);
-        drawRawQuadSkew(x0, y0, x1, y1, x2, y2, x3, y3, l, t, r, b, 0xFFFFFFFF);
-        statDraws++;
+        int base = stdBase();
+        putStd(tx(l, t), ty(l, t), l, t, 0xFFFFFFFF);
+        putStd(tx(r, t), ty(r, t), r, t, 0xFFFFFFFF);
+        putStd(tx(l, b), ty(l, b), l, b, 0xFFFFFFFF);
+        putStd(tx(r, b), ty(r, b), r, b, 0xFFFFFFFF);
+        putQuadIdx(base);
     }
 
     private void drawVignetteRing(float l, float t, float r, float b, float resW, float resH, float dark) {
-        flush();
         float cx = (l + r) * 0.5f, cy = (t + b) * 0.5f;
         float hw = (r - l) * 0.5f, hh = (b - t) * 0.5f;
         // v = smoothstep(0.40, 0.92, length((p/res - 0.5) * (1.05, 1.22))) => 在 rx=0.3809*w, ry=0.3278*h 内精确为 0
@@ -1491,7 +1672,6 @@ final class GlGfx implements Gfx {
         for (int i = 0; i < 16; i++) {
             float a = i * M.TAU / 16.0f;
             float ca = M.cos(a), sa = M.sin(a);
-            // 外环包围整个视口，避免四角被内接切掉，由 GPU 自动裁剪
             float ox = cx + ca * rOut, oy = cy + sa * rOut;
             float ix = cx + ca * rx, iy = cy + sa * ry;
             vigRingXy[i * 4] = tx(ox, oy);
@@ -1503,106 +1683,64 @@ final class GlGfx implements Gfx {
             vigRingUv[i * 4 + 2] = ix;
             vigRingUv[i * 4 + 3] = iy;
         }
-
-        GLES30.glUseProgram(pVig.id);
-        GLES30.glUniform4f(pVig.uOrtho, curOrthoSX, curOrthoSY, curOrthoOX, curOrthoOY);
-        GLES30.glUniform1f(pVig.uZ, drawZ);
-        GLES30.glUniform2f(vigResLoc, resW, resH);
-        GLES30.glUniform1f(vigDarkLoc, dark);
-        blend(false);
-
-        int vBytes = 32 * STD_STRIDE;
-        int iBytes = 96 * 2;
-        GLES30.glBindVertexArray(vaoStd);
-        if (vByteOff + vBytes > VBO_BYTES) {
-            GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, vbo);
-            GLES30.glBufferData(GLES30.GL_ARRAY_BUFFER, VBO_BYTES, null, GLES30.GL_STREAM_DRAW);
-            vByteOff = 0;
-        }
-        if (iByteOff + iBytes > MAX_INDICES * 2) {
-            GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER, ibo);
-            GLES30.glBufferData(GLES30.GL_ELEMENT_ARRAY_BUFFER, MAX_INDICES * 2, null, GLES30.GL_STREAM_DRAW);
-            iByteOff = 0;
-        }
-        vFloat.clear();
+        ensureSpace(32, 0, 96, 1, 3);
+        int c = cmdCount++;
+        cmdKind[c] = CMD_VIG;
+        cmdFlags[c] = lumen ? 16 : 0;
+        cmdIBase[c] = passIdx;
+        cmdICount[c] = 96;
+        cmdUOff[c] = cmdFloatCount;
+        cmdZ[c] = drawZ;
+        cmdFloats[cmdFloatCount++] = resW;
+        cmdFloats[cmdFloatCount++] = resH;
+        cmdFloats[cmdFloatCount++] = dark;
+        int base = stdBase();
         for (int i = 0; i < 32; i++) {
-            int o = i * 5;
-            vFloat.put(o, vigRingXy[i * 2]);
-            vFloat.put(o + 1, vigRingXy[i * 2 + 1]);
-            vFloat.put(o + 2, vigRingUv[i * 2]);
-            vFloat.put(o + 3, vigRingUv[i * 2 + 1]);
-            vInt.put(o + 4, 0xFFFFFFFF);
+            putStd(vigRingXy[i * 2], vigRingXy[i * 2 + 1], vigRingUv[i * 2], vigRingUv[i * 2 + 1], 0xFFFFFFFF);
         }
-        iShort.clear();
-        iShort.put(vigRingIdx, 0, 96);
-
-        int vBase = vByteOff, iBase = iByteOff;
-        uploadBuffers(vaoStd, vBase, vBytes, iBase, iBytes);
-
-        GLES30.glBindVertexArray(vaoStd);
-        GLES30.glVertexAttribPointer(0, 2, GLES30.GL_FLOAT, false, STD_STRIDE, vBase);
-        GLES30.glVertexAttribPointer(1, 2, GLES30.GL_FLOAT, false, STD_STRIDE, vBase + 8);
-        GLES30.glVertexAttribPointer(2, 4, GLES30.GL_UNSIGNED_BYTE, true, STD_STRIDE, vBase + 16);
-        GLES30.glDrawElements(GLES30.GL_TRIANGLES, 96, GLES30.GL_UNSIGNED_SHORT, iBase);
-        statDraws++;
-        vByteOff = (vBase + vBytes + 127) & ~127;
-        iByteOff = (iBase + iBytes + 127) & ~127;
+        for (int i = 0; i < 96; i++) iShort.put(passIdx++, (short) (base + vigRingIdx[i]));
     }
 
     private void drawRawQuad(float x0, float y0, float x1, float y1, float u0, float v0, float u1, float v1, int pmCol) {
         drawRawQuadSkew(x0, y0, x1, y0, x0, y1, x1, y1, u0, v0, u1, v1, pmCol);
     }
 
+    /** 仅用于 closeLayer / bakeRockTile 立即提交单个全屏四边形（独占围栏槽位，零 glVertexAttribPointer） */
     private void drawRawQuadSkew(float x0, float y0, float x1, float y1, float x2, float y2, float x3, float y3,
                                  float u0, float v0, float u1, float v1, int pmCol) {
-        int vBytes = 4 * STD_STRIDE, iBytes = 6 * 2;
-        GLES30.glBindVertexArray(vaoStd);
-        if (vByteOff + vBytes > VBO_BYTES) {
-            GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, vbo);
-            GLES30.glBufferData(GLES30.GL_ARRAY_BUFFER, VBO_BYTES, null, GLES30.GL_STREAM_DRAW);
-            vByteOff = 0;
-        }
-        if (iByteOff + iBytes > MAX_INDICES * 2) {
-            GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER, ibo);
-            GLES30.glBufferData(GLES30.GL_ELEMENT_ARRAY_BUFFER, MAX_INDICES * 2, null, GLES30.GL_STREAM_DRAW);
-            iByteOff = 0;
-        }
-        vFloat.put(0, x0); vFloat.put(1, y0); vFloat.put(2, u0); vFloat.put(3, v0); vInt.put(4, pmCol);
-        vFloat.put(5, x1); vFloat.put(6, y1); vFloat.put(7, u1); vFloat.put(8, v0); vInt.put(9, pmCol);
-        vFloat.put(10, x2); vFloat.put(11, y2); vFloat.put(12, u0); vFloat.put(13, v1); vInt.put(14, pmCol);
-        vFloat.put(15, x3); vFloat.put(16, y3); vFloat.put(17, u1); vFloat.put(18, v1); vInt.put(19, pmCol);
+        int s = acquireSlot();
+        vStdFloat.put(0, x0); vStdFloat.put(1, y0); vStdFloat.put(2, u0); vStdFloat.put(3, v0); vStdInt.put(4, pmCol);
+        vStdFloat.put(5, x1); vStdFloat.put(6, y1); vStdFloat.put(7, u1); vStdFloat.put(8, v0); vStdInt.put(9, pmCol);
+        vStdFloat.put(10, x2); vStdFloat.put(11, y2); vStdFloat.put(12, u0); vStdFloat.put(13, v1); vStdInt.put(14, pmCol);
+        vStdFloat.put(15, x3); vStdFloat.put(16, y3); vStdFloat.put(17, u1); vStdFloat.put(18, v1); vStdInt.put(19, pmCol);
         iShort.put(0, (short) 0); iShort.put(1, (short) 1); iShort.put(2, (short) 2);
         iShort.put(3, (short) 2); iShort.put(4, (short) 1); iShort.put(5, (short) 3);
 
-        int vBase = vByteOff, iBase = iByteOff;
-        uploadBuffers(vaoStd, vBase, vBytes, iBase, iBytes);
-
-        GLES30.glBindVertexArray(vaoStd);
-        GLES30.glVertexAttribPointer(0, 2, GLES30.GL_FLOAT, false, STD_STRIDE, vBase);
-        GLES30.glVertexAttribPointer(1, 2, GLES30.GL_FLOAT, false, STD_STRIDE, vBase + 8);
-        GLES30.glVertexAttribPointer(2, 4, GLES30.GL_UNSIGNED_BYTE, true, STD_STRIDE, vBase + 16);
-        GLES30.glDrawElements(GLES30.GL_TRIANGLES, 6, GLES30.GL_UNSIGNED_SHORT, iBase);
-        vByteOff = (vBase + vBytes + 127) & ~127;
-        iByteOff = (iBase + iBytes + 127) & ~127;
+        bindVao(vaoStdPool[s]);
+        uploadSlot(GLES30.GL_ARRAY_BUFFER, vboStdPool[s], capStd, s, vStdBuf, 4 * STD_STRIDE, STD_VBO_BYTES);
+        uploadSlot(GLES30.GL_ELEMENT_ARRAY_BUFFER, iboPool[s], capIdx, s, iBuf, 6 * 2, IBO_BYTES);
+        GLES30.glDrawElements(GLES30.GL_TRIANGLES, 6, GLES30.GL_UNSIGNED_SHORT, 0);
     }
 
-    private void uploadFloats(Prog p, String[] specs, float[] u) {
-        int k = 0;
-        for (int i = 0; i < specs.length; i++) {
-            int loc = p.u[i];
-            char arity = specs[i].charAt(specs[i].length() - 1);
+    private void uploadFloats(Prog p, float[] u, int off) {
+        int k = off;
+        int[] locs = p.u;
+        byte[] ar = p.uArity;
+        for (int i = 0; i < locs.length; i++) {
+            int loc = locs[i];
+            int a = ar[i];
             if (loc < 0) {
-                k += arity - '0';
+                k += a;
                 continue;
             }
-            switch (arity) {
-                case '1':
+            switch (a) {
+                case 1:
                     GLES30.glUniform1f(loc, u[k++]);
                     break;
-                case '2':
+                case 2:
                     GLES30.glUniform2f(loc, u[k++], u[k++]);
                     break;
-                case '3':
+                case 3:
                     GLES30.glUniform3f(loc, u[k++], u[k++], u[k++]);
                     break;
                 default:
@@ -1615,8 +1753,12 @@ final class GlGfx implements Gfx {
     // ---------------------------------------------------------------- 离屏层 & 半分辨率高斯模糊
 
     private Fbo ensureFbo(Fbo[] pool, int idx, int w, int h, boolean withDepth) {
+        return ensureFbo(pool, idx, w, h, withDepth, false);
+    }
+
+    private Fbo ensureFbo(Fbo[] pool, int idx, int w, int h, boolean withDepth, boolean rgb565) {
         Fbo f = pool[idx];
-        if (f != null && f.w >= w && f.h >= h && (!withDepth || f.depth != 0)) return f;
+        if (f != null && f.w == w && f.h == h && (!withDepth || f.depth != 0)) return f;
         if (f != null) {
             GLES30.glDeleteFramebuffers(1, new int[]{f.id}, 0);
             GLES30.glDeleteTextures(1, new int[]{f.tex}, 0);
@@ -1632,13 +1774,18 @@ final class GlGfx implements Gfx {
         int[] tex = new int[1];
         GLES30.glGenTextures(1, tex, 0);
         f.tex = tex[0];
+        curTex1Id = f.tex;
         GLES30.glActiveTexture(GLES30.GL_TEXTURE1);
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, f.tex);
         GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_LINEAR);
         GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_LINEAR);
         GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_CLAMP_TO_EDGE);
         GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE);
-        GLES30.glTexImage2D(GLES30.GL_TEXTURE_2D, 0, GLES30.GL_RGBA8, w, h, 0, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, null);
+        if (rgb565) {
+            GLES30.glTexImage2D(GLES30.GL_TEXTURE_2D, 0, GLES30.GL_RGB565, w, h, 0, GLES30.GL_RGB, GLES30.GL_UNSIGNED_SHORT_5_6_5, null);
+        } else {
+            GLES30.glTexImage2D(GLES30.GL_TEXTURE_2D, 0, GLES30.GL_RGBA8, w, h, 0, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, null);
+        }
 
         int[] fb = new int[1];
         GLES30.glGenFramebuffers(1, fb, 0);
@@ -1666,52 +1813,73 @@ final class GlGfx implements Gfx {
      * 收尾那一层里，alpha 不当覆盖率用，改记“这儿有多少光”：加色画上去的累加，不透明的盖住就抹掉。
      * 收层时只让这部分泛光，白云雪地不会跟着糊成一片。别的离屏层照旧。
      */
-    private void blend(boolean add) {
+    private void blend(boolean add, boolean lum) {
+        boolean lit = lightDepth > 0 && layerDepth == lightDepth;
+        int key = (lit ? 4 : 0) | (lum ? 2 : 0) | (add ? 1 : 0);
+        if (curBlendKey == key) return;
+        curBlendKey = key;
         int dst = add ? GLES30.GL_ONE : GLES30.GL_ONE_MINUS_SRC_ALPHA;
-        if (lightDepth > 0 && layerDepth == lightDepth) GLES30.glBlendFuncSeparate(GLES30.GL_ONE, dst, add || lumen ? GLES30.GL_ONE : GLES30.GL_ZERO, dst);
+        if (lit) GLES30.glBlendFuncSeparate(GLES30.GL_ONE, dst, add || lum ? GLES30.GL_ONE : GLES30.GL_ZERO, dst);
         else GLES30.glBlendFunc(GLES30.GL_ONE, dst);
     }
 
     @Override
     public void openLitLayer() {
-        openLayer(0, false);
+        float ratio = scale > 1.25f ? WORLD_SCALE : 1.0f;
+        openLayerScaled(0, false, scale * ratio);
         lightDepth = layerDepth;
         lumen = false;
+        curBlendKey = -1;
     }
 
     @Override
     public void lumen(boolean on) {
-        if (lumen == on) return;
-        flush();
         lumen = on;
     }
 
-    // ---------------------------------------------------------------- 泛光：1/4 起逐级缩小，再一级级叠回来，远一级偏冷，光就有了近中远
+    // ---------------------------------------------------------------- 泛光：3 级 RGB565 金字塔 (1/4 -> 1/8 -> 1/16 -> 1/8 -> 1/4)，免 glGenerateMipmap，带宽减半
 
-    private static final int GLOWS = 4;
+    private static final int GLOWS = 3;
     private final Fbo[] glowPool = new Fbo[GLOWS];
     private int lightDepth;
     private boolean lumen;
     private Prog pBright, pGlowDown, pGlowUp;
     private int gradeGlowLoc = -2, gradeGlowKLoc, glowTintLoc;
 
-    private void bloom(Fbo src) {
-        GLES30.glDisable(GLES30.GL_BLEND);
+    private void bloom(Fbo src, float uBloom) {
+        setBlendEnabled(false);
         GLES30.glDisable(GLES30.GL_SCISSOR_TEST);
         int w = Math.max(2, (src.w + 3) / 4), h = Math.max(2, (src.h + 3) / 4);
         for (int i = 0; i < GLOWS; i++) {
-            ensureFbo(glowPool, i, w, h, false);
+            ensureFbo(glowPool, i, w, h, false, true);
             w = Math.max(2, (w + 1) / 2);
             h = Math.max(2, (h + 1) / 2);
         }
         Fbo from = src;
         for (int i = 0; i < GLOWS; i++) {
-            pass(i == 0 ? pBright : pGlowDown, from, glowPool[i]);
-            from = glowPool[i];
+            Prog p = i == 0 ? pBright : pGlowDown;
+            Fbo to = glowPool[i];
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, to.id);
+            GLES30.glInvalidateFramebuffer(GLES30.GL_FRAMEBUFFER, 1, invalidateFboColor, 0);
+            GLES30.glViewport(0, 0, to.w, to.h);
+            useProg(p.id);
+            if (i == 0 && brightBloomLoc >= 0) GLES30.glUniform1f(brightBloomLoc, uBloom);
+            if (p.orthoGen != -2) {
+                p.orthoGen = -2;
+                GLES30.glUniform4f(p.uOrtho, 2.0f, 2.0f, -1.0f, -1.0f);
+                GLES30.glUniform1f(p.uZ, 0.0f);
+            }
+            bindTex1(from.tex);
+            GLES30.glUniform2f(p.uInvTex, 1.0f / from.w, 1.0f / from.h);
+            bindVao(unitVao);
+            GLES30.glDrawArrays(GLES30.GL_TRIANGLE_STRIP, 0, 4);
+            statDraws++;
+            from = to;
         }
-        GLES30.glEnable(GLES30.GL_BLEND);
+        setBlendEnabled(true);
+        curBlendKey = -1;
         GLES30.glBlendFunc(GLES30.GL_ONE, GLES30.GL_ONE);
-        GLES30.glUseProgram(pGlowUp.id);
+        useProg(pGlowUp.id);
         for (int i = GLOWS - 1; i > 0; i--) {
             float cool = i / (float) (GLOWS - 1);
             GLES30.glUniform3f(glowTintLoc, 1.0f - 0.20f * cool, 1.0f - 0.22f * cool, 1.0f + 0.08f * cool);
@@ -1722,14 +1890,16 @@ final class GlGfx implements Gfx {
     private void pass(Prog p, Fbo from, Fbo to) {
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, to.id);
         GLES30.glViewport(0, 0, to.w, to.h);
-        GLES30.glUseProgram(p.id);
-        GLES30.glUniform4f(p.uOrtho, 2.0f / to.w, 2.0f / to.h, -1.0f, -1.0f);
-        GLES30.glUniform1f(p.uZ, 0.0f);
-        GLES30.glActiveTexture(GLES30.GL_TEXTURE1);
-        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, from.tex);
-        GLES30.glUniform1i(p.uTex, 1);
+        useProg(p.id);
+        if (p.orthoGen != -2) {
+            p.orthoGen = -2;
+            GLES30.glUniform4f(p.uOrtho, 2.0f, 2.0f, -1.0f, -1.0f);
+            GLES30.glUniform1f(p.uZ, 0.0f);
+        }
+        bindTex1(from.tex);
         GLES30.glUniform2f(p.uInvTex, 1.0f / from.w, 1.0f / from.h);
-        drawRawQuad(0, 0, to.w, to.h, 0, 0, 1, 1, 0xFFFFFFFF);
+        bindVao(unitVao);
+        GLES30.glDrawArrays(GLES30.GL_TRIANGLE_STRIP, 0, 4);
         statDraws++;
     }
 
@@ -1756,18 +1926,26 @@ final class GlGfx implements Gfx {
 
     @Override
     public void openLayer(float padLogical, boolean tightBounds) {
+        openLayerScaled(padLogical, tightBounds, curScale);
+    }
+
+    private void openLayerScaled(float padLogical, boolean tightBounds, float layerScale) {
         flush();
-        int pad = Math.round(padLogical * scale);
-        int lw = screenW + pad * 2, lh = screenH + pad * 2;
-        boolean whole = padLogical == 0 && !tightBounds, withDepth = layerDepth <= 1 && !tightBounds && !whole; // 不留边的整屏层：边缘靠多重采样
+        int pad = Math.round(padLogical * layerScale);
+        int baseW = Math.max(2, Math.round(screenW * (layerScale / scale)));
+        int baseH = Math.max(2, Math.round(screenH * (layerScale / scale)));
+        int lw = baseW + pad * 2, lh = baseH + pad * 2;
+        boolean whole = padLogical == 0 && !tightBounds, withDepth = lightDepth == 0 && layerDepth <= 1 && !tightBounds && !whole;
         Fbo f = ensureFbo(layerPool, layerUsed++, lw, lh, withDepth);
-        if (whole) multisample(f);
+        if (whole && samples > 0) multisample(f);
         int d = layerDepth++;
         openFbos[d] = f;
         openPad[d] = pad;
         openParentFbo[d] = curFbo;
         openParentW[d] = curW;
         openParentH[d] = curH;
+        openParentScale[d] = curScale;
+        openLayerScale[d] = layerScale;
         openTight[d] = tightBounds;
         openMinX[d] = 1e9f;
         openMinY[d] = 1e9f;
@@ -1781,8 +1959,8 @@ final class GlGfx implements Gfx {
         curFbo = whole && f.ms != 0 ? f.ms : f.id;
         curW = f.w;
         curH = f.h;
-        setOrthoLogical(f.w, f.h, scale, pad, pad);
-        // 注意：OpenGL FBO 原点在左下，这里保持 Y 向下投影 (orthoSY < 0)，所以逻辑 (0,0) 在纹理顶部 (y_uv = 1.0)
+        curScale = layerScale;
+        setOrthoLogical(f.w, f.h, curScale, pad, pad);
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, curFbo);
         GLES30.glViewport(0, 0, f.w, f.h);
         GLES30.glDisable(GLES30.GL_DEPTH_TEST);
@@ -1795,6 +1973,7 @@ final class GlGfx implements Gfx {
         } else {
             GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT);
         }
+        curBlendKey = -1;
     }
 
     @Override
@@ -1802,75 +1981,42 @@ final class GlGfx implements Gfx {
         flush();
         int d = --layerDepth;
         Fbo f = openFbos[d];
-        // 在切回父 FBO 前仅作废当前离屏层的深度附件；严禁在采样后作废颜色附件（Adreno TBDR 会闪屏）
         if (f.depth != 0) {
             GLES30.glInvalidateFramebuffer(GLES30.GL_FRAMEBUFFER, 1, invalidateFboDepth, 0);
         }
-        if (f.ms != 0 && curFbo == f.ms) { // 合成一份，多重采样的那份随即作废，不必写回内存
+        if (f.ms != 0 && curFbo == f.ms) {
             GLES30.glBindFramebuffer(GLES30.GL_READ_FRAMEBUFFER, f.ms);
             GLES30.glBindFramebuffer(GLES30.GL_DRAW_FRAMEBUFFER, f.id);
             GLES30.glBlitFramebuffer(0, 0, f.w, f.h, 0, 0, f.w, f.h, GLES30.GL_COLOR_BUFFER_BIT, GLES30.GL_NEAREST);
             GLES30.glInvalidateFramebuffer(GLES30.GL_READ_FRAMEBUFFER, 1, MS_COLOR, 0);
         }
         int pad = openPad[d];
+        float fScale = openLayerScale[d];
         boolean tight = openTight[d];
         curFbo = openParentFbo[d];
         curW = openParentW[d];
         curH = openParentH[d];
+        curScale = openParentScale[d];
         int mo = d * 6;
         ma = openSavedMat[mo]; mb = openSavedMat[mo + 1]; mc = openSavedMat[mo + 2];
         md = openSavedMat[mo + 3]; me = openSavedMat[mo + 4]; mf = openSavedMat[mo + 5];
         int parentPad = d > 0 ? openPad[d - 1] : 0;
-        setOrthoLogical(curW, curH, scale, parentPad, parentPad);
+        setOrthoLogical(curW, curH, curScale, parentPad, parentPad);
         boolean lit = lightDepth == d + 1;
         if (lit) lightDepth = 0;
+        curBlendKey = -1;
         boolean glowing = lit && lens == Paints.GRADE && u != null;
         if (glowing) {
-            GLES30.glActiveTexture(GLES30.GL_TEXTURE1);
-            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, f.tex);
-            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_LINEAR_MIPMAP_LINEAR);
-            GLES30.glGenerateMipmap(GLES30.GL_TEXTURE_2D);
-            bloom(f);
+            bloom(f, u[24]);
         }
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, curFbo);
         GLES30.glViewport(0, 0, curW, curH);
 
         if (u != null) {
-            // HALT / LENS 全屏着色器：保持父层变换（如倾斜）
-            u[0] = scale;
+            u[0] = fScale;
             u[1] = u[2] = pad;
-            bindNoise(noise);
-            Prog p = game(lens);
-            GLES30.glUseProgram(p.id);
-            GLES30.glUniform4f(p.uOrtho, curOrthoSX, curOrthoSY, curOrthoOX, curOrthoOY);
-            GLES30.glUniform1f(p.uZ, 0.0f);
-            if (p.uNoise >= 0) GLES30.glUniform1i(p.uNoise, 0);
-            GLES30.glActiveTexture(GLES30.GL_TEXTURE1);
-            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, f.tex);
-            if (lens == Paints.GRADE) { // 柔光直接取缩小的几级
-                if (!glowing) {
-                    GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_LINEAR_MIPMAP_LINEAR);
-                    GLES30.glGenerateMipmap(GLES30.GL_TEXTURE_2D);
-                }
-                if (gradeGlowLoc == -2) {
-                    gradeGlowLoc = GLES30.glGetUniformLocation(p.id, "u_glow");
-                    gradeGlowKLoc = GLES30.glGetUniformLocation(p.id, "u_glowK");
-                }
-                if (glowing) {
-                    GLES30.glActiveTexture(GLES30.GL_TEXTURE2);
-                    GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, glowPool[0].tex);
-                    GLES30.glActiveTexture(GLES30.GL_TEXTURE1);
-                }
-                GLES30.glUniform1i(gradeGlowLoc, 2);
-                GLES30.glUniform1f(gradeGlowKLoc, glowing ? 0.54f : 0.0f);
-            }
-            GLES30.glUniform1i(p.uContent, 1);
-            GLES30.glUniform2f(p.uInvContent, 1.0f / f.w, 1.0f / f.h);
-            uploadFloats(p, Paints.uniforms(lens), u);
-            blend(false);
-
-            float lx = -pad / scale, ly = -pad / scale;
-            float rx = (screenW + pad) / scale, ry = (screenH + pad) / scale;
+            float lx = -pad / fScale, ly = -pad / fScale;
+            float rx = (f.w - pad) / fScale, ry = (f.h - pad) / fScale;
             float x0 = tx(lx, ly), y0 = ty(lx, ly);
             float x1 = tx(rx, ly), y1 = ty(rx, ly);
             float x2 = tx(lx, ry), y2 = ty(lx, ry);
@@ -1879,95 +2025,123 @@ final class GlGfx implements Gfx {
             trackBounds(x1, y1);
             trackBounds(x2, y2);
             trackBounds(x3, y3);
-            drawRawQuadSkew(x0, y0, x1, y1, x2, y2, x3, y3, 0, 0, screenW + 2f * pad, screenH + 2f * pad, 0xFFFFFFFF);
+
+            boolean fastGrade = lens == Paints.GRADE && u[14] > 2000f
+                    && Math.abs(u[6]) < 1e-4f && Math.abs(u[7]) < 0.15f
+                    && Math.abs(u[8]) < 0.2f && Math.abs(u[9]) < 0.2f
+                    && u[13] < 0.01f;
+            boolean opaque = lens == Paints.GRADE || lens == Shaders.HALT;
+            setBlendEnabled(!opaque);
+            if (!opaque) blend(false, lumen);
+
+            if (fastGrade) {
+                useProg(pGradeFast.id);
+                syncOrthoZ(pGradeFast, 0.0f);
+                bindTex1(f.tex);
+                GLES30.glUniform2f(pGradeFast.uInvContent, 1.0f / f.w, 1.0f / f.h);
+                if (glowing) bindTex2(glowPool[0].tex);
+                GLES30.glUniform1f(gfGlowKLoc, glowing ? 0.56f : 0.0f);
+                GLES30.glUniform4f(gfFrameLoc, u[0], u[1], u[2], u[3]);
+                GLES30.glUniform1f(gfDarkLoc, u[25]);
+                GLES30.glUniform1f(gfGreyLoc, u[26]);
+                GLES30.glUniform3f(gfColdLoc, u[27], u[28], u[29]);
+                GLES30.glUniform4f(gfFlashLoc, u[30], u[31], u[32], u[33]);
+            } else {
+                bindNoise(noise);
+                Prog p = game(lens);
+                useProg(p.id);
+                syncOrthoZ(p, 0.0f);
+                bindTex1(f.tex);
+                if (lens == Paints.GRADE) {
+                    if (gradeGlowLoc == -2) {
+                        gradeGlowLoc = GLES30.glGetUniformLocation(p.id, "u_glow");
+                        gradeGlowKLoc = GLES30.glGetUniformLocation(p.id, "u_glowK");
+                        if (gradeGlowLoc >= 0) GLES30.glUniform1i(gradeGlowLoc, 2);
+                    }
+                    if (glowing) bindTex2(glowPool[0].tex);
+                    GLES30.glUniform1f(gradeGlowKLoc, glowing ? 0.56f : 0.0f);
+                }
+                GLES30.glUniform2f(p.uInvContent, 1.0f / f.w, 1.0f / f.h);
+                uploadFloats(p, u, 0);
+            }
+
+            drawRawQuadSkew(x0, y0, x1, y1, x2, y2, x3, y3, 0, 0, f.w, f.h, 0xFFFFFFFF);
+            if (opaque) setBlendEnabled(true);
             statDraws++;
         } else if (blur > 0.05f) {
-            // 半分辨率可分离高斯模糊：仅处理脏矩形（body 模糊仅 ~15% 画面！）
-            float pxL = 0, pxT = 0, pxR = screenW + pad * 2, pxB = screenH + pad * 2;
+            float pxL = 0, pxT = 0, pxR = f.w, pxB = f.h;
             if (tight && openMaxX[d] >= openMinX[d]) {
-                float margin = blur * scale * 2.5f + 8;
-                pxL = Math.max(0, openMinX[d] * scale + pad - margin);
-                pxT = Math.max(0, openMinY[d] * scale + pad - margin);
-                pxR = Math.min(f.w, openMaxX[d] * scale + pad + margin);
-                pxB = Math.min(f.h, openMaxY[d] * scale + pad + margin);
+                float margin = blur * fScale * 2.5f + 8;
+                pxL = Math.max(0, openMinX[d] * fScale + pad - margin);
+                pxT = Math.max(0, openMinY[d] * fScale + pad - margin);
+                pxR = Math.min(f.w, openMaxX[d] * fScale + pad + margin);
+                pxB = Math.min(f.h, openMaxY[d] * fScale + pad + margin);
             }
             int hw = Math.max(2, (f.w + 1) / 2), hh = Math.max(2, (f.h + 1) / 2);
             Fbo s0 = ensureFbo(blurScratch, 0, hw, hh, false);
             Fbo s1 = ensureFbo(blurScratch, 1, hw, hh, false);
 
-            // 注意：orthoSY < 0，FBO texture 顶行位于 UV y=1.0
             float minU_f = pxL / f.w, maxU_f = pxR / f.w;
             float minV_f = 1.0f - pxB / f.h, maxV_f = 1.0f - pxT / f.h;
             int sx0 = Math.max(0, (int) (pxL * 0.5f)), sx1 = Math.min(hw, (int) Math.ceil(pxR * 0.5f));
             int sy0 = Math.max(0, (int) ((f.h - pxB) * 0.5f)), sy1 = Math.min(hh, (int) Math.ceil((f.h - pxT) * 0.5f));
 
-            // 1. 降采样 2x
             GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, s0.id);
             GLES30.glViewport(0, 0, s0.w, s0.h);
-            GLES30.glDisable(GLES30.GL_BLEND);
+            setBlendEnabled(false);
             GLES30.glEnable(GLES30.GL_SCISSOR_TEST);
             GLES30.glScissor(sx0, sy0, Math.max(1, sx1 - sx0), Math.max(1, sy1 - sy0));
-            GLES30.glUseProgram(pBlurDown.id);
+            useProg(pBlurDown.id);
+            pBlurDown.orthoGen = -1;
             GLES30.glUniform4f(pBlurDown.uOrtho, 2.0f / s0.w, 2.0f / s0.h, -1.0f, -1.0f);
             GLES30.glUniform1f(pBlurDown.uZ, 0.0f);
-            GLES30.glActiveTexture(GLES30.GL_TEXTURE1);
-            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, f.tex);
-            GLES30.glUniform1i(pBlurDown.uTex, 1);
+            bindTex1(f.tex);
             GLES30.glUniform2f(pBlurDown.uInvTex, 1.0f / f.w, 1.0f / f.h);
             GLES30.glUniform2f(blurDownMinLoc, minU_f, minV_f);
             GLES30.glUniform2f(blurDownMaxLoc, maxU_f, maxV_f);
             drawRawQuad(sx0, sy0, sx1, sy1, (sx0 * 2f) / f.w, (sy0 * 2f) / f.h, (sx1 * 2f) / f.w, (sy1 * 2f) / f.h, 0xFFFFFFFF);
             statDraws++;
 
-            // 模糊步长：sigma = blur * scale * 0.577；半分辨率下需要 /2
-            float step = Math.max(0.5f, (blur * scale * 0.57735f) * 0.5f * 0.55f);
+            float step = Math.max(0.5f, (blur * fScale * 0.57735f) * 0.5f * 0.55f);
             float minU_s = (sx0 + 0.5f) / s0.w, maxU_s = Math.max(minU_s, (sx1 - 0.5f) / s0.w);
             float minV_s = (sy0 + 0.5f) / s0.h, maxV_s = Math.max(minV_s, (sy1 - 0.5f) / s0.h);
-            // 2. 横向高斯
             GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, s1.id);
             GLES30.glViewport(0, 0, s1.w, s1.h);
-            GLES30.glUseProgram(pBlurSep.id);
+            useProg(pBlurSep.id);
+            pBlurSep.orthoGen = -1;
             GLES30.glUniform4f(pBlurSep.uOrtho, 2.0f / s1.w, 2.0f / s1.h, -1.0f, -1.0f);
             GLES30.glUniform1f(pBlurSep.uZ, 0.0f);
-            GLES30.glActiveTexture(GLES30.GL_TEXTURE1);
-            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, s0.tex);
-            GLES30.glUniform1i(pBlurSep.uTex, 1);
+            bindTex1(s0.tex);
             GLES30.glUniform2f(blurSepDirLoc, step / s0.w, 0.0f);
             GLES30.glUniform2f(blurSepMinLoc, minU_s, minV_s);
             GLES30.glUniform2f(blurSepMaxLoc, maxU_s, maxV_s);
             drawRawQuad(sx0, sy0, sx1, sy1, (float) sx0 / s0.w, (float) sy0 / s0.h, (float) sx1 / s0.w, (float) sy1 / s0.h, 0xFFFFFFFF);
             statDraws++;
 
-            // 3. 纵向高斯
             GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, s0.id);
             GLES30.glViewport(0, 0, s0.w, s0.h);
-            GLES30.glActiveTexture(GLES30.GL_TEXTURE1);
-            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, s1.tex);
+            bindTex1(s1.tex);
             GLES30.glUniform2f(blurSepDirLoc, 0.0f, step / s1.h);
             GLES30.glUniform2f(blurSepMinLoc, (sx0 + 0.5f) / s1.w, (sy0 + 0.5f) / s1.h);
             GLES30.glUniform2f(blurSepMaxLoc, Math.max((sx0 + 0.5f) / s1.w, (sx1 - 0.5f) / s1.w), Math.max((sy0 + 0.5f) / s1.h, (sy1 - 0.5f) / s1.h));
             drawRawQuad(sx0, sy0, sx1, sy1, (float) sx0 / s1.w, (float) sy0 / s1.h, (float) sx1 / s1.w, (float) sy1 / s1.h, 0xFFFFFFFF);
             statDraws++;
 
-            // 4. 合成回父层（仅脏矩形，保持父层变换）
             GLES30.glDisable(GLES30.GL_SCISSOR_TEST);
-            GLES30.glEnable(GLES30.GL_BLEND);
-            blend(false);
+            setBlendEnabled(true);
+            blend(false, lumen);
             GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, curFbo);
             GLES30.glViewport(0, 0, curW, curH);
 
-            GLES30.glUseProgram(pTex.id);
-            GLES30.glUniform4f(pTex.uOrtho, curOrthoSX, curOrthoSY, curOrthoOX, curOrthoOY);
-            GLES30.glUniform1f(pTex.uZ, 0.0f);
-            GLES30.glUniform1i(pTex.uTex, 1);
+            useProg(pTex.id);
+            syncOrthoZ(pTex, 0.0f);
             GLES30.glUniform2f(pTex.uInvTex, 1.0f, 1.0f);
             GLES30.glUniform3f(pTex.uLift, 0, 0, 0);
-            GLES30.glActiveTexture(GLES30.GL_TEXTURE1);
-            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, s0.tex);
+            bindTex1(s0.tex);
             float u0 = (sx0 + 0.5f) / s0.w, u1 = Math.max(u0, (sx1 - 0.5f) / s0.w);
             float vTop = Math.max((sy0 + 0.5f) / s0.h, (sy1 - 0.5f) / s0.h), vBot = (sy0 + 0.5f) / s0.h;
-            float lx = (sx0 * 2f + 1f - pad) / scale, ly = (f.h - (sy1 * 2f - 1f) - pad) / scale;
-            float rx = (sx1 * 2f - 1f - pad) / scale, ry = (f.h - (sy0 * 2f + 1f) - pad) / scale;
+            float lx = (sx0 * 2f + 1f - pad) / fScale, ly = (f.h - (sy1 * 2f - 1f) - pad) / fScale;
+            float rx = (sx1 * 2f - 1f - pad) / fScale, ry = (f.h - (sy0 * 2f + 1f) - pad) / fScale;
             float x0 = tx(lx, ly), y0 = ty(lx, ly);
             float x1 = tx(rx, ly), y1 = ty(rx, ly);
             float x2 = tx(lx, ry), y2 = ty(lx, ry);
@@ -1979,17 +2153,14 @@ final class GlGfx implements Gfx {
             drawRawQuadSkew(x0, y0, x1, y1, x2, y2, x3, y3, u0, vTop, u1, vBot, 0xFFFFFFFF);
             statDraws++;
         } else {
-            // 无滤镜直接合成（保持父层变换）
-            GLES30.glUseProgram(pTex.id);
-            GLES30.glUniform4f(pTex.uOrtho, curOrthoSX, curOrthoSY, curOrthoOX, curOrthoOY);
-            GLES30.glUniform1f(pTex.uZ, 0.0f);
-            GLES30.glUniform1i(pTex.uTex, 1);
+            useProg(pTex.id);
+            syncOrthoZ(pTex, 0.0f);
             GLES30.glUniform2f(pTex.uInvTex, 1.0f, 1.0f);
             GLES30.glUniform3f(pTex.uLift, 0, 0, 0);
-            GLES30.glActiveTexture(GLES30.GL_TEXTURE1);
-            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, f.tex);
-            blend(false);
-            float lx = -pad / scale, ly = -pad / scale, rx = (f.w - pad) / scale, ry = (f.h - pad) / scale;
+            bindTex1(f.tex);
+            setBlendEnabled(true);
+            blend(false, lumen);
+            float lx = -pad / fScale, ly = -pad / fScale, rx = (f.w - pad) / fScale, ry = (f.h - pad) / fScale;
             float x0 = tx(lx, ly), y0 = ty(lx, ly);
             float x1 = tx(rx, ly), y1 = ty(rx, ly);
             float x2 = tx(lx, ry), y2 = ty(lx, ry);
@@ -2021,7 +2192,7 @@ final class GlGfx implements Gfx {
         float dx = align == CENTER ? x - lw * 0.5f : align == RIGHT ? x - lw : x;
         float dy = y - baseOff;
         ensureBatch(MODE_TEX, taTex, TA_SIZE, TA_SIZE, 0, false, 4, 6);
-        int base = batchVerts, pm = unpremulTint(color);
+        int base = stdBase(), pm = unpremulTint(color);
         putStd(tx(dx, dy), ty(dx, dy), e.x, e.y, pm);
         putStd(tx(dx + lw, dy), ty(dx + lw, dy), e.x + e.w, e.y, pm);
         putStd(tx(dx, dy + lh), ty(dx, dy + lh), e.x, e.y + e.h, pm);
@@ -2030,7 +2201,6 @@ final class GlGfx implements Gfx {
     }
 
     private GlyphEntry renderGlyph(String str, int pxSize, long key) {
-        flush();
         textPaint.setTextSize(pxSize);
         textPaint.getFontMetrics(textFm);
         int w = Math.max(4, (int) Math.ceil(textPaint.measureText(str)) + 4);
@@ -2041,7 +2211,8 @@ final class GlGfx implements Gfx {
             taShelfH = 0;
         }
         if (taPenY + h + 2 > TA_SIZE) {
-            // 图集满则清空重来
+            // 图集满需覆盖旧字形：先冲刷队列再清空重来
+            flush();
             taPenX = 2;
             taPenY = 2;
             taShelfH = 0;
@@ -2054,6 +2225,7 @@ final class GlGfx implements Gfx {
 
         GLES30.glActiveTexture(GLES30.GL_TEXTURE1);
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, taTex);
+        curTex1Id = taTex;
         GLUtils.texSubImage2D(GLES30.GL_TEXTURE_2D, 0, taPenX, taPenY, bmp);
         bmp.recycle();
 

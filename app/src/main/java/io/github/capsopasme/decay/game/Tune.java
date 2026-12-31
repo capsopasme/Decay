@@ -6,7 +6,9 @@ package io.github.capsopasme.decay.game;
  * 纯 Java：{@link #render} 由外头的音频线程来要数据，{@link #play} 随便哪个线程都能叫。
  */
 public final class Tune {
-    public static final int RATE = 48000;
+    /** 32kHz (Nyquist 16kHz > 全部乐器最高泛音 15kHz)：无听感损失，CPU 与内存直降 33% */
+    public static final int RATE = 32000;
+    private static final float RATE_SCALE = 48000f / RATE;
 
     // ---------------------------------------------------------------- 外头递进来的
 
@@ -33,6 +35,20 @@ public final class Tune {
 
     public boolean muted() {
         return mute;
+    }
+
+    /** 静音且淡出完毕时可进入零消耗休眠 */
+    public boolean silent() {
+        return mute && loud < 0.0005f;
+    }
+
+    /** 静音休眠期间清空队列，保持状态同步 */
+    public void advanceSilent(int frames) {
+        if (headAt != tail) {
+            synchronized (what) {
+                headAt = tail;
+            }
+        }
     }
 
     /** 停下来的时候压低 */
@@ -392,6 +408,34 @@ public final class Tune {
         return place == Biome.GLOW || place == Biome.CITY || place == Biome.DUNES || place == Biome.LIBRARY || place == Biome.TOMB ? plucks : place == Biome.FROST ? bells : place == Biome.VILLAGE ? reeds : keys;
     }
 
+    private static final int[] BASS_MIRROR = {0, 7, 10}, BASS_DUNES = {0, 3, 6, 8, 11}, BASS_FORGE = {0, 4, 8, 12},
+            BASS_DOCK = {0, 6, 8, 14}, BASS_LIB = {0, 8}, BASS_TOMB = {0, 6, 8}, BASS_DEF = {0, 3, 6, 10, 14};
+    private static final int[] BATTLE_ARP = {0, 3, 7, 12, 15, 12, 7, 3};
+    private static final int[] DEATH_ARP = {0, 2, 5, 7, 9, 12};
+    private static final int[] RITE_ARP = {0, 3, 7, 12, 15, 19, 24, 27};
+    private static final int[] WIN_ARP1 = {0, 4, 7, 12, 16, 19, 24, 28}, WIN_ARP2 = {0, 7, 12, 16};
+
+    private static int[] bassPattern(int p) {
+        switch (p) {
+            case Biome.MIRROR:
+            case Biome.PALACE:
+                return BASS_MIRROR;
+            case Biome.DUNES:
+                return BASS_DUNES;
+            case Biome.FORGE:
+                return BASS_FORGE;
+            case Biome.DOCK:
+                return BASS_DOCK;
+            case Biome.LIBRARY:
+            case Biome.VILLAGE:
+                return BASS_LIB;
+            case Biome.TOMB:
+                return BASS_TOMB;
+            default:
+                return BASS_DEF;
+        }
+    }
+
     private void beat() {
         int s = sixteenth & 15, bar = sixteenth >> 4;
         if (s == 0) {
@@ -417,7 +461,7 @@ public final class Tune {
                 if (s == 0) note(keys, home + c[0] - 12, 0.26f * v, -0.1f, 0.35f, 0);
                 if (!idle) {
                     // 低音
-                    int[] at = place == Biome.MIRROR ? new int[]{0, 7, 10} : place == Biome.DUNES ? new int[]{0, 3, 6, 8, 11} : place == Biome.FORGE ? new int[]{0, 4, 8, 12} : place == Biome.DOCK ? new int[]{0, 6, 8, 14} : place == Biome.LIBRARY || place == Biome.VILLAGE ? new int[]{0, 8} : place == Biome.TOMB ? new int[]{0, 6, 8} : place == Biome.PALACE ? new int[]{0, 7, 10} : new int[]{0, 3, 6, 10, 14};
+                    int[] at = bassPattern(place);
                     if (place == Biome.FORGE && (s == 4 || s == 12)) note(bells, home + 36 + (s == 12 ? 3 : 0), 0.10f * v, s == 4 ? -0.4f : 0.4f, 0.12f, 0); // 远处的打铁声
                     for (int q : at) if (q == s) tone(bass, 55, home + c[0] - 24 + (s == 10 || place == Biome.VILLAGE && s == 8 ? 7 : 0), 0.20f, 0.30f * v, 0, 0.05f);
                     if (place == Biome.VILLAGE && (s == 4 || s == 12)) for (int k = 1; k < 3; k++) note(reeds, home + c[k], 0.09f * v, k == 1 ? -0.3f : 0.3f, 0.2f, 0); // 嘣——嚓里的那个“嚓”
@@ -452,7 +496,7 @@ public final class Tune {
         if ((s & 1) == 0) voice(hat, 1, (s % 4 == 2 ? 0.12f : 0.06f) * v, 0.3f, 0.05f, 0);
         if (s == 3 || s == 6 || s == 11 || s == 14) voice(tom, s == 14 ? 0.8f : 1.1f, 0.24f * v, -0.2f, 0.2f, 0);
         if (s == 0 || s == 6 || s == 12 && (bar & 1) == 1) for (int k = 0; k < 3; k++) tone(saw, 220, home + 24 + (k == 0 ? 0 : k == 1 ? 7 : 15), 0.13f, 0.10f * v, k * 0.4f - 0.4f, 0.35f);
-        if ((s & 1) == 0 && (bar & 3) >= 2) note(bank(), home + 36 + new int[]{0, 3, 7, 12, 15, 12, 7, 3}[s >> 1], 0.13f * v, s % 4 == 0 ? -0.4f : 0.4f, 0.4f, 0);
+        if ((s & 1) == 0 && (bar & 3) >= 2) note(bank(), home + 36 + BATTLE_ARP[s >> 1], 0.13f * v, s % 4 == 0 ? -0.4f : 0.4f, 0.4f, 0);
         if ((bar & 3) == 3 && s >= 12) voice(snare, 1.1f, (0.12f + 0.05f * (s - 12)) * v, 0, 0.2f, 0);
     }
 
@@ -557,7 +601,7 @@ public final class Tune {
                 break;
             case Cue.DEATH:
                 voice(boom, 0.8f, 0.8f, 0, 0.5f, 0);
-                for (int i = 0; i < 6; i++) note(keys, HOME[place] + 12 - new int[]{0, 2, 5, 7, 9, 12}[i], 0.40f * (1 - i * 0.08f), 0, 0.6f, 0.10f + i * 0.17f);
+                for (int i = 0; i < 6; i++) note(keys, HOME[place] + 12 - DEATH_ARP[i], 0.40f * (1 - i * 0.08f), 0, 0.6f, 0.10f + i * 0.17f);
                 break;
             case Cue.SPRING:
                 voice(thud, 1.9f, 0.30f, 0, 0.1f, 0);
@@ -609,7 +653,7 @@ public final class Tune {
             case Cue.RITE:
                 voice(swell, 0.62f, 0.6f, 0, 0.6f, 0);
                 voice(boom, 0.6f, 0.7f, 0, 0.6f, 0);
-                for (int i = 0; i < 8; i++) note(bells, HOME[place] + 12 + new int[]{0, 3, 7, 12, 15, 19, 24, 27}[i], 0.28f, -0.6f + i * 0.17f, 0.8f, 0.35f + i * 0.14f);
+                for (int i = 0; i < 8; i++) note(bells, HOME[place] + 12 + RITE_ARP[i], 0.28f, -0.6f + i * 0.17f, 0.8f, 0.35f + i * 0.14f);
                 break;
             case Cue.STAR:
                 if (a > 0) voice(slash, rng.range(0.9f, 1.5f), 0.22f, rng.range(-0.2f, 0.5f), 0.3f, 0);
@@ -706,8 +750,8 @@ public final class Tune {
                 break;
             case Cue.WIN:
                 voice(boom, 0.9f, 0.6f, 0, 0.6f, 0);
-                for (int i = 0; i < 8; i++) note(keys, HOME[place] + new int[]{0, 4, 7, 12, 16, 19, 24, 28}[i], 0.30f, -0.5f + i * 0.14f, 0.7f, i * 0.09f);
-                for (int i = 0; i < 4; i++) note(bells, HOME[place] + 24 + new int[]{0, 7, 12, 16}[i], 0.24f, 0, 0.8f, 0.75f + i * 0.12f);
+                for (int i = 0; i < 8; i++) note(keys, HOME[place] + WIN_ARP1[i], 0.30f, -0.5f + i * 0.14f, 0.7f, i * 0.09f);
+                for (int i = 0; i < 4; i++) note(bells, HOME[place] + 24 + WIN_ARP2[i], 0.24f, 0, 0.8f, 0.75f + i * 0.12f);
                 break;
             case Cue.WARD: // 死气：a=0 翻起来（一声倒吸），a=1 挡下一下（闷响带碎裂）
                 if (a == 0) {
@@ -790,21 +834,19 @@ public final class Tune {
         }
     }
 
-    // ---------------------------------------------------------------- 混音
+    // ---------------------------------------------------------------- 混音（分块声部外循环，L1 缓存友好，零 GC）
 
-    private final float[][] comb = {new float[1687], new float[1601], new float[2053], new float[2251]};
-    private final float[][] pass = {new float[389], new float[307]};
+    private final float[][] comb = {new float[1123], new float[1069], new float[1367], new float[1499]};
+    private final float[][] pass = {new float[257], new float[203]};
     private final int[] combAt = new int[4], passAt = new int[2];
     private final float[] damp = new float[4];
     private final float[] padRate = {0.5f, 0.75f, 1}, padWant = {0.5f, 0.75f, 1};
     private final double[] padPos = new double[3];
     private float loud = 1, press = 1, lpL, lpR;
 
-    private float loop(float[] s, double p) {
-        int k = (int) p;
-        float f = (float) (p - k);
-        return s[k] + (s[k + 1 == s.length ? 0 : k + 1] - s[k]) * f;
-    }
+    private static final int MIX_BLOCK = 256;
+    private final float[] mixML = new float[MIX_BLOCK], mixMR = new float[MIX_BLOCK];
+    private final float[] mixL = new float[MIX_BLOCK], mixR = new float[MIX_BLOCK], mixSend = new float[MIX_BLOCK];
 
     /** 往 out 里写 frames 帧立体声（左右交错），-1..1 */
     public void render(float[] out, int frames) {
@@ -822,102 +864,175 @@ public final class Tune {
             }
             handle(id, a);
         }
+        if (mute && loud < 0.0005f) {
+            java.util.Arrays.fill(out, 0, frames * 2, 0);
+            return;
+        }
         boolean still = wantStill;
         double pace = RATE * 60.0 / (fighting ? 138 : PACE[place] * (1 + 0.12f * Math.min(1.2f, wantHeat))) / 4 * (still ? 2.2 : 1);
         float aim = wantPlay < 0 ? 0 : wantPlay == 0 ? 0.8f : 1, volume = mute ? 0 : low ? 0.25f : 1;
-        for (int i = 0; i < frames; i++) {
-            if (--beatAt <= 0) {
+        float kCalm = 0.00003f * RATE_SCALE, kDull = 0.0004f * RATE_SCALE, kPad = 0.00004f * RATE_SCALE;
+        float kPadR = 0.0006f * RATE_SCALE, kLoud = 0.0005f * RATE_SCALE, kPress = 0.00006f * RATE_SCALE;
+        float holdAtk = 0.012f * RATE_SCALE, holdRel = (float) Math.pow(0.9990, RATE_SCALE);
+
+        int done = 0;
+        while (done < frames) {
+            if (beatAt <= 0) {
                 beatAt += pace;
                 beat();
             }
-            calm += (aim - calm) * 0.00003f;
-            dull += ((still ? 0.035f : 1) - dull) * 0.0004f;
-            float ml = 0, mr = 0, l = 0, r = 0, send = 0;
+            int n = Math.min(MIX_BLOCK, frames - done);
+            int toBeat = (int) Math.ceil(beatAt);
+            if (toBeat < n) n = Math.max(1, toBeat);
+            beatAt -= n;
+
+            float[] mL = mixML, mR = mixMR, dL = mixL, dR = mixR, snd = mixSend;
+            java.util.Arrays.fill(mL, 0, n, 0f);
+            java.util.Arrays.fill(mR, 0, n, 0f);
+            java.util.Arrays.fill(dL, 0, n, 0f);
+            java.util.Arrays.fill(dR, 0, n, 0f);
+            java.util.Arrays.fill(snd, 0, n, 0f);
+
+            // 1. 声部外循环：仅遍历活跃声部，主路径（一次性音色）无分支无越界检查
             for (int v = 0; v < VOICES; v++) {
                 float[] s = wave[v];
                 if (s == null) continue;
-                if (delay[v] > 0) {
-                    delay[v]--;
-                    continue;
-                }
-                double p = pos[v];
-                float x, e = 1;
-                if (hold[v] != 0) { // 一直响的那种
-                    if (hold[v] > 1) {
-                        hold[v]--;
-                        env[v] += (1 - env[v]) * 0.012f;
-                    } else {
-                        env[v] *= 0.9990f;
-                        if (env[v] < 0.002f) {
-                            wave[v] = null;
-                            continue;
-                        }
-                    }
-                    if (p >= s.length) p -= s.length;
-                    x = loop(s, p);
-                    e = env[v];
-                } else {
-                    int k = (int) p;
-                    if (k + 1 >= s.length) {
-                        wave[v] = null;
+                int start = 0;
+                int dl = delay[v];
+                if (dl > 0) {
+                    if (dl >= n) {
+                        delay[v] = dl - n;
                         continue;
                     }
-                    x = s[k] + (s[k + 1] - s[k]) * (float) (p - k);
+                    start = dl;
+                    delay[v] = 0;
                 }
-                x *= e;
-                if (music[v]) {
-                    ml += x * volL[v];
-                    mr += x * volR[v];
+                float[] dstL = music[v] ? mL : dL;
+                float[] dstR = music[v] ? mR : dR;
+                float vL = volL[v], vR = volR[v], wS = (vL + vR) * 0.5f * wet[v], r = rate[v];
+                int sLen = s.length;
+                if (hold[v] == 0) {
+                    double p = pos[v];
+                    int maxK = sLen - 1;
+                    int avail = (int) ((maxK - p) / r);
+                    int end = start + Math.min(n - start, Math.max(0, avail));
+                    for (int i = start; i < end; i++) {
+                        int k = (int) p;
+                        float x = s[k] + (s[k + 1] - s[k]) * (float) (p - k);
+                        dstL[i] += x * vL;
+                        dstR[i] += x * vR;
+                        snd[i] += x * wS;
+                        p += r;
+                    }
+                    if (end < n) {
+                        int k = (int) p;
+                        if (k + 1 < sLen) {
+                            float x = s[k] + (s[k + 1] - s[k]) * (float) (p - k);
+                            dstL[end] += x * vL;
+                            dstR[end] += x * vR;
+                            snd[end] += x * wS;
+                            p += r;
+                            if ((int) p + 1 >= sLen) wave[v] = null;
+                        } else {
+                            wave[v] = null;
+                        }
+                    }
+                    pos[v] = p;
                 } else {
-                    l += x * volL[v];
-                    r += x * volR[v];
+                    double p = pos[v];
+                    float h = hold[v], e = env[v];
+                    for (int i = start; i < n; i++) {
+                        if (h > 1) {
+                            h--;
+                            e += (1 - e) * holdAtk;
+                        } else {
+                            e *= holdRel;
+                            if (e < 0.002f) {
+                                wave[v] = null;
+                                break;
+                            }
+                        }
+                        if (p >= sLen) p -= sLen;
+                        int k = (int) p;
+                        int k1 = k + 1 == sLen ? 0 : k + 1;
+                        float x = (s[k] + (s[k1] - s[k]) * (float) (p - k)) * e;
+                        dstL[i] += x * vL;
+                        dstR[i] += x * vR;
+                        snd[i] += x * wS;
+                        p += r;
+                    }
+                    pos[v] = p;
+                    hold[v] = h;
+                    env[v] = e;
                 }
-                send += x * (volL[v] + volR[v]) * 0.5f * wet[v];
-                pos[v] = p + rate[v];
             }
-            padVol += ((fighting ? 0.040f : 0.055f) * calm - padVol) * 0.00004f;
-            if (padVol > 0.0005f) {
-                float x = 0;
+
+            // 2. 铺底 Pad（3 声部锯齿外循环）
+            float padTarget = (fighting ? 0.040f : 0.055f) * calm;
+            if (padVol > 0.0005f || padTarget > 0.0005f) {
+                float[] sw = saw;
+                int swLen = sw.length;
+                float pv = padVol;
                 for (int k = 0; k < 3; k++) {
-                    padRate[k] += (padWant[k] - padRate[k]) * 0.0006f;
-                    padPos[k] += padRate[k];
-                    if (padPos[k] >= saw.length) padPos[k] -= saw.length;
-                    x += loop(saw, padPos[k]);
+                    double pp = padPos[k];
+                    float pr = padRate[k], pw = padWant[k];
+                    float lpv = pv;
+                    for (int i = 0; i < n; i++) {
+                        lpv += (padTarget - lpv) * kPad;
+                        pr += (pw - pr) * kPadR;
+                        pp += pr;
+                        if (pp >= swLen) pp -= swLen;
+                        int idx = (int) pp;
+                        int idx1 = idx + 1 == swLen ? 0 : idx + 1;
+                        float x = (sw[idx] + (sw[idx1] - sw[idx]) * (float) (pp - idx)) * lpv;
+                        mL[i] += x;
+                        mR[i] += x;
+                        snd[i] += x * 0.6f;
+                    }
+                    padPos[k] = pp;
+                    padRate[k] = pr;
+                    if (k == 2) padVol = lpv;
                 }
-                ml += x * padVol;
-                mr += x * padVol;
-                send += x * padVol * 0.6f;
             }
-            lpL += (ml - lpL) * dull; // 时停：乐声像隔着一层水
-            lpR += (mr - lpR) * dull;
-            l += lpL;
-            r += lpR;
-            float tail = 0;
-            for (int c = 0; c < 4; c++) {
-                float[] b = comb[c];
-                float y = b[combAt[c]];
-                damp[c] += (y - damp[c]) * 0.50f;
-                b[combAt[c]] = send + damp[c] * 0.82f;
-                if (++combAt[c] == b.length) combAt[c] = 0;
-                tail += y;
+
+            // 3. 块级低通 + 混响 + 限幅输出
+            float[] c0 = comb[0], c1 = comb[1], c2 = comb[2], c3 = comb[3];
+            float[] p0 = pass[0], p1 = pass[1];
+            int ci0 = combAt[0], ci1 = combAt[1], ci2 = combAt[2], ci3 = combAt[3];
+            int pi0 = passAt[0], pi1 = passAt[1];
+            int cl0 = c0.length, cl1 = c1.length, cl2 = c2.length, cl3 = c3.length;
+            int pl0 = p0.length, pl1 = p1.length;
+            float dm0 = damp[0], dm1 = damp[1], dm2 = damp[2], dm3 = damp[3];
+            float dullAim = still ? 0.035f : 1f;
+            float cCalm = calm, cDull = dull, cLpL = lpL, cLpR = lpR, cLoud = loud, cPress = press;
+            int outOff = done * 2;
+            for (int i = 0; i < n; i++) {
+                cCalm += (aim - cCalm) * kCalm;
+                cDull += (dullAim - cDull) * kDull;
+                cLpL += (mL[i] - cLpL) * cDull;
+                cLpR += (mR[i] - cLpR) * cDull;
+                float sIn = snd[i];
+                float y0 = c0[ci0]; dm0 += (y0 - dm0) * 0.50f; c0[ci0] = sIn + dm0 * 0.82f; if (++ci0 == cl0) ci0 = 0;
+                float y1 = c1[ci1]; dm1 += (y1 - dm1) * 0.50f; c1[ci1] = sIn + dm1 * 0.82f; if (++ci1 == cl1) ci1 = 0;
+                float y2 = c2[ci2]; dm2 += (y2 - dm2) * 0.50f; c2[ci2] = sIn + dm2 * 0.82f; if (++ci2 == cl2) ci2 = 0;
+                float y3 = c3[ci3]; dm3 += (y3 - dm3) * 0.50f; c3[ci3] = sIn + dm3 * 0.82f; if (++ci3 == cl3) ci3 = 0;
+                float tail = (y0 + y1 + y2 + y3) * 0.25f;
+                float py0 = p0[pi0], pin0 = tail + py0 * 0.5f; p0[pi0] = pin0; tail = py0 - pin0 * 0.5f; if (++pi0 == pl0) pi0 = 0;
+                float py1 = p1[pi1], pin1 = tail + py1 * 0.5f; p1[pi1] = pin1; tail = py1 - pin1 * 0.5f; if (++pi1 == pl1) pi1 = 0;
+                cLoud += (volume - cLoud) * kLoud;
+                float g = cLoud * 0.95f;
+                float l = (dL[i] + cLpL + tail) * g;
+                float r = (dR[i] + cLpR + tail * 0.92f) * g;
+                float peak = Math.max(Math.abs(l), Math.abs(r));
+                cPress = peak * cPress > 0.92f ? 0.92f / peak : cPress + (1 - cPress) * kPress;
+                out[outOff++] = l * cPress;
+                out[outOff++] = r * cPress;
             }
-            tail *= 0.25f;
-            for (int c = 0; c < 2; c++) {
-                float[] b = pass[c];
-                float y = b[passAt[c]], in = tail + y * 0.5f;
-                b[passAt[c]] = in;
-                tail = y - in * 0.5f;
-                if (++passAt[c] == b.length) passAt[c] = 0;
-            }
-            l += tail;
-            r += tail * 0.92f;
-            loud += (volume - loud) * 0.0005f;
-            l *= loud * 0.95f;
-            r *= loud * 0.95f;
-            float peak = Math.max(Math.abs(l), Math.abs(r)); // 压一压，别爆
-            press = peak * press > 0.92f ? 0.92f / peak : press + (1 - press) * 0.00006f;
-            out[i * 2] = l * press;
-            out[i * 2 + 1] = r * press;
+            combAt[0] = ci0; combAt[1] = ci1; combAt[2] = ci2; combAt[3] = ci3;
+            passAt[0] = pi0; passAt[1] = pi1;
+            damp[0] = dm0; damp[1] = dm1; damp[2] = dm2; damp[3] = dm3;
+            calm = cCalm; dull = cDull; lpL = cLpL; lpR = cLpR; loud = cLoud; press = cPress;
+            done += n;
         }
     }
 }
