@@ -275,7 +275,7 @@ final class GlPaint {
               col = 1.0 - (1.0 - col) * (1.0 - min(halo, 0.9));
               col = mix(col, col * col * (3.0 - 2.0 * col), 0.22);
               vec2 v = (v_uv - u_frame.yz) * u_invContent - 0.5;
-              col *= 1.0 - u_dark * smoothstep(0.36, 0.86, length(v * vec2(1.0, 1.15)));
+              col *= 1.0 - u_dark * smoothstep(0.36, 0.86, length(v * vec2(1.0, 1.15))) * vec3(1.06, 0.92, 0.66); // 往冷里沉，不是往灰里沉：亮天的四角才不发脏
               mediump float lum = dot(col, vec3(0.30, 0.56, 0.14));
               col = mix(col, lum * u_cold, u_grey);
               col = mix(col, u_flash.rgb, u_flash.a);

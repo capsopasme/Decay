@@ -12,6 +12,7 @@ final class Lords {
         Puppet d = game.puppet.begin(g, sheet, x, y, k);
         d.outline = friend ? 0 : 3f;
         d.charge = friend ? 0 : 0.85f;
+        d.pure = true;
         return d;
     }
 
@@ -130,7 +131,10 @@ final class Lords {
         d.alpha = M.smooth(0.05f, 0.25f, u);
         float w = half * 2 / d.width(LordArt.W_FALL), h = 112f; // 画里一百一十二像素一格
         d.at(0, 0, 0, p.seed < 0.5f ? w : -w, h);
-        d.put(LordArt.W_FALL);
+        d.put(LordArt.W_FALL, 0.92f);
+        float[] art = LordArt.WORM[LordArt.W_FALL];
+        d.at(0, 2 * (art[5] - art[1]) / art[8] - 0.07f, 0, 1, -1); // 上头再倒着接一幅：跳得高、镜头抬起来也看不见它的上沿
+        d.put(LordArt.W_FALL, 0.92f);
         d.end();
         for (int i = 0; i < 5; i++) { // 冰面上慢慢淌过去的几道反光
             float q = M.hash(i * 7 + (int) (p.seed * 90)), sx = x + shiver + half * (1.7f * q - 0.85f), at = (p.age * (0.5f + 0.4f * q) + q) % 1;

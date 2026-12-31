@@ -563,6 +563,34 @@ final class Land {
         }
     }
 
+    /** 顶破路面的东西脚下堆着的碎石、积雪：图集里 {左、上、右、下}。朱阙取雪堆、小松脚下的雪，剑冢取几处乱石 */
+    private static final float[][][] HEAP = {{{430, 1140, 673, 1229}, {1073, 966, 1300, 1039}}, {{1379, 580, 1572, 644}, {253, 852, 529, 922}, {1731, 778, 2027, 848}}};
+
+    /** 红晶丛脚下的一堆：宽的就左右各来一份，上沿化开，压住晶柱齐根的那道茬 */
+    void heap(Gfx g, int land, float x, float y, float wide, int seed, float dark) {
+        gloom = dark;
+        cast(land, 1, 1, 1);
+        float[][] heaps = HEAP[land - PALACE];
+        int n = wide > 170 ? 3 : 2, c = tone(1, 1);
+        for (int i = 0; i < n; i++) {
+            float[] r = heaps[(int) (h(seed * 3 + i * 7) * heaps.length * 0.999f)];
+            float span = (wide / n + 62) * (0.92f + 0.30f * h(seed + i * 11)), k = span / (r[2] - r[0]), tall = (r[3] - r[1]) * Math.max(k, 0.42f), soft = r[1] + (r[3] - r[1]) * 0.30f;
+            float cx = x + (i - (n - 1) / 2f) * wide / n * 1.12f + 18 * (h(seed + i) - 0.5f), base = y + 23 + 6 * h(seed + i + 3), top = base - tall, mid = top + tall * 0.30f;
+            boolean flip = h(seed + i * 5) < 0.5f;
+            float u0 = flip ? r[2] : r[0], u1 = flip ? r[0] : r[2];
+            for (int part = 0; part < 2; part++) {
+                float y0 = part == 0 ? top : mid, y1 = part == 0 ? mid : base, v0 = part == 0 ? r[1] : soft, v1 = part == 0 ? soft : r[3];
+                corner(0, cx - span / 2, y0, u0, v0);
+                corner(1, cx + span / 2, y0, u1, v0);
+                corner(2, cx - span / 2, y1, u0, v1);
+                corner(3, cx + span / 2, y1, u1, v1);
+                col[0] = col[1] = part == 0 ? c & 0xFFFFFF : c;
+                col[2] = col[3] = c;
+                g.tris(items[land], xy, uv, col, 4, QUAD, 6, 0, false);
+            }
+        }
+    }
+
     // ---------------------------------------------------------------- 脚下
 
     private static final int COLS = 82, ROWS = 7;

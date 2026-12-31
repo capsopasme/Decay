@@ -239,6 +239,19 @@ final class Hud {
         g.text(s, x, y, size, c, align);
     }
 
+    /** 字底下垫一片四边都化开的暗：雪地、亮天上的小字也看得清 */
+    private static void veil(Gfx g, Mesh m, float x, float y, float half, float tall, float a) {
+        if (a < 0.02f) return;
+        int c = M.alpha(0xFF100818, a), o = 0x00100818;
+        float in = half * 0.30f;
+        m.begin(g);
+        for (int s = -1; s <= 1; s += 2) {
+            m.quad(x - in, y, x + in, y, x + in, y + tall * s, x - in, y + tall * s, c, c, o, o);
+            for (int d = -1; d <= 1; d += 2) m.quad(x + in * d, y, x + half * d, y, x + half * d, y + tall * s, x + in * d, y + tall * s, c, o, o, o);
+        }
+        m.end();
+    }
+
     // ---------------------------------------------------------------- 绘制
 
     void draw(Gfx g, Mesh m, float w, float h) {
@@ -385,6 +398,7 @@ final class Hud {
         m.end();
         if (r.kind < 0 && s.t < 3.2f) { // 刚拿到手：一句话说清楚怎么飞
             float a = M.smooth(0.15f, 0.5f, s.t) * M.smooth(3.2f, 2.6f, s.t);
+            veil(g, m, game.width / 2, 666, 460, 36, 0.60f * a);
             text(g, HOW[kind - Loot.KITE], game.width / 2, 676, 30, M.alpha(M.mix(c, 0xFFFFFFFF, 0.7f), a), Gfx.CENTER);
         }
     }
@@ -412,6 +426,7 @@ final class Hud {
         m.rect(w / 2 - half, y - 3.5f, w / 2 - half + 2 * half * Math.min(u, q), y + 3.5f, 0xFFFF8A4A, 0xFFE8381E);
         m.rect(w / 2 - 1, y - 6, w / 2 + 1, y + 6, 0xC0FFFFFF);
         m.end();
+        veil(g, m, w / 2, y + 31, 170, 27, 0.34f);
         text(g, Titan.NAME[b.kind], w / 2, y + 40, 26, 0xE8FFFFFF, Gfx.CENTER);
     }
 
@@ -432,6 +447,7 @@ final class Hud {
         int k = (int) (t / 4f);
         if (t < 0 || k >= LESSON.length || !teach && k != 4) return;
         float u = t % 4f, a = M.smooth(0, 0.3f, u) * M.smooth(4f, 3.6f, u), x = w / 2 - 210, y = 606;
+        veil(g, m, w / 2 + 40, 618, 560, 74, 0.52f * a);
         finger(m.begin(g), x, y, k, u, a);
         m.end();
         text(g, LESSON[k][0], w / 2 - 110, LESSON[k][1].isEmpty() ? 620 : 604, 42, M.alpha(0xFFFFFFFF, a), Gfx.LEFT);

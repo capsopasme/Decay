@@ -483,6 +483,16 @@ final class Scape {
         land.stele(g, v, s, ground, gloom);
     }
 
+    /** 这处的路画得有进深（霁雪朱阙、残阳剑冢）：扎在路上的东西得画在路面之后，不然全让路面和栏杆挡住 */
+    boolean deep() {
+        return shown() == Biome.PALACE || shown() == Biome.TOMB;
+    }
+
+    /** 顶破路面的红晶脚下堆一圈碎石、积雪 */
+    void heap(Gfx g, float x, float y, float wide, int seed) {
+        land.heap(g, painted(), x, y, wide, seed, gloom);
+    }
+
     void ground(Gfx g, View v, Road road, float left, float right) {
         if (Biome.painted(shown())) {
             land.paths = road;

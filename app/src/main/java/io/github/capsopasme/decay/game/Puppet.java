@@ -35,6 +35,8 @@ final class Puppet {
     float soak;
     /** 轮廓外描一圈多宽的亮边：小怪身子深，夜景里靠它认出来 */
     float outline;
+    /** 蓄力只让描边变色，身子不泛红：冰、石头这些要留住本色 */
+    boolean pure;
 
     /** 不为空：这一回画的不上屏，原样交给它（首领倒下时拓样子用） */
     Wreck capture;
@@ -57,6 +59,7 @@ final class Puppet {
         a = d = k;
         b = c = e = f = 0;
         flash = melt = rage = charge = outline = soak = 0;
+        pure = false;
         alpha = 1;
         return this;
     }
@@ -92,8 +95,8 @@ final class Puppet {
                 }
                 g.tris(tex, back, uv, rimCol, nv, idx, ni, M.mix(0xFFC8BCFF, 0xFFFFA24A, charge) & 0xFFFFFF, false);
             }
-            float white = flash * 105, hot = melt * 200 + charge * 24 + rage * 26;
-            int lift = (int) Math.min(255, white + hot) << 16 | (int) Math.min(255, white + melt * 90 + charge * 8) << 8 | (int) Math.min(255, white + melt * 20);
+            float white = flash * 105, heat = pure ? 0 : charge, hot = melt * 200 + heat * 24 + rage * 26;
+            int lift = (int) Math.min(255, white + hot) << 16 | (int) Math.min(255, white + melt * 90 + heat * 8) << 8 | (int) Math.min(255, white + melt * 20);
             g.tris(tex, xy, uv, col, nv, idx, ni, lift, false);
         }
         nv = ni = 0;

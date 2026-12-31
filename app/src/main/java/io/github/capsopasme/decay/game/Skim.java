@@ -1913,11 +1913,12 @@ public final class Skim implements Runner.Events, Course.Host, Mob.Host {
         if (titan.live && titan.buried() && titan.state != Titan.FALL) titan.draw(g, v);
         gear.gusts(g, v, left, right);
         scape.props(g, v, road, left, right);
-        gear.gates(g, v, left, right);
         strata.back(g, v, left, right);
         works.back(g, v, left, right);
+        if (!scape.deep()) gear.gates(g, v, left, right);
         scape.ground(g, v, road, left, right);
         strata.face(g, v, left, right);
+        if (scape.deep()) gear.gates(g, v, left, right);
         works.front(g, v, left, right);
         gear.behind(g, v, left, right);
         if (wreck.want) { // 倒下后的头一帧：把它这会儿的样子原样拓下来

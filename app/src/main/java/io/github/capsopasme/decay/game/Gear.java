@@ -62,16 +62,17 @@ final class Gear {
     /** 地上的一丛红晶；up 是从地里长出来几成 */
     private void grow(Gfx g, Mesh m, float x, float y, int note, int seed, float up) {
         int n = cluster(note, seed, Peril.THORN_H[note]);
+        float root = y + (game.scape.deep() ? 5 : 14); // 草皮盖得深，碎石盖得浅
         m.begin(g);
         for (int pass = 0; pass < 2; pass++) for (int k = 0; k < n; k++) {
             float bx = x + cx[k], tx = bx + cl[k] * up, ty = y - ch[k] * up;
-            if (pass == 0) Gem.edge(m, bx, y + 14, tx, ty, cw[k], false, seed + k, Gem.RUBY[0], 3.4f);
-            else Gem.crystal(m, bx, y + 14, tx, ty, cw[k], false, seed + k, Gem.RUBY);
+            if (pass == 0) Gem.edge(m, bx, root, tx, ty, cw[k], false, seed + k, Gem.RUBY[0], 3.4f);
+            else Gem.crystal(m, bx, root, tx, ty, cw[k], false, seed + k, Gem.RUBY);
         }
         m.end();
     }
 
-    /** 扎在路上的先画，根脚让草皮盖住 */
+    /** 扎在路上的先画，根脚让草皮盖住；路画得有进深的那两处反过来，后画，脚下再堆一圈碎石、积雪 */
     void gates(Gfx g, View v, float left, float right) {
         Mesh m = game.mesh;
         float beat = 0.82f + 0.18f * M.sin(game.worldTime * 4.2f);
@@ -98,6 +99,11 @@ final class Gear {
                 else Gem.crystal(m, px, top, px, low, w, true, seed + k, Gem.RUBY);
             }
             m.end();
+        }
+        if (game.scape.deep()) for (Peril p : game.perils) {
+            if (!p.live || p.kind != Peril.THORN) continue;
+            float x = v.sx(p.x, 0);
+            if (x > left - 220 && x < right + 220) game.scape.heap(g, x, v.sy(p.y, 0), Peril.THORN_W[p.note] * 2, (int) (p.seed * 997));
         }
     }
 
