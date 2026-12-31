@@ -102,11 +102,11 @@ from 25-worm 10 boss8 14 3
 from 26-demon 11 boss9 14 3
 from 27-lion 10 mob5 10 2
 from 28-stele 11 mob6 10 2
-from 28a-crane 10 soar0 6 1
-from 29-sword 11 soar1 6 2
-from 30-dragon 10 soar2 6 2
-from 31-goose 9 soar3 6 1
-from 32-kun 5 soar4 6 2
+from 28a-crane 10 soar0 12 1
+from 29-sword 11 soar1 10 2
+from 30-dragon 10 soar2 10 2
+from 31-goose 9 soar3 14 1
+from 32-kun 5 soar4 10 2
 from 33-child 0 kid1 14 3
 from 34-child2 0 kid2 14 3
 from 35-turn 0 kid3 16 3

@@ -340,14 +340,6 @@ final class Beasts {
             goose(x + 420 - row * 128 + 24 * M.sin(s.t * 0.7f), -(v.sy(s.base + 520, 0) - side * row * 34 + 8 * M.sin(s.t * 1.3f + i)), 0.34f, s.t * 8.6f + i * 1.1f, 0.03f, 0.9f);
         }
         off();
-        beast(g, 0, 0, a);
-        if (s.leftT < 0.9f) { // 刚蹬开的那只，沉下去再自己飞起来
-            float u = s.leftT / 0.9f;
-            p.alpha = a * (1 - u * u);
-            goose(v.sx(s.leftX - 240 * u, 0), -v.sy(s.leftY - 90 * M.sin(u * 2.4f), 0), 1, s.t * 10, -0.30f * M.sin(u * M.PI), 1);
-            p.end();
-            p.alpha = a;
-        }
         float gx, gy, tilt = 0.03f;
         if (s.perch == 1) {
             gx = x - 4;
@@ -358,10 +350,20 @@ final class Beasts {
             gx = v.sx(s.toX, 0) + 330 * left;
             gy = v.sy(s.toY, 0) + 34 + 120 * left * left;
         }
-        goose(gx, -gy, 1, s.t * (s.perch == 1 ? 13 : 9), tilt, 1);
         float nx = gx + 640, ny = v.sy(s.base + 300, 0) - 40 * M.sin(s.t * 0.9f); // 再下一只
-        p.alpha = 0.85f * a;
-        goose(nx, -ny, 0.86f, s.t * 9 + 2, 0.02f, 1);
+        bed(g, gx, gy, 230, 1.5f * a);
+        bed(g, nx, ny, 200, 1.2f * a);
+        beast(g, 0, 0, a);
+        if (s.leftT < 0.9f) { // 刚蹬开的那只，沉下去再自己飞起来
+            float u = s.leftT / 0.9f;
+            p.alpha = a * (1 - u * u);
+            goose(v.sx(s.leftX - 240 * u, 0), -v.sy(s.leftY - 90 * M.sin(u * 2.4f), 0), 1, s.t * 10, -0.30f * M.sin(u * M.PI), 1);
+            p.end();
+            p.alpha = a;
+        }
+        goose(gx, -gy, 1.06f, s.t * (s.perch == 1 ? 13 : 9), tilt, 1);
+        p.alpha = 0.92f * a;
+        goose(nx, -ny, 0.9f, s.t * 9 + 2, 0.02f, 1);
         off();
     }
 
@@ -393,8 +395,8 @@ final class Beasts {
             float t = s.judgedAge, q = M.smooth(0, 0.08f, t) * M.smooth(0.7f, 0.4f, t);
             String word = s.combo < 2 ? "踏准" : "踏准 ×" + s.combo;
             float tx = v.sx(h.x, 0) + 10, ty = v.sy(h.y + 190 + 30 * t, 0);
-            g.text(word, tx + 2, ty + 2, 34, M.alpha(0xB0100C1C, q), Gfx.CENTER);
-            g.text(word, tx, ty, 34, M.alpha(0xFFFFE8B0, q), Gfx.CENTER);
+            g.text(word, tx + 2, ty + 2, 42, M.alpha(0xB0100C1C, q), Gfx.CENTER);
+            g.text(word, tx, ty, 42, M.alpha(0xFFFFE8B0, q), Gfx.CENTER);
         }
     }
 
