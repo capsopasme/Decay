@@ -1,12 +1,14 @@
 package io.github.capsopasme.decay.game;
 
 /**
- * 画出来的五处天地：赤砂遗都、熔炉深渊、坠云港、禁页书库、水车镇。和雕刻出来的那几处不同，这里是整张画好的远景、中景、路面和摆件，
+ * 画出来的几处天地：赤砂遗都、熔炉深渊、坠云港、禁页书库、水车镇。和雕刻出来的那几处不同，这里是整张画好的远景、中景、路面和摆件，
  * 只管摆放、接长、压暗；大招那一刻和别处一样整个沉下去。
  * 水车镇另有几样活的：风车和水车在转，渠水在淌，烟囱冒烟，彩旗在飘，鸽子见人就飞；偶师一到，天色暗成黄昏，窗子一扇扇亮起来。
  */
 final class Land {
-    private static final int DUNES = 0, FORGE = 1, DOCK = 2, LIBRARY = 3, VILLAGE = 4, PALACE = 5, TOMB = 6, LANDS = 7;
+    private static final int DUNES = 0, FORGE = 1, DOCK = 2, LIBRARY = 3, VILLAGE = 4, PALACE = 5, TOMB = 6, GHOST = 7, LANDS = 8;
+    /** 鬼域自成一套，远近摆件都归它自己管，路面还走这里 */
+    final Nether nether;
     private final Tex[] far = new Tex[LANDS], mid = new Tex[LANDS], road = new Tex[LANDS], items = new Tex[LANDS];
     /** 中景里发光的那部分（赤砂没有） */
     private final Tex[] glow = new Tex[LANDS];
@@ -19,17 +21,17 @@ final class Land {
     private final Mesh mesh = new Mesh();
 
     /** 中景：放大几倍、底边落在哪、跟着镜头起伏几成、横向挪几成 */
-    private static final float[] MID_K = {1.0f, 1.06f, 1.06f, 1.06f, 1.0f, 1.0f, 1.0f}, MID_BASE = {668, 722, 704, 718, 688, 842, 716}, MID_LIFT = {0.14f, 0.12f, 0.13f, 0.12f, 0.13f, 0.12f, 0.13f};
-    private static final double[] MID_PX = {0.11, 0.09, 0.10, 0.09, 0.10, 0.09, 0.10};
+    private static final float[] MID_K = {1.0f, 1.06f, 1.06f, 1.06f, 1.0f, 1.0f, 1.0f, 1.0f}, MID_BASE = {668, 722, 704, 718, 688, 842, 716, 700}, MID_LIFT = {0.14f, 0.12f, 0.13f, 0.12f, 0.13f, 0.12f, 0.13f, 0.12f};
+    private static final double[] MID_PX = {0.11, 0.09, 0.10, 0.09, 0.10, 0.09, 0.10, 0.10};
     /** 中景脚下化进去的那团气：颜色、浓淡 */
-    private static final int[] HAZE = {0xB0785A, 0x3A201C, 0x2C3654, 0x222650, 0x9CBCCC, 0xC8D8EA, 0xB08070};
-    private static final float[] HAZE_A = {0.82f, 0.70f, 0.66f, 0.74f, 0.45f, 0.5f, 0.6f};
+    private static final int[] HAZE = {0xB0785A, 0x3A201C, 0x2C3654, 0x222650, 0x9CBCCC, 0xC8D8EA, 0xB08070, 0x35595A};
+    private static final float[] HAZE_A = {0.82f, 0.70f, 0.66f, 0.74f, 0.45f, 0.5f, 0.6f, 0.5f};
     /** 垂挂物的明暗、脚下那道沿的颜色、天堑深处的颜色 */
-    private static final float[] HANG_SHADE = {0.66f, 0.56f, 0.64f, 0.62f, 0.86f, 0.90f, 0.8f}, PROP_SHADE = {0.80f, 0.74f, 0.80f, 0.76f, 0.94f, 0.95f, 0.90f};
-    private static final int[] RIM = {0x57FFD49A, 0x6BFF9A58, 0x66A8C8FF, 0x52CFC0FF, 0x40FFF4C8, 0x18FFFFFF, 0x20FFD8A0}, DEEP = {0x24100E, 0x180604, 0x070B18, 0x090718, 0x10283A, 0x5A7090, 0x1C0E10};
+    private static final float[] HANG_SHADE = {0.66f, 0.56f, 0.64f, 0.62f, 0.86f, 0.90f, 0.8f, 0.8f}, PROP_SHADE = {0.80f, 0.74f, 0.80f, 0.76f, 0.94f, 0.95f, 0.90f, 0.95f};
+    private static final int[] RIM = {0x57FFD49A, 0x6BFF9A58, 0x66A8C8FF, 0x52CFC0FF, 0x40FFF4C8, 0x18FFFFFF, 0x20FFD8A0, 0x38B8F0DC}, DEEP = {0x24100E, 0x180604, 0x070B18, 0x090718, 0x10283A, 0x5A7090, 0x1C0E10, 0x0A181C};
 
     Land(Assets.Loader l) {
-        for (int i = 0; i < LANDS; i++) {
+        for (int i = 0; i < GHOST; i++) {
             String name = i < PALACE ? LandCut.LANDS[i] : LandCut2.LANDS[i - PALACE];
             far[i] = l.load(name + "_far");
             mid[i] = l.load(name + "_mid");
@@ -37,6 +39,10 @@ final class Land {
             items[i] = l.load("s_" + name);
             if (i != DUNES && i < PALACE) glow[i] = l.load(name + "_glow");
         }
+        nether = new Nether(l);
+        far[GHOST] = nether.far();
+        mid[GHOST] = nether.mid();
+        road[GHOST] = l.load("ghost_road_t");
         mid2 = l.load("village_mid2");
         glow2 = l.load("village_glow2");
         mill = l.load("village_mill");
@@ -57,7 +63,7 @@ final class Land {
     }
 
     private static int walk(int land) {
-        return land < PALACE ? LandCut.ROAD[land][0] : LandCut2.ROAD[land - PALACE][0];
+        return land == GHOST ? Math.round(GhostCut.ROAD[0]) : land < PALACE ? LandCut.ROAD[land][0] : LandCut2.ROAD[land - PALACE][0];
     }
 
     private final float[] xy = new float[8], uv = new float[8];
@@ -120,6 +126,10 @@ final class Land {
         gloom = dark;
         now = time;
         run = scroll;
+        if (land == GHOST) {
+            nether.back(g, w, ht, scroll, lift, dark);
+            return;
+        }
         // 远景是一整张：只在左右余量里极慢地来回挪，永远不露接缝
         Tex t = far[land];
         float k = w * 1.14f / t.w, fw = t.w * k, fh = t.h * k, pan = (fw - w) * (0.5f - 0.5f * (float) Math.cos(scroll / 26000.0));
@@ -483,6 +493,10 @@ final class Land {
 
     /** 天堑里头：崖口以下一层层暗下去；熔炉的坑底还映着铁水的红 */
     void pit(Gfx g, int land, float x0, float y0, float x1, float y1, float dark) {
+        if (land == GHOST) {
+            nether.pit(g, x0, y0, x1, y1, dark);
+            return;
+        }
         if (land == VILLAGE) { // 渠水早就铺好了（见 canal），这里只添两岸的白沫
             gloom = dark;
             foam(g, x0, x1);
@@ -540,6 +554,10 @@ final class Land {
             {{2, 0.66f, 0.22f, 64}}};
 
     void props(Gfx g, View v, int land, Road.Slab s, float left, float right, double origin, float time, float dark) {
+        if (land == GHOST) {
+            nether.props(g, v, paths, s, left, right, origin, dark, false);
+            return;
+        }
         gloom = dark;
         if (land >= PALACE) {
             verge(g, v, land, s, left, right, origin, time);
@@ -579,6 +597,7 @@ final class Land {
     void heap(Gfx g, int land, float x, float y, float wide, int seed, float dark) {
         gloom = dark;
         cast(land, 1, 1, 1);
+        if (land == GHOST) return;
         float[][] heaps = HEAP[land - PALACE];
         int n = wide > 170 ? 3 : 2, c = tone(1, 1);
         for (int i = 0; i < n; i++) {
@@ -705,6 +724,10 @@ final class Land {
     }
 
     void isle(Gfx g, View v, int land, Road.Slab s, float dark) {
+        if (land == GHOST) {
+            nether.isle(g, v, s, dark);
+            return;
+        }
         gloom = dark;
         cast(land, 0.66f, 0.54f, 0.62f);
         float wide = s.x1 - s.x0, cx = v.sx((s.x0 + s.x1) / 2, 0), y = v.sy(s.y[0] + s.press - s.drop, 0);
@@ -863,6 +886,10 @@ final class Land {
 
     /** 风里飘的：朱阙是檐上抖下来的雪粉和红梅瓣，剑冢是打着旋的枫叶和夕照里的浮尘 */
     void flurry(Gfx g, int land, float w, float ht, double scroll, float lift, float time, float dark) {
+        if (land == GHOST) {
+            nether.motes(g, w, ht, scroll, lift, dark);
+            return;
+        }
         gloom = dark;
         cast(land, 1, 1, 1);
         boolean snow = land == PALACE;

@@ -21,6 +21,8 @@ final class Road {
         float press, pressV;
         /** 塌的那种：挨了踩多久、往下掉了多少 */
         float worn = -1, drop, dropV;
+        /** 惊桥上注定要塌的那几块：主角还差几秒跑到就往下掉；大于零的从来站不住人，只是看着还在 */
+        float fuse;
         /** 会动的台子：动法、轴心、半宽、幅度、角速度、相位、吊绳多长、走了多久、这一步挪了多少 */
         int move;
         float bx, by, half, amp, rate, phase, arm, clock, dx, dy;
@@ -123,6 +125,7 @@ final class Road {
         for (int i = 0; i < RINGS; i++) loops[i] = new Loop();
         for (int i = 0; i < ROOFS; i++) roofs[i] = new Roof();
         for (int i = 0; i < PATCHES; i++) patches[i] = new Patch();
+        for (int i = 0; i < streams.length; i++) streams[i] = new Stream();
     }
 
     Loop loop(float px, float py, float len) {
@@ -173,6 +176,7 @@ final class Road {
         for (Loop q : loops) q.live = false;
         for (Roof q : roofs) q.live = false;
         for (Patch q : patches) q.live = false;
+        for (Stream q : streams) q.live = false;
     }
 
     /** x 处路面上的草皮该清掉几成：铺了瓦、架了板的地方不长草，两头渐变 */
@@ -219,7 +223,7 @@ final class Road {
         s.kind = kind;
         s.n = 0;
         s.seed = seed;
-        s.press = s.pressV = s.drop = s.dropV = 0;
+        s.press = s.pressV = s.drop = s.dropV = s.fuse = 0;
         s.worn = -1;
         s.joined = s.joins = false;
         s.move = STILL;
@@ -349,6 +353,7 @@ final class Road {
         for (Gust g : gusts) if (g.x1 < left) g.live = false;
         for (Loop q : loops) if (q.x < left) q.live = false;
         for (Roof q : roofs) if (q.x1 < left) q.live = false;
+        for (Stream q : streams) if (q.x1 < left) q.live = false;
         for (Patch q : patches) if (q.x1 < left - 600) q.live = false; // 背后的大件比这一段本身宽，晚点收
     }
 
@@ -366,6 +371,10 @@ final class Road {
             g.x1 += dx;
         }
         for (Loop q : loops) q.x += dx;
+        for (Stream q : streams) {
+            q.x0 += dx;
+            q.x1 += dx;
+        }
         for (Roof q : roofs) {
             q.x0 += dx;
             q.x1 += dx;
@@ -377,6 +386,40 @@ final class Road {
     }
 
     static final float HOLD = 0.34f;
+
+    /** 疾风带：脚踩在里头就被风推着越跑越快 */
+    static final class Stream {
+        float x0, x1;
+        boolean live;
+    }
+
+    final Stream[] streams = new Stream[6];
+    private int nextStream;
+
+    void stream(float x0, float x1) {
+        Stream q = streams[nextStream];
+        nextStream = (nextStream + 1) % streams.length;
+        q.x0 = x0;
+        q.x1 = x1;
+        q.live = true;
+    }
+
+    boolean rushing(float x) {
+        for (Stream q : streams) if (q.live && x > q.x0 && x < q.x1) return true;
+        return false;
+    }
+
+    /** 主角跑到 hx：惊桥上该塌的塌。@return 这一步又塌了几块 */
+    int quake(float hx, float pace) {
+        int n = 0;
+        for (int i = 0; i < size; i++) {
+            Slab s = get(i);
+            if (s.fuse <= 0 || s.worn >= 0 || s.x0 - hx > s.fuse * pace) continue;
+            s.worn = HOLD - 0.16f; // 抖一下就往下掉
+            n++;
+        }
+        return n;
+    }
 
     void step(float dt) {
         boolean moved = false;
@@ -422,7 +465,7 @@ final class Road {
         for (int i = 0; i < size; i++) {
             Slab s = get(i);
             if (s.x0 > x) break;
-            if (s.x1 < x || s.drop > 60) continue;
+            if (s.x1 < x || s.drop > 60 || s.fuse > 0) continue;
             float g = s.at(x);
             if (g <= y && g > top) {
                 top = g;

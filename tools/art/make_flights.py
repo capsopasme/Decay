@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""飞行道具：御剑的墨、墨龙、大雁、云鲲。用法: ART=原图目录 python3 tools/art/make_flights.py
+"""飞行道具：御剑的墨、墨龙、羽毛、云海的浪。云鲲另在 make_kun.py，走笔另在 make_brush.py，
+这两样的坐标接在 FlightArt 末尾，重跑这个脚本之后要把它们抄回去。用法: ART=原图目录 python3 tools/art/make_flights.py
 原图（不入库）：fly_ink fly_dragon fly_goose fly_kun .png；产物：assets/art/f_ink f_beast .webp 和 game/FlightArt.java"""
 import numpy as np, cv2
 from sheets import *
@@ -86,42 +87,8 @@ def sheet_beast():
     s.add('MANE0', cut(d, (1066, 50, 1345, 380))[:, ::-1], (258.0, 190.0), 0.5, 0.5 / 0.5)
     s.add('MANE1', cut(d, (1388, 50, 1648, 364))[:, ::-1], (238.0, 100.0), 0.5, 0.5 / 0.5)
     g = white(load('fly_goose'), 244, holes=40)
-    body = cut(g, (20, 95, 725, 268))
-    x, y = 610, 28                                    # 白脸颊压暗些，不然像张贴纸
-    r = np.hypot(np.mgrid[0:body.shape[0], 0:body.shape[1]][1] - 628, (np.mgrid[0:body.shape[0], 0:body.shape[1]][0] - 42) * 1.2)
-    k = np.clip((40 - r) / 14, 0, 1)[..., None] * np.clip((body[..., :3].mean(-1, keepdims=True) - 120) / 60, 0, 1)
-    body[..., :3] *= 1 - 0.34 * k
-    s.add('GOOSE', body, (400.0, 62.0), 0.56, 0.42 / 0.56)
-    s.add('WING0', cut(g, (1252, 40, 1658, 222))[:, ::-1], (382.0, 74.0), 0.6, 0.5 / 0.6)
-    s.add('WING1', cut(g, (744, 20, 1252, 250))[:, ::-1], (458.0, 84.0), 0.56, 0.42 / 0.56)
-    s.add('FAN', cut(g, (56, 314, 312, 442)), (128.0, 12.0), 0.5, 0.42 / 0.5)
     for i, b in enumerate(((370, 316, 456, 476), (480, 256, 574, 464), (634, 288, 702, 474))):
         s.add('PLUME%d' % i, cut(g, b), (0.5, 0.5), 0.36)
-    w = white(load('fly_kun'), 246, holes=10, guard=((160, 330, 130), (330, 360, 90), (560, 350, 80), (860, 320, 200), (1060, 300, 110)))
-    f, m, t = cut(w, (20, 18, 648, 424), pad=0), cut(w, (656, 140, 1162, 380), pad=0), cut(w, (1172, 38, 1660, 380), pad=0)
-    L = np.zeros((420, 1640, 4), np.float32)
-
-    def lay(im, x, y):
-        a = im[..., 3:] / 255
-        r = L[y:y + im.shape[0], x:x + im.shape[1]]
-        na = a + r[..., 3:] / 255 * (1 - a)
-        r[..., :3] = (im[..., :3] * a + r[..., :3] * r[..., 3:] / 255 * (1 - a)) / np.maximum(na, 1e-3)
-        r[..., 3:] = na * 255
-    def fade(im, n=34):                               # 右边那道切口化开，接缝和描边就都看不见了
-        a = (im[..., 3] > 40).astype(np.uint8)
-        last = np.where(a.any(1), a.shape[1] - 1 - a[:, ::-1].argmax(1), 0).astype(np.float32)
-        last = np.where((last > a.shape[1] - 60) & (np.arange(a.shape[0]) < 366), last, a.shape[1] + 200)
-        x = np.arange(a.shape[1])[None]
-        im = im.copy()
-        im[..., 3] *= np.clip((last[:, None] - 5 - x) / n, 0, 1) ** 1.2
-        return im
-    f, m = fade(f), fade(m)
-    lay(t, 1172 - 20 - 102 - 104, 38 - 18 - 7)
-    lay(m, 656 - 20 - 102, 140 - 18)
-    lay(f, 0, 0)
-    L = trim(L)[0][:, ::-1]
-    print('kun', L.shape)
-    s.add('KUN', L, (L.shape[1] - 330.0, 235.0), 0.9, 0.62 / 0.9)
     wv = white(load('fly_kun'), 250)
     for i, b in enumerate(((38, 680, 370, 885), (378, 695, 716, 878), (730, 706, 968, 850))):
         s.add('WAVE%d' % i, cut(wv, b), (0.5, 0.72), 0.8, 1.0)

@@ -4,7 +4,7 @@ package io.github.capsopasme.decay.game;
  * 自己操控的五样飞行道具，手感各不相同（坐骑是它带着你飞，这五样是你自己飞）：
  * 鹤翼，半空里想扇几下扇几下；御剑，墨气聚成一口剑，上划下划换三层高低，换一层剑就散了重聚；
  * 墨龙，手指拖到多高龙头就游到多高，吃光屑身子越来越长，扫着什么碎什么；
- * 踏雁，从一只雁背跃到下一只，踩着拍子点就跃得更远，连着踩准越跳越快；云鲲，按住潜进云海蓄势，松手一跃而起，潜得越久跃得越高。
+ * 走笔，手指按在多高墨就画到多高，踏着自己画的墨滑、松手飞出去（{@link Inkway}）；云鲲，按住潜进云海蓄势，松手一跃而起，潜得越久跃得越高。
  * 起飞以后前头的天上摆一路光屑，照着各自的飞法去吃。画在 {@link Beasts} 里（鹤翼在这儿）。
  */
 final class Soar {
@@ -16,7 +16,7 @@ final class Soar {
 
     final Skim game;
     private final Beasts beasts;
-    /** Loot.CRANE / SWORD / DRAGON / GOOSE / KUN；没有是 -1 */
+    /** Loot.CRANE / SWORD / DRAGON / BRUSH / KUN；没有是 -1 */
     int kind = -1;
     float t, span;
     float base;
@@ -46,17 +46,10 @@ final class Soar {
     float aim, length, gulp;
     private float bite;
 
-    // ---- 踏雁
-    /** 正在跃（0）还是踩在雁背上（1）；这一段演了多久、要演多久；踩准了几回 */
-    int perch;
-    float leapT, leapSpan, fromX, fromY, toX, toY, arch;
-    int combo;
-    private float tapped = 9;
-    /** 上一下踩得怎样：1 准 -1 没踩；过了多久 */
-    int judged;
-    float judgedAge = 9;
-    /** 刚蹬开的那只，往后落下去 */
-    float leftX, leftY, leftT = 9;
+    // ---- 走笔
+    final Inkway way;
+    /** 笔收起来多久了：画过的墨还要在那儿淡一会儿 */
+    float gone = 9;
 
     // ---- 云鲲
     /** 云海的面（世界高度）；鲲背；蓄了几成；按着没有 */
@@ -67,6 +60,7 @@ final class Soar {
     Soar(Skim game, Assets.Loader loader) {
         this.game = game;
         beasts = new Beasts(this, loader);
+        way = new Inkway(this, loader);
         java.util.Arrays.fill(ghostT, 9);
     }
 
@@ -84,7 +78,8 @@ final class Soar {
         kind = -1;
         for (int i = 0; i < BITS; i++) bt[i] = bl[i] = 0;
         java.util.Arrays.fill(ghostT, 9);
-        leftT = 9;
+        way.clear();
+        gone = 9;
         breach = 9;
     }
 
@@ -116,7 +111,7 @@ final class Soar {
             h.aero = Runner.CRANE;
             h.aeroTop = base + CEIL;
             h.fling(1100, false);
-        } else h.board(k == Loot.GOOSE ? Runner.OPEN : Runner.SURF);
+        } else h.board(Runner.SURF);
         if (k == Loot.SWORD) {
             lane = 1;
             formed = 0;
@@ -124,18 +119,15 @@ final class Soar {
             aim = 260;
             length = 620;
             gulp = 0;
-        } else if (k == Loot.GOOSE) {
-            combo = 0;
-            perch = 0;
-            tapped = 9;
-            judgedAge = 9;
-            plan(0.62f, 190);
+        } else if (k == Loot.BRUSH) {
+            way.begin(aloft);
+            gone = 0;
         } else if (k == Loot.KUN) {
-            sea = base + 150;
+            sea = base + SURFACE;
             vy = aloft ? 200 : 760;
             charge = 0;
             diving = under = false;
-            breach = 9;
+            breach = spout = 9;
         }
         game.slow(0.3f, 0.3f);
         game.lens.rush(0.07f);
@@ -145,7 +137,7 @@ final class Soar {
         game.jolt(0.35f, 2);
         game.surge(1, -80, -420);
         for (int i = 0; i < 22; i++) {
-            if (k == Loot.CRANE || k == Loot.GOOSE) feather(h.x + rng.range(-60, 60), h.y + rng.range(20, 150), rng.range(-420, 420), rng.range(-200, 520));
+            if (k == Loot.CRANE) feather(h.x + rng.range(-60, 60), h.y + rng.range(20, 150), rng.range(-420, 420), rng.range(-200, 520));
             else spark(h.x + rng.range(-160, 160), h.y + rng.range(-30, 90), rng.range(-420, 420), rng.range(-200, 420), rng.range(3, 6), rng.range(0.4f, 0.8f));
         }
     }
@@ -167,17 +159,12 @@ final class Soar {
             game.lens.rush(0.025f);
             for (int i = 0; i < 9; i++) spark(game.hero.x + rng.range(-180, 160), game.hero.y + rng.range(-16, 12), rng.range(-420, -80), -d * rng.range(60, 320), rng.range(3, 6), 0.5f);
         } else if (kind == Loot.DRAGON) aim = M.clamp(aim + 150 * d, 60, 540);
-        else if (kind == Loot.GOOSE) tap();
+        else if (kind == Loot.BRUSH) way.nudge(d);
     }
 
     /** 手指竖着拖了多少（墨龙） */
     void drag(float dy) {
         aim = M.clamp(aim - dy * 1.9f, 60, 540);
-    }
-
-    /** 点了一下（踏雁） */
-    void tap() {
-        tapped = 0;
     }
 
     /** 吃着一粒光屑 */
@@ -215,7 +202,7 @@ final class Soar {
         float oy = h.y, high = Road.NONE;
         for (float a = 40; a <= 460; a += 70) high = Math.max(high, game.road.hill(h.x + a)); // 看着前头：坡起来了先抬头
         if (high > Road.NONE) base = M.approach(base, high, high > base ? 7 : 1.5f, dt);
-        float ease = M.smooth(0.05f, 0.7f, t) * M.smooth(0, 0.7f, span - t), fast = kind == Loot.SWORD ? 0.32f : kind == Loot.DRAGON ? 0.24f : kind == Loot.KUN ? 0.20f + (under ? 0.10f : 0) : 0.10f + 0.10f * Math.min(6, combo);
+        float ease = M.smooth(0.05f, 0.7f, t) * M.smooth(0, 0.7f, span - t), fast = kind == Loot.SWORD ? 0.32f : kind == Loot.DRAGON ? 0.24f : kind == Loot.KUN ? 0.20f + (under ? 0.10f : 0) : way.swift();
         swift = M.approach(swift, 1 + fast * ease, 6, dt); // 起步、收势都匀着来
         float x = h.x + h.pace * swift * dt, y;
         if (kind == Loot.SWORD) {
@@ -226,7 +213,7 @@ final class Soar {
             y = M.approach(oy, roofs(x, base + aim + 12 * M.sin(t * 2.6f), aim > 300), 6.5f, dt);
             gulp = Math.max(0, gulp - dt * 3);
             sweep(dt);
-        } else if (kind == Loot.GOOSE) y = geese(dt, x);
+        } else if (kind == Loot.BRUSH) y = way.move(dt, x, oy);
         else y = whale(dt, x, oy);
         h.vx = (x - h.x) / dt;
         h.vy = (y - oy) / dt;
@@ -234,13 +221,14 @@ final class Soar {
         h.y = y;
         h.guard = Math.max(h.guard, 0.6f);
         boolean carve = kind == Loot.SWORD ? Math.abs(base + LANE[lane] - y) > 24 : kind == Loot.DRAGON ? Math.abs(h.vy) > 260 : kind == Loot.KUN && diving;
-        h.stance = kind == Loot.GOOSE ? perch == 1 ? Runner.CARVE : Runner.OPEN : kind == Loot.KUN && !under && h.vy > 260 ? Runner.OPEN : carve ? Runner.CARVE : Runner.SURF;
-        h.pitch = kind == Loot.GOOSE ? perch == 0 ? 6 - 16 * leapT / leapSpan : 4 : -M.clamp((float) Math.toDegrees(Math.atan2(h.vy, h.vx)), -30, 30) * 0.8f;
+        h.stance = kind == Loot.KUN && !under && h.vy > 260 ? Runner.OPEN : carve ? Runner.CARVE : Runner.SURF;
+        h.pitch = -M.clamp((float) Math.toDegrees(Math.atan2(h.vy, h.vx)), -30, 30) * 0.8f;
         h.stiff = 14;
+        if (kind == Loot.BRUSH) way.pose(h, dt);
     }
 
     /** 甬道顶上那块石头：矮的从底下钻，高的从上头过 */
-    private float roofs(float x, float want, boolean over) {
+    float roofs(float x, float want, boolean over) {
         for (Road.Roof q : game.road.roofs) {
             if (!q.live || x + 420 < q.x0 || x - 80 > q.x1) continue;
             if (want + Runner.TALL > q.under && want < q.top + 20) want = over ? q.top + 40 : q.under - Runner.TALL - 14;
@@ -312,81 +300,17 @@ final class Soar {
         }
     }
 
-    // ---- 踏雁
-
-    /** 往下一只雁背跃：多久到、拱多高 */
-    private void plan(float seconds, float lift) {
-        Runner h = game.hero;
-        perch = 0;
-        leapT = 0;
-        leapSpan = seconds;
-        fromX = h.x;
-        fromY = h.y;
-        toX = h.x + h.pace * swift * seconds;
-        toY = base + 190 + 150 * rng.next();
-        arch = lift;
-        for (int i = 1; i <= 5; i++) { // 这一跃的弧上摆几粒
-            float u = i / 6f;
-            if (t < span - 1.2f) game.loot(Loot.GLINT, M.lerp(fromX, toX, u), M.lerp(fromY, toY, u) + arch * 4 * u * (1 - u) + 50);
-        }
-    }
-
-    static final float EARLY = 0.08f, LATE = 0.30f, HOP = 0.46f;
-
-    private float geese(float dt, float x) {
-        tapped += dt;
-        judgedAge += dt;
-        leapT += dt;
-        leftT += dt;
-        toX = Math.max(toX, x); // 跑得比算的快也不倒着落
-        if (perch == 0) {
-            float u = Math.min(1, leapT / leapSpan), y = M.lerp(fromY, toY, u) + arch * 4 * u * (1 - u);
-            if (u >= 1) {
-                perch = 1;
-                leapT = 0;
-                game.tune.play(Cue.TICK, 1);
-                game.jolt(0.12f, 1);
-                for (int i = 0; i < 5; i++) feather(x + rng.range(-50, 50), toY + rng.range(-20, 20), rng.range(-260, 60), rng.range(-220, 60));
-                if (tapped < EARLY) return leap(x, true); // 落下来的那一瞬点的，也算准
-            }
-            return y;
-        }
-        float dip = 30 * M.sin(Math.min(1, leapT / 0.30f) * M.PI);
-        if (game.auto && leapT > 0.16f + 0.05f * M.hash((int) (t * 7))) tapped = 0;
-        if (tapped < dt * 1.5f && leapT > 0.02f) return leap(x, leapT < LATE);
-        if (leapT > HOP) return leap(x, false);
-        return toY - dip;
-    }
-
-    private float leap(float x, boolean sharp) {
-        Runner h = game.hero;
-        leftX = x;
-        leftY = toY - 40;
-        leftT = 0;
-        combo = sharp ? combo + 1 : 0;
-        judged = sharp ? 1 : -1;
-        judgedAge = 0;
-        tapped = 9;
-        if (sharp) {
-            game.tune.play(Cue.GLINT, 4 + Math.min(10, combo * 2));
-            game.bonus += 2 * combo;
-            game.motes.ring(x, toY + 6, 150 + 14 * combo, 0.4f, 6, h.vx * 0.4f, 0xD0FFF0C8);
-            if (combo >= 4) game.lens.rush(0.03f);
-        } else game.tune.play(Cue.JUMP, 0);
-        h.x = x;
-        float y = h.y;
-        plan(sharp ? 0.78f : 0.60f, sharp ? 250 : 150);
-        fromY = y;
-        return y;
-    }
-
     // ---- 云鲲
 
-    static final float DEEP = 128;
+    /** 鲲背平时离路面多高；最深潜下去多少 */
+    static final float SURFACE = 236, DEEP = 206;
+    /** 喷水：从出水那一下算起 */
+    float spout = 9;
 
     private float whale(float dt, float x, float oy) {
-        sea = M.approach(sea, base + 150, 4, dt);
+        sea = M.approach(sea, base + SURFACE, 4, dt);
         breach += dt;
+        spout += dt;
         diving = game.auto ? (t % 2.6f) < 1.15f && t > 0.8f : game.touching() || game.hero.holding;
         float y = oy, a;
         if (y < sea) {
@@ -412,6 +336,7 @@ final class Soar {
         under = y < sea - 8;
         if (was != under && Math.abs(vy) > 240) { // 出水、入水：浪掀起来，近处的都打散
             breach = 0;
+            if (!under) spout = 0;
             game.tune.play(under ? Cue.SLAM : Cue.SHOCK, 0);
             game.jolt(0.45f, 2);
             for (int i = 0; i < 26; i++) spark(x + rng.range(-260, 420), sea + rng.range(-20, 20), rng.range(-260, 420), rng.range(200, 900), rng.range(4, 9), rng.range(0.5f, 1.0f));
@@ -428,10 +353,12 @@ final class Soar {
         for (int i = 0; i < PAST; i++) px[i] += dx;
         for (int i = 0; i < BITS; i++) bx[i] += dx;
         for (int i = 0; i < GHOSTS; i++) ghostX[i] += dx;
-        fromX += dx;
-        toX += dx;
-        leftX += dx;
+        way.shift(dx);
         nextLight += dx;
+    }
+
+    private boolean knackIdle() {
+        return game.knack.rite < 0;
     }
 
     private boolean roadAhead() {
@@ -456,7 +383,7 @@ final class Soar {
             nextGhost = (nextGhost + 1) % GHOSTS;
         }
         for (int i = 0; i < 26; i++) {
-            if (was == Loot.CRANE || was == Loot.GOOSE) feather(h.x + rng.range(-90, 40), h.y + rng.range(20, 170), rng.range(-260, 260), rng.range(-120, 420));
+            if (was == Loot.CRANE) feather(h.x + rng.range(-90, 40), h.y + rng.range(20, 170), rng.range(-260, 260), rng.range(-120, 420));
             else spark(h.x + rng.range(-240, 190), h.y - 6, rng.range(-300, 420), rng.range(-380, 320), rng.range(3, 7), 0.7f);
         }
         game.tune.play(Cue.ALIGHT, 0);
@@ -476,6 +403,8 @@ final class Soar {
         }
         for (int i = 0; i < GHOSTS; i++) ghostT[i] += dt;
         beasts.step(dt);
+        way.step(dt);
+        if (kind != Loot.BRUSH) gone += dt;
         if (kind < 0) return;
         Runner h = game.hero;
         if (h.state == Runner.DEAD || game.ride.kind >= 0 || driven() && h.state != Runner.RIDE) {
@@ -498,6 +427,7 @@ final class Soar {
             if (g > Road.NONE) base = M.approach(base, g, 2.4f, dt);
             h.aeroTop = base + CEIL;
         } else if (kind == Loot.SWORD && rng.next() < 0.6f) spark(h.x - 150 + rng.range(-60, 60), h.y - 6 + rng.range(-12, 10), rng.range(-420, -160), rng.range(-60, 90), rng.range(2, 5), 0.5f);
+        if (kind == Loot.BRUSH && knackIdle()) way.live(dt);
         lights();
         boolean over = t > span && !(kind == Loot.KUN && under);
         if (over && (roadAhead() || h.grounded && !driven())) drop(true);
@@ -510,7 +440,7 @@ final class Soar {
 
     /** 前头的天上摆光屑：鹤翼是一个接一个的弧，御剑是三层里换着走，墨龙是一道蜿蜒的长线，云鲲是海面上一起一落 */
     private void lights() {
-        if (kind == Loot.GOOSE) return; // 踏雁的摆在每一跃的弧上
+        if (kind == Loot.BRUSH) return; // 走笔的摆在描红上
         Runner h = game.hero;
         float end = h.x + h.pace * Math.max(0, span - t - 0.8f) * 1.2f;
         while (nextLight < Math.min(h.x + 1900, end + 300)) {
@@ -524,7 +454,7 @@ final class Soar {
                 float u = at / 560, k = (float) Math.floor(u);
                 y = floor + 130 + 110 * M.hash((int) k * 7 + 3) + 220 * M.sin(M.PI * (u - k));
             } else if (kind == Loot.DRAGON) y = floor + 290 + 170 * M.sin(at * M.TAU / 1700) + 50 * M.sin(at * M.TAU / 610);
-            else if (kind == Loot.KUN) y = floor + 190 + 300 * Math.max(0, M.sin(at * M.TAU / 2200));
+            else if (kind == Loot.KUN) y = floor + 250 + 330 * Math.max(0, M.sin(at * M.TAU / 2200));
             else y = floor + LANE[(int) (M.hash((int) Math.floor(at / 814) * 13 + 5) * 3) % 3] + 46;
             game.loot(Loot.GLINT, at, y);
         }
@@ -536,6 +466,11 @@ final class Soar {
 
     private void spark(float x, float y, float u, float v, float s, float life) {
         bit(x, y, u, v, s, life);
+    }
+
+    /** 溅一滴墨 */
+    void drop(float x, float y, float u, float v) {
+        bit(x, y, u, v, rng.range(3, 8), rng.range(0.4f, 0.8f));
     }
 
     private void bit(float x, float y, float u, float v, float s, float life) {
@@ -567,7 +502,8 @@ final class Soar {
     /** 人身后的那一层 */
     void behind(Gfx g, View v) {
         beasts.remains(g, v);
-        if (kind < 0) return;
+        if (kind == Loot.BRUSH || gone < 1) way.behind(g, v, kind == Loot.BRUSH ? fade() : 1);
+        if (kind < 0 || kind == Loot.BRUSH) return;
         if (kind == Loot.CRANE) {
             game.decor.light();
             wings(g, v.sx(game.hero.x, 0), v.sy(game.hero.y, 0), fade());
@@ -581,13 +517,19 @@ final class Soar {
         if (kind == Loot.CRANE) { // 近的那只翅膀压在大氅上头，不然全给挡住了
             d.light();
             wing(g, v.sx(h.x, 0) - 16, v.sy(h.y, 0) - 84, strokeNow, openNow, 1, fade(), false);
-        } else if (kind >= 0) beasts.front(g, v, fade());
+        } else if (kind == Loot.BRUSH) way.front(g, v, fade());
+        else if (kind >= 0) beasts.front(g, v, fade());
         beasts.bits(g, v, bx, by, bu, bv, bt, bl, bs, kind);
     }
 
     /** 路上等着人捡的那一件 */
     void token(Gfx g, int kind, float x, float y, float k, float time) {
         g.glow(x, y, 104, 0x7A0A0820, false);
+        if (kind == Loot.BRUSH) {
+            beasts.ring(g, x, y, k, time);
+            way.token(g, x + 6, y, k * 1.25f, time);
+            return;
+        }
         if (kind != Loot.CRANE) {
             beasts.token(g, kind, x, y, k, time);
             return;

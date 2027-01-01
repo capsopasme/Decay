@@ -2,7 +2,7 @@ name: Build APK
 
 on:
   push:
-    branches: [skim]
+    branches: [skim, feat/skim-opt-and-3d-ripple]
     tags: ['skim-v*']
   pull_request:
   workflow_dispatch:
@@ -35,6 +35,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/sim"
           javac -encoding UTF-8 -d "$RUNNER_TEMP/sim" app/src/main/java/io/github/capsopasme/decay/game/*.java tools/sim/*.java
           java -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8 -cp "$RUNNER_TEMP/sim" io.github.capsopasme.decay.game.SkimSim 12 180
+          java -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8 -cp "$RUNNER_TEMP/sim" io.github.capsopasme.decay.game.LadderSim 3
           java -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8 -cp "$RUNNER_TEMP/sim" io.github.capsopasme.decay.game.DuelSim 8 1
 
       - uses: gradle/actions/setup-gradle@v4

@@ -639,6 +639,7 @@ final class Runner {
             feet.loadX = x;
             feet.loaded = true;
         }
+        if (feet.kind == Road.HILL && road.rushing(x)) boost = Math.min(430, boost + 1500 * (x - px) / Math.max(200, vx)); // 疾风带推着跑
         float g = feet.at(x), now = feet.slope(x) * vx;
         if (!crouching && state != REEL && state != DEAD && state != SLIDE && road.windy(x, g + 20) != null) { // 跑进风口，脚就离了地
             y = g + 4;
@@ -690,7 +691,7 @@ final class Runner {
         for (int i = 0; i < road.size; i++) {
             Road.Slab s = road.get(i);
             if (s.x0 > x) break;
-            if (s.x1 < x || s.drop > 40) continue;
+            if (s.x1 < x || s.drop > 40 || s.fuse > 0) continue;
             float g = s.at(x), before = s.at(Math.max(px, s.x0));
             if (y > g) continue;
             if (px >= s.x0 && py >= before - 8 && vy <= s.slope(x) * vx + 40 || s.solid() && g - y < 46) {

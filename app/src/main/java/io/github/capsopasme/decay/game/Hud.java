@@ -31,7 +31,7 @@ final class Hud {
 
     void begin(boolean learned) {
         teach = !learned;
-        hurt = heal = nameAge = warnAge = flyAge = 9;
+        hurt = heal = nameAge = warnAge = flyAge = subAge = chainAge = chaseAge = 9;
         shownScore = 0;
         menu.clear();
     }
@@ -128,6 +128,9 @@ final class Hud {
         hurt += dt;
         heal += dt;
         nameAge += dt;
+        subAge += dt;
+        chainAge += dt;
+        chaseAge += dt;
         warnAge += dt;
         flyAge += dt;
         menu.step(dt);
@@ -206,11 +209,26 @@ final class Hud {
         nameAge = 0;
     }
 
-    /** 风又紧了一档 */
-    void gale(String s) {
+    /** 又上了一重：报名字，底下一行小字说这一重多了什么 */
+    void tier(String s, String hint) {
         name = s;
         nameHue = 0xFF7FD8FF;
         nameAge = 0;
+        sub = hint;
+        subAge = 0;
+    }
+
+    private String sub = "";
+    private float subAge = 9;
+    /** 连过又满十道、身后追来了晶浪：各过了多久 */
+    private float chainAge = 9, chaseAge = 9;
+
+    void chained() {
+        chainAge = 0;
+    }
+
+    void chase() {
+        chaseAge = 0;
     }
 
     void place(String s) {
@@ -290,7 +308,16 @@ final class Hud {
         breath(m, l - 14);
         m.end();
         if (game.bossMode) timer(g, m, l);
-        else text(g, num(0, (int) shownScore), l + slots * HEART_GAP + 8, 68, 40, 0xF2FFFFFF, Gfx.LEFT);
+        else {
+            float sx = l + slots * HEART_GAP + 8;
+            text(g, num(0, (int) shownScore), sx, 68, 40, 0xF2FFFFFF, Gfx.LEFT);
+            if (game.tier > 0) text(g, Ordeal.name(game.tier), sx, 100, 22, 0xC0A8E4FF, Gfx.LEFT); // 第几重
+            if (game.chain > 4) { // 一下没挨，连着过了几道
+                float k = chainAge < 0.5f ? 1 + 0.35f * (1 - chainAge / 0.5f) : 1;
+                text(g, num(1, game.chain), sx + 92 + (game.tier > 8 ? 44 : 0), 101, 25 * k, M.mix(0xFFFFE6A0, 0xFFFFFFFF, chainAge < 0.5f ? 1 - chainAge / 0.5f : 0), Gfx.LEFT);
+                text(g, "连过", sx + 52 + (game.tier > 8 ? 44 : 0), 100, 18, 0xB0FFE6A0, Gfx.LEFT);
+            }
+        }
         // 暂停
         float px = game.pauseX();
         m.begin(g);
@@ -309,6 +336,19 @@ final class Hud {
             float half = (60 + name.length() * 24) * M.smooth(0, 0.35f, nameAge);
             m.line(w / 2, y + 24, w / 2 - half, y + 24, 2.4f, 0.4f, M.alpha(nameHue, a), nameHue & 0xFFFFFF);
             m.line(w / 2, y + 24, w / 2 + half, y + 24, 2.4f, 0.4f, M.alpha(nameHue, a), nameHue & 0xFFFFFF);
+            m.end();
+        }
+        if (subAge < 3.4f && !game.titan.live) { // 这一重多了什么，一句话
+            float a = M.smooth(0.25f, 0.55f, subAge) * M.smooth(3.4f, 2.8f, subAge);
+            if (sub.length() > 0) {
+                veil(g, m, w / 2, 256, 60 + sub.length() * 15, 26, 0.5f * a);
+                text(g, sub, w / 2, 266, 27, M.alpha(0xFFDDF4FF, a), Gfx.CENTER);
+            }
+        }
+        if (chaseAge < 1.1f) { // 身后有东西追上来了：左边一沿发红
+            float a = (0.35f + 0.25f * M.sin(chaseAge * 24)) * M.smooth(1.1f, 0.7f, chaseAge);
+            m.begin(g);
+            m.quad(0, 0, 130, 0, 130, h, 0, h, M.alpha(0xFFE0203A, a), 0x00E0203A, 0x00E0203A, M.alpha(0xFFE0203A, a));
             m.end();
         }
         warnings(g, m);
@@ -405,7 +445,7 @@ final class Hud {
         }
     }
 
-    private static final String[] HOW = {"半空里上划就扇一下 · 按住平滑", "上划下划换高低 · 剑散了再聚", "拖动手指，龙头跟着走 · 吃光屑身子变长", "落上雁背的那一下点 · 踩准了跃得更远", "按住潜下去蓄势 · 松手一跃而起"};
+    private static final String[] HOW = {"半空里上划就扇一下 · 按住平滑", "上划下划换高低 · 剑散了再聚", "拖动手指，龙头跟着走 · 吃光屑身子变长", "手指按在多高，墨就画到多高 · 松手飞出去，再按再起一笔", "按住潜下去蓄势 · 松手一跃而起"};
 
     /** 一个尖角，朝 deg 度（0 右、90 上） */
     private static void chevron(Mesh m, float x, float y, float deg, float s, float w, int c) {

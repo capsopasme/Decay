@@ -1,18 +1,18 @@
 package io.github.capsopasme.decay.game;
 
 /**
- * 水墨画出来的飞行道具：聚气成形的剑、墨龙、大雁、云鲲。墨在亮处是黑的，到了夜里翻成月白，哪张地图上都看得清。
+ * 水墨画出来的飞行道具：聚气成形的剑、墨龙、云鲲（走笔在 {@link Inkway}）。墨在亮处是黑的，到了夜里翻成月白，哪张地图上都看得清。
  * 怎么飞归 {@link Soar} 管，这儿只管画。
  */
 final class Beasts {
-    private static final int INK = 0, BEAST = 1;
+    private static final int INK = 0, BEAST = 1, KUN = 2;
     private final Soar s;
     private final Puppet p;
     private float clock, white;
 
     Beasts(Soar soar, Assets.Loader l) {
         s = soar;
-        p = new Puppet(l, new String[]{"f_ink", "f_beast"}, new float[][][]{FlightArt.INK, FlightArt.BEAST});
+        p = new Puppet(l, new String[]{"f_ink", "f_beast", "f_kun"}, new float[][][]{FlightArt.INK, FlightArt.BEAST, FlightArt.KUNS});
     }
 
     void step(float dt) {
@@ -20,6 +20,7 @@ final class Beasts {
         float[] c = s.game.scape.tone();
         float lum = 0.30f * c[0] + 0.56f * c[1] + 0.14f * c[2];
         white = M.approach(white, M.smooth(0.50f, 0.40f, lum), 3, dt);
+        s.way.tone(white);
     }
 
     /** 墨色：0 浓墨、1 淡墨；夜里翻成月白 */
@@ -36,7 +37,11 @@ final class Beasts {
 
     /** 活物：浓淡是画好的，夜里描一圈月白的边 */
     private void beast(Gfx g, float x, float y, float a) {
-        on(g, BEAST, x, y, a);
+        beast(g, BEAST, x, y, a);
+    }
+
+    private void beast(Gfx g, int sheet, float x, float y, float a) {
+        on(g, sheet, x, y, a);
         p.rimColor = 0xFFE4ECFF;
         p.rimGain = 0.25f + 1.0f * white;
         p.rimK = 0.9f;
@@ -57,7 +62,7 @@ final class Beasts {
 
     // ---------------------------------------------------------------- 总管
 
-    /** 散在原处的剑、蹬开的雁：道具收了也接着演完 */
+    /** 散在原处的剑：道具收了也接着演完 */
     void remains(Gfx g, View v) {
         for (int i = 0; i < Soar.GHOSTS; i++) if (s.ghostT[i] < 0.62f) melt(g, v.sx(s.ghostX[i], 0), v.sy(s.ghostY[i], 0), s.ghostT[i] / 0.62f);
     }
@@ -72,9 +77,6 @@ final class Beasts {
             case Loot.DRAGON:
                 dragon(g, v, x, y, a);
                 break;
-            case Loot.GOOSE:
-                geese(g, v, x, y, a);
-                break;
             default:
                 clouds(g, v, a, false);
                 whale(g, v, x, y, a);
@@ -86,7 +88,6 @@ final class Beasts {
         Runner h = s.game.hero;
         if (s.kind == Loot.KUN) clouds(g, v, a, true);
         else if (s.kind == Loot.DRAGON) mane(g, v.sx(h.x, 0), v.sy(h.y, 0), a);
-        else if (s.kind == Loot.GOOSE) beatRing(g, v, a);
     }
 
     // ---------------------------------------------------------------- 御剑：聚气为剑
@@ -298,132 +299,65 @@ final class Beasts {
         off();
     }
 
-    // ---------------------------------------------------------------- 踏雁
-
-    private final class Feathers implements Puppet.Warp {
-        float bend;
-
-        @Override
-        public void bend(float[] q) {
-            float w = M.clamp(-q[0] / 330, 0, 1.1f);
-            q[1] += bend * w * w * 150;
-            q[0] += Math.abs(bend) * w * w * 26;
-            q[2] = 1 - 0.10f * w * bend;
-        }
-    }
-
-    private final Feathers feathers = new Feathers();
-
-    /** 一只雁：phase 是扇到哪儿了；stoop 是被踩得一沉 */
-    private void goose(float x, float y, float k, float phase, float tilt, float shade) {
-        float beat = M.sin(phase), lag = M.sin(phase - 0.9f);
-        p.push();
-        p.at(x, y + 9 * k * beat, tilt, k, k);
-        p.push(); // 远的那只翅膀
-        p.at(8, 2, -0.10f - 0.62f * beat, 0.80f, 0.80f * (0.42f + 0.58f * Math.abs(M.cos(phase * 0.5f + 0.4f))));
-        feathers.bend = 0.55f * lag;
-        p.grid(FlightArt.WING0, 8, 4, feathers);
-        p.pop();
-        p.put(FlightArt.GOOSE, shade);
-        p.push();
-        p.at(-6, -4, -0.04f - 0.74f * beat, 1, 1 * (0.50f + 0.50f * Math.abs(M.cos(phase * 0.5f))));
-        feathers.bend = 0.75f * lag;
-        p.grid(FlightArt.WING0, 9, 4, feathers);
-        p.pop();
-        p.pop();
-    }
-
-    private void geese(Gfx g, View v, float x, float y, float a) {
-        beast(g, 0, 0, a * 0.62f);
-        for (int i = 1; i < 8; i++) { // 远处那一行人字
-            int row = (i + 1) / 2, side = i % 2 == 0 ? 1 : -1;
-            goose(x + 420 - row * 128 + 24 * M.sin(s.t * 0.7f), -(v.sy(s.base + 520, 0) - side * row * 34 + 8 * M.sin(s.t * 1.3f + i)), 0.34f, s.t * 8.6f + i * 1.1f, 0.03f, 0.9f);
-        }
-        off();
-        float gx, gy, tilt = 0.03f;
-        if (s.perch == 1) {
-            gx = x - 4;
-            gy = y + 34;
-            tilt = -0.14f * M.sin(Math.min(1, s.leapT / 0.3f) * M.PI);
-        } else { // 还在半空：下一只正从前头飞来接
-            float left = s.leapSpan - s.leapT;
-            gx = v.sx(s.toX, 0) + 330 * left;
-            gy = v.sy(s.toY, 0) + 34 + 120 * left * left;
-        }
-        float nx = gx + 640, ny = v.sy(s.base + 300, 0) - 40 * M.sin(s.t * 0.9f); // 再下一只
-        bed(g, gx, gy, 230, 1.5f * a);
-        bed(g, nx, ny, 200, 1.2f * a);
-        beast(g, 0, 0, a);
-        if (s.leftT < 0.9f) { // 刚蹬开的那只，沉下去再自己飞起来
-            float u = s.leftT / 0.9f;
-            p.alpha = a * (1 - u * u);
-            goose(v.sx(s.leftX - 240 * u, 0), -v.sy(s.leftY - 90 * M.sin(u * 2.4f), 0), 1, s.t * 10, -0.30f * M.sin(u * M.PI), 1);
-            p.end();
-            p.alpha = a;
-        }
-        goose(gx, -gy, 1.06f, s.t * (s.perch == 1 ? 13 : 9), tilt, 1);
-        p.alpha = 0.92f * a;
-        goose(nx, -ny, 0.9f, s.t * 9 + 2, 0.02f, 1);
-        off();
-    }
-
-    /** 雁背上一圈墨：收到底的那一下点，就是踩准了 */
-    private void beatRing(Gfx g, View v, float a) {
-        Runner h = s.game.hero;
-        float cx, cy, u;
-        if (s.perch == 0) {
-            u = M.clamp((s.leapSpan - s.leapT) / 0.42f, 0, 1);
-            cx = v.sx(s.toX, 0);
-            cy = v.sy(s.toY, 0) + 8;
-        } else {
-            u = 0;
-            cx = v.sx(h.x, 0);
-            cy = v.sy(h.y, 0) + 8;
-        }
-        if (u < 1 && s.span - s.t > 0.6f) {
-            boolean now = s.perch == 1 && s.leapT < Soar.LATE;
-            float k = (1.15f + 1.5f * u) * 0.62f, q = s.perch == 1 ? now ? 1 : 0.35f : 1 - u;
-            on(g, INK, cx, cy, a * q);
-            if (now) p.wash = 0xFFFFD27A;
-            p.at(0, 0, 0, k, k * 0.42f);
-            p.at(0, 0, -s.t * 2.2f);
-            p.put(FlightArt.RING);
-            off();
-            if (now) g.glow(cx, cy, 150, M.alpha(0xFFFFD27A, 0.45f * a), true);
-        }
-        if (s.judged > 0 && s.judgedAge < 0.7f) {
-            float t = s.judgedAge, q = M.smooth(0, 0.08f, t) * M.smooth(0.7f, 0.4f, t);
-            String word = s.combo < 2 ? "踏准" : "踏准 ×" + s.combo;
-            float tx = v.sx(h.x, 0) + 10, ty = v.sy(h.y + 190 + 30 * t, 0);
-            g.text(word, tx + 2, ty + 2, 42, M.alpha(0xB0100C1C, q), Gfx.CENTER);
-            g.text(word, tx, ty, 42, M.alpha(0xFFFFE8B0, q), Gfx.CENTER);
-        }
-    }
-
     // ---------------------------------------------------------------- 云鲲
 
+    /** 身子后半截随着尾巴一起上下；转轴在身子正中 */
     private final class Swim implements Puppet.Warp {
-        float wave, lean;
+        float wave, lean, puff;
+
+        float sink(float x) {
+            float w = M.clamp(-(x + 40) / 420, 0, 1.2f);
+            return 62 * w * w * M.sin(wave - w * 1.5f) - 84 * w * w * lean;
+        }
 
         @Override
         public void bend(float[] q) {
-            float w = M.clamp(-(q[0] - 40) / 900, -0.4f, 1), k = w * Math.abs(w);
-            q[1] += 74 * k * M.sin(wave - w * 2.6f) - 90 * k * lean;
-            q[0] += 10 * k * M.cos(wave - w * 2.6f);
+            float w = M.clamp(-(q[0] + 40) / 420, 0, 1.2f);
+            q[1] += sink(q[0]);
+            q[1] *= 1 + puff * M.smooth(-200, 160, q[0]) * (q[1] < 0 ? 1 : 0.15f);
+            q[0] += 12 * w * w * M.cos(wave - w * 1.5f);
         }
     }
 
     private final Swim swim = new Swim();
 
+    /** 一整头：远鳍、尾、身子、背上的小山、近鳍。原点在身子正中，头朝右 */
+    private void kun(float wave, float lean, float puff, int nx, int ny) {
+        swim.wave = wave;
+        swim.lean = lean;
+        swim.puff = puff;
+        float oar = M.sin(wave * 0.62f), lag = M.sin(wave * 0.62f - 0.7f);
+        p.push(); // 远的那只胸鳍，露出一截
+        p.at(146, -116, 0.50f + 0.24f * lag - 0.2f * lean, 0.66f, 0.62f + 0.14f * lag);
+        p.put(FlightArt.KUN_FIN, 0.62f);
+        p.pop();
+        float root = -440, y0 = swim.sink(root), slant = (swim.sink(root + 60) - y0) / 60, beat = M.cos(wave - 1.9f);
+        p.push(); // 尾鳍是平着长的：上下打的时候看着忽宽忽窄
+        p.at(root + 14 + 12 * M.cos(wave - 1.5f), 6 + y0, (float) Math.atan(slant) - 0.30f * beat, 1.06f, 0.52f + 0.20f * Math.abs(beat));
+        p.at(0, 0, 0.20f * beat);
+        p.put(FlightArt.KUN_TAIL);
+        p.pop();
+        p.grid(FlightArt.KUN_BODY, nx, ny, swim);
+        p.push(); // 背上驮着一座小山，随着脊背一起一伏
+        p.at(-176, 112 + swim.sink(-176), 0.22f + 0.02f * M.sin(wave * 0.5f) + 0.4f * slant, 1.06f, 1.06f);
+        p.put(FlightArt.KUN_ISLE);
+        p.pop();
+        p.push();
+        p.at(104, -104 - 30 * puff, 0.16f + 0.34f * oar - 0.28f * lean, 1.02f, 0.94f + 0.16f * lag);
+        p.put(FlightArt.KUN_FIN);
+        p.pop();
+    }
+
+    private static final float BIG = 1.22f;
+
     private void whale(Gfx g, View v, float x, float y, float a) {
-        Runner h = s.game.hero;
-        float rot = M.clamp((float) Math.atan2(s.vy, 1100), -0.62f, 0.62f) * 0.8f;
-        beast(g, x, y, a);
+        float rot = M.clamp((float) Math.atan2(s.vy, 1100), -0.62f, 0.62f) * 0.72f, lean = M.clamp(s.vy / 900, -1, 1);
+        spout(g, v, x, y, rot, a);
+        beast(g, KUN, x, y, a);
         p.rimGain *= 0.7f;
-        swim.wave = s.t * 3.2f;
-        swim.lean = M.clamp(s.vy / 900, -1, 1);
-        p.at(-40, -36, rot, 0.80f, 0.80f);
-        p.grid(FlightArt.KUN, 18, 7, swim);
+        p.at(0, 6, rot, BIG, BIG);
+        p.at(-44, -172, 0); // 人站在小山前头、后脑勺上
+        kun(s.t * 3.0f, lean, 0.10f * s.charge + 0.02f * M.sin(s.t * 1.6f), 18, 7);
         off();
         if (s.charge > 0.02f) { // 蓄着势：背上一圈圈水光往身上收
             Mesh m = s.game.mesh.begin(g);
@@ -437,6 +371,25 @@ final class Beasts {
         }
     }
 
+    /** 出了水就从头顶喷一柱，散成两股往后落 */
+    private void spout(Gfx g, View v, float x, float y, float rot, float a) {
+        float t = s.spout;
+        if (t > 1.5f) return;
+        float hx = 232 * BIG, hy = -14, bx = x + M.cos(rot) * hx - M.sin(rot) * hy, by = y - (M.sin(rot) * hx + M.cos(rot) * hy);
+        beast(g, 0, 0, a);
+        p.rimGain = 0;
+        for (int i = 0; i < 22; i++) {
+            float born = 0.028f * i, u = (t - born) / 0.9f;
+            if (u <= 0 || u >= 1) continue;
+            float side = i % 2 == 0 ? 1 : -1, up = 420 * u - 330 * u * u, out = side * (16 + 92 * u * u) - 210 * u * u + 20 * (M.hash(i * 7) - 0.5f), k = (0.20f + 0.50f * u) * (0.8f + 0.5f * M.hash(i * 3));
+            p.push();
+            p.at(bx + out, -by + up, i * 1.1f + u * side, k, k);
+            p.put(FlightArt.PUFF0 + i % 3, 1, 0.85f * M.smooth(0, 0.08f, u) * (1 - u * u));
+            p.pop();
+        }
+        off();
+    }
+
     /** 云海：底下一层在鲲身后，上头一层盖住它的肚子 */
     private void clouds(Gfx g, View v, float a, boolean near) {
         float in = a * M.smooth(0, 0.8f, s.t) * M.smooth(0, 0.8f, s.span + 0.6f - s.t), w = s.game.width, y = v.sy(s.sea, 0), step = near ? 190 : 230, par = near ? 1 : 0.8f;
@@ -446,7 +399,7 @@ final class Beasts {
         float[] c = s.game.scape.tone(); // 云海沾着这片天的颜色
         int sky = 0xFF000000 | (int) (255 * M.clamp(c[0], 0, 1)) << 16 | (int) (255 * M.clamp(c[1], 0, 1)) << 8 | (int) (255 * M.clamp(c[2], 0, 1));
         int mist = M.mix(M.mix(0xFFF2F6F4, 0xFF8AA4B4, white), sky, 0.34f), low = M.mix(M.mix(0xFFD4E2E2, 0xFF2A4054, white), sky, 0.45f);
-        float top = y + (near ? 62 : 26);
+        float top = y + (near ? 250 : 120);
         m.quad(mid - half, top, mid + half, top, mid + half, top + 120, mid - half, top + 120, M.alpha(mist, 0), M.alpha(mist, 0), M.alpha(mist, 0.80f * in), M.alpha(mist, 0.80f * in));
         m.quad(mid - half, top + 120, mid + half, top + 120, mid + half, top + 900, mid - half, top + 900, M.alpha(mist, 0.80f * in), M.alpha(mist, 0.80f * in), M.alpha(low, 0.94f * in), M.alpha(low, 0.94f * in));
         m.end();
@@ -455,7 +408,7 @@ final class Beasts {
         int tint = M.mix(M.mix(0xFFFFFFFF, 0xFF9AB4CC, white), sky, 0.16f);
         p.wash = near ? tint : M.mix(tint, 0xFF8AA0B8, 0.35f);
         for (int row = 0; row < (near ? 3 : 1); row++) { // 近处再压两排，越近越大、越淡、走得越快
-            float big = 1 + 0.55f * row, gap = step * (1 + 0.45f * row), drop = near ? 74 + 165 * row : 30;
+            float big = 1 + 0.55f * row, gap = step * (1 + 0.45f * row), drop = near ? 258 + 150 * row : 128;
             double pass = run + v.camX * 0.28f * row;
             if (row > 0) p.wash = M.mix(tint, mist, 0.45f + 0.15f * row);
             p.alpha = in * (1 - 0.32f * row);
@@ -474,11 +427,11 @@ final class Beasts {
         off();
         if (near && s.breach < 0.8f) { // 出水、入水那一下的浪花
             float u = s.breach / 0.8f, x = v.sx(s.game.hero.x, 0);
-            beast(g, x, y + 40, in * (1 - u * u));
+            beast(g, x + 60, y + 236, in * (1 - u * u));
             p.rimGain = 0;
             for (int i = -1; i <= 1; i += 2) {
                 p.push();
-                p.at(i * (90 + 210 * u), 60 * M.sin(u * M.PI), i * -0.3f * u, i * (0.9f + 0.5f * u), 0.9f + 0.7f * M.sin(u * M.PI));
+                p.at(i * (210 + 260 * u), 90 * M.sin(u * M.PI), i * -0.3f * u, i * (1.3f + 0.6f * u), 1.3f + 1.0f * M.sin(u * M.PI));
                 p.put(FlightArt.WAVE1);
                 p.pop();
             }
@@ -515,6 +468,15 @@ final class Beasts {
 
     // ---------------------------------------------------------------- 路上等着人捡的
 
+    /** 都悬在一笔圆相里 */
+    void ring(Gfx g, float x, float y, float k, float time) {
+        bed(g, x, y, 96, 1.4f);
+        on(g, INK, x, y, 1);
+        p.at(0, 0, -time * 0.7f, 0.50f * k, 0.50f * k);
+        p.put(FlightArt.RING, 1, 0.5f);
+        off();
+    }
+
     void token(Gfx g, int kind, float x, float y, float k, float time) {
         bed(g, x, y, 96, 1.4f);
         on(g, INK, x, y, 1); // 都悬在一笔圆相里
@@ -545,21 +507,15 @@ final class Beasts {
                 p.put(FlightArt.HEAD);
                 off();
                 break;
-            case Loot.GOOSE:
-                beast(g, x + 10, y, 1);
-                goose(0, 0, 0.44f * k, time * 7, 0.06f, 1);
-                off();
-                break;
             default:
+                beast(g, KUN, x, y, 1);
+                p.at(8 * k, 6 * k, 0.06f * M.sin(time * 1.4f), 0.155f * k, 0.155f * k);
+                kun(time * 3, 0, 0, 12, 4);
+                off();
                 beast(g, x, y, 1);
-                swim.wave = time * 3;
-                swim.lean = 0;
-                p.at(42 * k, -4, 0.06f * M.sin(time * 1.4f), 0.17f * k, 0.17f * k);
-                p.grid(FlightArt.KUN, 12, 4, swim);
-                p.pop0();
-                p.at(-20 * k, -26 * k, 0, 0.26f * k, 0.26f * k);
+                p.at(-24 * k, -40 * k, 0, 0.24f * k, 0.24f * k);
                 p.put(FlightArt.WAVE1);
-                p.at(200, -10, 0);
+                p.at(190, -6, 0);
                 p.put(FlightArt.WAVE2);
                 off();
         }

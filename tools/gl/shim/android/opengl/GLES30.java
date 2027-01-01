@@ -9,6 +9,12 @@ public final class GLES30 {
     public static final int GL_ARRAY_BUFFER = org.lwjgl.opengles.GLES30.GL_ARRAY_BUFFER;
     public static final int GL_BLEND = org.lwjgl.opengles.GLES30.GL_BLEND;
     public static final int GL_CLAMP_TO_EDGE = org.lwjgl.opengles.GLES30.GL_CLAMP_TO_EDGE;
+    public static final int GL_COLOR = org.lwjgl.opengles.GLES30.GL_COLOR;
+    public static final int GL_STATIC_DRAW = org.lwjgl.opengles.GLES30.GL_STATIC_DRAW;
+    public static final int GL_RGB565 = org.lwjgl.opengles.GLES30.GL_RGB565;
+    public static final int GL_RGB = org.lwjgl.opengles.GLES30.GL_RGB;
+    public static final int GL_UNSIGNED_SHORT_5_6_5 = org.lwjgl.opengles.GLES30.GL_UNSIGNED_SHORT_5_6_5;
+    public static final int GL_TRIANGLE_STRIP = org.lwjgl.opengles.GLES30.GL_TRIANGLE_STRIP;
     public static final int GL_COLOR_ATTACHMENT0 = org.lwjgl.opengles.GLES30.GL_COLOR_ATTACHMENT0;
     public static final int GL_COLOR_BUFFER_BIT = org.lwjgl.opengles.GLES30.GL_COLOR_BUFFER_BIT;
     public static final int GL_COMPILE_STATUS = org.lwjgl.opengles.GLES30.GL_COMPILE_STATUS;
@@ -127,6 +133,7 @@ public final class GLES30 {
     public static void glBufferSubData(int t, int off, int size, Buffer b) { org.lwjgl.opengles.GLES30.glBufferSubData(t, (long) off, sub(b, size)); }
     private static ByteBuffer sub(Buffer b, int size) { return MemoryUtil.memByteBuffer(MemoryUtil.memAddress((ByteBuffer) b), size); }
     public static Buffer glMapBufferRange(int t, int off, int len, int f) { return org.lwjgl.opengles.GLES30.glMapBufferRange(t, (long) off, (long) len, f); }
+    public static void glDrawArrays(int m, int a, int n) { org.lwjgl.opengles.GLES30.glDrawArrays(m, a, n); }
     public static void glDrawElements(int m, int n, int t, int off) { org.lwjgl.opengles.GLES30.glDrawElements(m, n, t, (long) off); }
     public static void glTexImage2D(int a, int b, int c, int d, int e, int f, int h, int i, Buffer p) { org.lwjgl.opengles.GLES30.glTexImage2D(a, b, c, d, e, f, h, i, (ByteBuffer) p); }
     public static void glTexSubImage2D(int a, int b, int c, int d, int e, int f, int h, int i, Buffer p) { org.lwjgl.opengles.GLES30.glTexSubImage2D(a, b, c, d, e, f, h, i, (ByteBuffer) p); }

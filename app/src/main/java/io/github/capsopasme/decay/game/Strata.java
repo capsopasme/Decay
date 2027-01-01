@@ -42,7 +42,7 @@ final class Strata {
     /** 自己带着整套景的那两处 */
     private boolean homely() {
         int b = game.scape.next != game.scape.here && game.scape.turn > 0.48f ? game.scape.next : game.scape.here;
-        return b == Biome.PALACE || b == Biome.TOMB;
+        return b == Biome.PALACE || b == Biome.TOMB || b == Biome.GHOST;
     }
 
     /** 垫在路后头的 */

@@ -55,6 +55,11 @@ final class Scape {
         veiled = 0;
         eve = eveWant = 0;
         look.mix(where, where, 0);
+        if (where == Biome.GHOST) land.nether.arrive();
+    }
+
+    void stare() {
+        land.nether.turn();
     }
 
     /** 往下一处走 */
@@ -82,8 +87,18 @@ final class Scape {
             }
         }
         look.mix(here, next, s);
+        land.nether.step(dt, time, heroX, shown() == Biome.GHOST);
         float village = (here == Biome.VILLAGE ? 1 - s : 0) + (next == Biome.VILLAGE ? s : 0);
         if (village > 0 && eve > 0) look.tint(Biome.EVENING, village * M.smooth(0, 1, eve));
+    }
+
+    /** 鬼域：这一步起「回头」了没有；此刻回头有几分 */
+    boolean struck() {
+        return land.nether.struck();
+    }
+
+    float hush() {
+        return land.nether.hush;
     }
 
     /** 此刻画的是哪一处的景：雾最浓的时候换 */
@@ -102,7 +117,7 @@ final class Scape {
 
     private final float[] sky = new float[23], veil = new float[8], sea = new float[13];
     /** 画好的几处脚下那层雾：从多高起、多浓 */
-    private static final float[] MIST_TOP = {560, 600, 590, 596, 650, 590, 560}, MIST_THICK = {0.34f, 0.42f, 0.40f, 0.34f, 0.14f, 0.16f, 0.26f};
+    private static final float[] MIST_TOP = {560, 600, 590, 596, 650, 590, 560, 560}, MIST_THICK = {0.34f, 0.42f, 0.40f, 0.34f, 0.14f, 0.16f, 0.26f, 0.20f};
 
     // ---------------------------------------------------------------- 天和远景
 
@@ -130,6 +145,7 @@ final class Scape {
             case Biome.VILLAGE:
             case Biome.PALACE:
             case Biome.TOMB:
+            case Biome.GHOST:
                 land.dusk = shown() == Biome.VILLAGE ? M.smooth(0, 1, eve) : 0;
                 land.back(g, painted(), w, ht, scroll, lift, time, gloom);
                 mist(g, w, ht, scroll * 0.7, MIST_TOP[painted()] + lift * 0.3f, 790, MIST_THICK[painted()]);
@@ -496,7 +512,7 @@ final class Scape {
 
     /** 这处的路画得有进深（霁雪朱阙、残阳剑冢）：扎在路上的东西得画在路面之后，不然全让路面和栏杆挡住 */
     boolean deep() {
-        return shown() == Biome.PALACE || shown() == Biome.TOMB;
+        return shown() == Biome.PALACE || shown() == Biome.TOMB || shown() == Biome.GHOST;
     }
 
     /** 顶破路面的红晶脚下堆一圈碎石、积雪 */
@@ -525,6 +541,10 @@ final class Scape {
                 if (x1 < left - 300 || x0 > right + 300 || s.kind != kind || s.seed < 0) continue;
                 if (kind == Road.ISLE) land.isle(g, v, painted(), s, gloom);
                 else land.hill(g, v, painted(), s, left, right, origin, gloom);
+            }
+            if (shown() == Biome.GHOST) for (int i = 0; i < road.size; i++) {
+                Road.Slab s = road.get(i);
+                if (s.kind == Road.HILL && s.seed >= 0 && v.sx(s.x1, 0) > left - 400 && v.sx(s.x0, 0) < right + 400) land.nether.props(g, v, road, s, left, right, origin, gloom, true);
             }
             if (shown() == Biome.VILLAGE || shown() == Biome.TOMB) for (int i = 0; i < road.size; i++) { // 鸽子（剑冢里是寒鸦）站在路面上，要画在路之后
                 Road.Slab s = road.get(i);
@@ -696,7 +716,7 @@ final class Scape {
             village(g, w, ht, scroll, lift);
             return;
         }
-        if (b == Biome.PALACE || b == Biome.TOMB) {
+        if (b == Biome.PALACE || b == Biome.TOMB || b == Biome.GHOST) {
             land.flurry(g, painted(), w, ht, scroll, lift, time, gloom);
             return;
         }
@@ -880,6 +900,10 @@ final class Scape {
     /** 贴着镜头掠过去的草：没对上焦，只剩一团暗影 */
     void front(Gfx g, float w, float ht, double scroll, float drop) {
         int b = shown();
+        if (b == Biome.GHOST) {
+            land.nether.front(g, w, ht, scroll, drop, gloom);
+            return;
+        }
         if (drop > 250 || b == Biome.MIRROR || b == Biome.FROST || b == Biome.VILLAGE) return;
         if (b == Biome.PALACE || b == Biome.TOMB) { // 朱阙一层薄云，剑冢几蓬贴着镜头掠过去的芦苇
             land.gloomy(gloom);
@@ -974,7 +998,7 @@ final class Scape {
         u[21] = w * look.sunX;
         u[22] = time;
         u[23] = (float) (scroll % 100000);
-        u[24] = shown() == Biome.GLOW ? 0.6f : shown() == Biome.CITY || shown() == Biome.FORGE || shown() == Biome.LIBRARY ? 0.40f : shown() == Biome.VILLAGE ? 0.24f + 0.20f * eve : 0.30f; // 整屏那层粗柔光收着点，层次交给只照发光物的那套
+        u[24] = shown() == Biome.GLOW ? 0.6f : shown() == Biome.CITY || shown() == Biome.FORGE || shown() == Biome.LIBRARY || shown() == Biome.GHOST ? 0.40f : shown() == Biome.VILLAGE ? 0.24f + 0.20f * eve : 0.30f; // 整屏那层粗柔光收着点，层次交给只照发光物的那套
         u[25] = 0.34f + 0.20f * grey;
         u[26] = grey;
         System.arraycopy(u, 29, tmp, 0, 7);

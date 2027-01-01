@@ -71,6 +71,8 @@ public final class Tune {
     private static final int KEYS = 8, KEY_LOW = 40, KEY_STEP = 7;
     private float[][] keys, plucks, bells, reeds;
     private float[] bass, saw, kick, snare, hat, tom, rim, shaker, boom, whoosh, slash, thud, crack, glassy, swell, growl;
+    /** 鬼域专用：八音盒、远处的唢呐、没有字的哼唱、小锣、贴着耳朵的一口气 */
+    private float[] tine, tineHigh, shawm, hum, gong, breath;
     private volatile boolean built;
     private final Rng rng = new Rng(2024);
 
@@ -104,6 +106,12 @@ public final class Tune {
         glassy = shards();
         swell = sweep(1.5f, 200, 1500, 5200, -1.1f, 1.1f);
         growl = growl();
+        tine = tine(hz(72));
+        tineHigh = tine(hz(84));
+        shawm = loop(440, 20, new float[]{1180, 2750, 4100}, new float[]{420, 620, 700}, new float[]{1, 0.75f, 0.25f}, 0.10f, 0);
+        hum = loop(330, 11, new float[]{420, 900, 2750}, new float[]{190, 230, 420}, new float[]{1, 0.34f, 0.06f}, 0.02f, 0.5f);
+        gong = gong();
+        breath = breath();
         built = true;
     }
 
@@ -270,6 +278,79 @@ public final class Tune {
         return level(out, 0.7f);
     }
 
+    /** 八音盒的一根齿：拨的那一下有金属的脆，余音细细的 */
+    private float[] tine(float f) {
+        int n = (int) (RATE * 1.9f);
+        float[] out = new float[n], r = {1, 2.002f, 3.01f, 6.27f, 9.1f}, g = {1, 0.22f, 0.10f, 0.30f, 0.14f}, d = {2.6f, 4.2f, 7, 13, 30};
+        for (int k = 0; k < r.length; k++) {
+            if (f * r[k] > 15000) break;
+            double p = 0, w = 2 * Math.PI * f * r[k] / RATE;
+            for (int i = 0; i < n; i++, p += w) out[i] += g[k] * (float) (Math.sin(p) * Math.exp(-d[k] * i / RATE));
+        }
+        float lp = 0;
+        for (int i = 0; i < n; i++) {
+            lp += (rng.range(-1, 1) - lp) * 0.5f;
+            out[i] = (out[i] + lp * 0.30f * (float) Math.exp(-260f * i / RATE)) * Math.min(1, i / 26f);
+        }
+        return level(out, 0.85f);
+    }
+
+    /** 一秒一圈能接上的长音：各次谐波照几个共振峰给高低；air 是掺进去的气声 */
+    private float[] loop(int f, int most, float[] at, float[] wide, float[] tall, float floor, float air) {
+        float[] out = new float[RATE];
+        for (int k = 1; k <= most; k++) {
+            float q = f * k, g = floor;
+            if (q > 14000) break;
+            for (int j = 0; j < at.length; j++) g += tall[j] * (float) Math.exp(-((q - at[j]) / wide[j]) * ((q - at[j]) / wide[j]));
+            g /= (float) Math.pow(k, 0.35);
+            double a = rng.next() * 6, b = rng.next() * 6;
+            for (int i = 0; i < RATE; i++) out[i] += g * (float) (Math.sin(2 * Math.PI * q * i / RATE + a) + 0.45 * Math.sin(2 * Math.PI * (q + 1 + k / 4) * i / RATE + b));
+        }
+        for (int m = 0; m < (air > 0 ? 90 : 0); m++) { // 气声：一把零散的整数频率，首尾照样接得上
+            int q = (int) rng.range(500, 4200);
+            float g = 0.02f;
+            for (int j = 0; j < at.length; j++) g += tall[j] * (float) Math.exp(-((q - at[j]) / (wide[j] * 1.6f)) * ((q - at[j]) / (wide[j] * 1.6f)));
+            double a = rng.next() * 6;
+            for (int i = 0; i < RATE; i++) out[i] += air * 0.16f * g * (float) Math.sin(2 * Math.PI * q * i / RATE + a);
+        }
+        float m = 1e-6f;
+        for (float v : out) m = Math.max(m, Math.abs(v));
+        for (int i = 0; i < RATE; i++) out[i] *= 0.7f / m;
+        return out;
+    }
+
+    /** 小锣：敲下去音高往上一翘 */
+    private float[] gong() {
+        int n = (int) (RATE * 1.5f);
+        float[] out = new float[n], r = {1, 1.51f, 2.04f, 2.72f, 3.63f, 4.41f, 5.7f}, g = {1, 0.7f, 0.55f, 0.5f, 0.35f, 0.25f, 0.18f}, d = {3.0f, 3.6f, 4.4f, 5.5f, 7, 9, 13};
+        for (int k = 0; k < r.length; k++) {
+            double p = 0;
+            for (int i = 0; i < n; i++) {
+                float t = i / (float) RATE, f = 500 * r[k] * (0.90f + 0.15f * (float) (1 - Math.exp(-7 * t)));
+                p += 2 * Math.PI * f / RATE;
+                out[i] += g[k] * (float) (Math.sin(p) * Math.exp(-d[k] * t)) * Math.min(1, i / 40f);
+            }
+        }
+        return level(out, 0.7f);
+    }
+
+    /** 一口气，像有人在耳朵边上吐出来 */
+    private float[] breath() {
+        int n = (int) (RATE * 1.3f);
+        float[] out = new float[n];
+        float[] f = {620, 1250, 2900}, g = {1, 0.8f, 0.5f};
+        for (int b = 0; b < 3; b++) {
+            float lo = 0, band = 0;
+            for (int i = 0; i < n; i++) {
+                float u = i / (float) n, k = 2 * (float) Math.sin(Math.PI * f[b] * (1.12f - 0.30f * u) / RATE), hi = rng.range(-1, 1) - lo - 0.28f * band;
+                band += k * hi;
+                lo += k * band;
+                out[i] += g[b] * band * M.smooth(0, 0.22f, u) * (float) Math.pow(1 - u, 1.6);
+            }
+        }
+        return level(out, 0.7f);
+    }
+
     /** 庞然大物的低吼 */
     private float[] growl() {
         int n = (int) (RATE * 1.5f);
@@ -299,6 +380,8 @@ public final class Tune {
     private final float[] rate = new float[VOICES], volL = new float[VOICES], volR = new float[VOICES], wet = new float[VOICES], hold = new float[VOICES], env = new float[VOICES];
     private final int[] delay = new int[VOICES];
     private final boolean[] music = new boolean[VOICES];
+    /** 滑音：要滑到的快慢、每一小块走几成（0 不滑）；颤音的深浅、走到哪儿了 */
+    private final float[] goal = new float[VOICES], slide = new float[VOICES], quiver = new float[VOICES], phase = new float[VOICES];
     private int nextVoice;
     private boolean scoring;
 
@@ -321,6 +404,7 @@ public final class Tune {
         wet[v] = send;
         delay[v] = (int) (later * RATE);
         hold[v] = 0;
+        slide[v] = quiver[v] = 0;
         env[v] = 1;
         music[v] = scoring;
         return v;
@@ -338,11 +422,28 @@ public final class Tune {
         env[v] = 0;
     }
 
+    /** 滑着进来、带着颤的长音：from 是从差几个半音的地方滑上来 */
+    private void bent(float[] loop, float base, float midi, float from, float speed, float shiver, float seconds, float vol, float pan, float send) {
+        int v = voice(loop, hz(midi + from) / base, vol, pan, send, 0);
+        hold[v] = seconds * RATE;
+        env[v] = 0;
+        goal[v] = hz(midi) / base;
+        slide[v] = speed;
+        quiver[v] = shiver;
+        phase[v] = 0;
+    }
+
+    /** 八音盒上的一个音 */
+    private void box(float midi, float vol, float pan, float send, float later) {
+        boolean up = midi >= 78;
+        voice(up ? tineHigh : tine, (float) Math.pow(2, (midi - (up ? 84 : 72)) / 12), vol, pan, send, later);
+    }
+
     // ---------------------------------------------------------------- 谱子
 
     /** 每处天地：主音、快慢、四小节的和弦（根音和三个和弦音，相对主音的半音数）、旋律（相对主音，-99 不响） */
-    private static final int[] HOME = {62, 58, 66, 64, 67, 57, 55, 53, 60, 65, 62, 57};
-    private static final float[] PACE = {118, 104, 112, 108, 114, 110, 100, 116, 92, 122, 102, 96};
+    private static final int[] HOME = {62, 58, 66, 64, 67, 57, 55, 53, 60, 65, 62, 57, 59};
+    private static final float[] PACE = {118, 104, 112, 108, 114, 110, 100, 116, 92, 122, 102, 96, 90};
     private static final int[][][] CHORD = {
             {{0, 4, 7, 14}, {-5, 2, 7, 11}, {-3, 4, 9, 12}, {-7, 0, 5, 9}},
             {{0, 7, 11, 16}, {-3, 4, 7, 12}, {-7, 0, 4, 9}, {-5, 2, 5, 9}},
@@ -355,7 +456,8 @@ public final class Tune {
             {{0, 3, 7, 14}, {2, 6, 9, 14}, {-4, 3, 7, 11}, {-5, -1, 2, 7}},
             {{0, 4, 7, 12}, {-7, 0, 5, 9}, {-5, 2, 7, 11}, {0, 4, 7, 12}},
             {{0, 7, 12, 16}, {-3, 4, 9, 14}, {-7, 0, 9, 12}, {-5, 2, 7, 14}},
-            {{0, 7, 12, 15}, {-2, 5, 10, 14}, {-5, 2, 7, 10}, {-4, 3, 8, 12}}};
+            {{0, 7, 12, 15}, {-2, 5, 10, 14}, {-5, 2, 7, 10}, {-4, 3, 8, 12}},
+            {{0, 7, 12, 13}, {-4, 5, 8, 13}, {1, 5, 8, 17}, {-5, 1, 7, 12}}};
     private static final int[][] TUNE = {
             {16, -99, -99, 14, -99, 12, -99, 14, 16, -99, 19, -99, -99, -99, 14, -99, 12, -99, -99, 9, -99, 12, -99, 14, 16, -99, -99, 14, 12, -99, -99, -99,
                     16, -99, -99, 14, -99, 12, -99, 16, 19, -99, 21, -99, -99, -99, 19, -99, 17, -99, -99, 16, -99, 14, -99, 12, 14, -99, -99, -99, -99, -99, -99, -99},
@@ -388,8 +490,22 @@ public final class Tune {
                     21, -99, -99, -99, 24, -99, 21, -99, 19, -99, -99, 16, 19, -99, -99, -99, 16, -99, 14, -99, 12, -99, -99, 14, 12, -99, -99, -99, -99, -99, -99, -99},
             // 残阳剑冢：一支孤零零的羽调
             {12, -99, -99, -99, 15, -99, -99, 17, 19, -99, -99, -99, -99, -99, 17, -99, 15, -99, -99, 12, 10, -99, -99, -99, 12, -99, -99, -99, -99, -99, -99, -99,
-                    19, -99, -99, 22, 24, -99, -99, -99, 22, -99, 19, -99, 17, -99, -99, -99, 15, -99, 17, -99, 15, -99, 12, -99, 10, -99, -99, 12, -99, -99, -99, -99}};
-    private static final int[][] FIGURE = {{0, 2, 3, 2, 1, 2, 3, 2}, {0, 1, 2, 3, 2, 1, 2, 1}, {0, 3, 1, 2, 0, 3, 2, 1}, {3, 2, 1, 2, 3, 1, 2, 0}, {0, 2, 1, 3, 2, 3, 1, 2}, {0, 1, 2, 3, 2, 3, 1, 2}, {0, 0, 2, 1, 0, 0, 3, 2}, {0, 0, 1, 2, 0, 0, 3, 2}, {0, 1, 2, 3, 1, 2, 3, 2}, {0, 2, 1, 2, 3, 2, 1, 2}, {0, 2, 3, 1, 3, 2, 3, 1}, {0, 2, 1, 3, 0, 1, 2, 1}};
+                    19, -99, -99, 22, 24, -99, -99, -99, 22, -99, 19, -99, 17, -99, -99, -99, 15, -99, 17, -99, 15, -99, 12, -99, 10, -99, -99, 12, -99, -99, -99, -99},
+            // 鬼域：另有一份谱子（见 wake），这里只在骑着坐骑时用
+            {19, -99, -99, 20, -99, -99, 19, -99, -99, -99, 17, -99, -99, -99, 13, -99, 12, -99, -99, -99, -99, -99, 13, -99, 17, -99, -99, -99, 12, -99, -99, -99,
+                    19, -99, -99, 20, -99, -99, 24, -99, -99, -99, 20, -99, -99, -99, 19, -99, 17, -99, -99, -99, -99, -99, -99, -99, 13, -99, -99, -99, 12, -99, -99, -99}};
+    /** 鬼域的摇篮曲（八音盒）：一共八小节，第四小节末了那个音总是不对 */
+    private static final int[] LULL = {
+            19, -99, -99, 20, -99, -99, 19, -99, -99, -99, 17, -99, -99, -99, 13, -99, 12, -99, -99, -99, -99, -99, 13, -99, 17, -99, -99, -99, 12, -99, -99, -99,
+            19, -99, -99, 20, -99, -99, 24, -99, -99, -99, 20, -99, -99, -99, 19, -99, 17, -99, -99, -99, -99, -99, -99, -99, 18, -99, -99, -99, -99, -99, -99, -99,
+            24, -99, -99, 25, -99, -99, 24, -99, -99, -99, 20, -99, -99, -99, 19, -99, 20, -99, -99, -99, -99, -99, 19, -99, 17, -99, -99, -99, 13, -99, -99, -99,
+            12, -99, -99, 13, -99, -99, 17, -99, -99, -99, 13, -99, -99, -99, 8, -99, 12, -99, -99, -99, -99, -99, -99, -99, -99, -99, -99, -99, -99, -99, -99, -99};
+    /** 隔着水传过来的唢呐：音、响几个十六分；喜乐的架子，吹成了丧的 */
+    private static final int[][] SHAWM = {{0, 12, 6}, {6, 13, 1}, {7, 12, 1}, {8, 17, 8}, {16, 19, 4}, {20, 20, 2}, {22, 19, 2}, {24, 17, 4}, {28, 13, 4}, {32, 12, 12}, {44, 7, 2}, {46, 8, 2}, {48, 12, 13},
+            {64, 24, 6}, {70, 25, 1}, {71, 24, 1}, {72, 20, 6}, {78, 19, 2}, {80, 17, 4}, {84, 18, 2}, {86, 17, 2}, {88, 13, 4}, {92, 12, 4}, {96, 13, 6}, {102, 12, 2}, {104, 8, 4}, {108, 7, 4}, {112, 12, 15}};
+    /** 没有字的哼唱：一小节一个长音 */
+    private static final int[] CROON = {12, 13, 17, 13, 12, 8, 13, 12};
+    private static final int[][] FIGURE = {{0, 2, 3, 2, 1, 2, 3, 2}, {0, 1, 2, 3, 2, 1, 2, 1}, {0, 3, 1, 2, 0, 3, 2, 1}, {3, 2, 1, 2, 3, 1, 2, 0}, {0, 2, 1, 3, 2, 3, 1, 2}, {0, 1, 2, 3, 2, 3, 1, 2}, {0, 0, 2, 1, 0, 0, 3, 2}, {0, 0, 1, 2, 0, 0, 3, 2}, {0, 1, 2, 3, 1, 2, 3, 2}, {0, 2, 1, 2, 3, 2, 1, 2}, {0, 2, 3, 1, 3, 2, 3, 1}, {0, 2, 1, 3, 0, 1, 2, 1}, {0, 2, 3, 1, 2, 3, 1, 2}};
     /** 头目的低音 */
     private static final int[] RIFF = {0, 0, 12, 0, 0, 10, 0, 7, 0, 0, 12, 0, 13, 12, 7, 6};
     private static final int[] DOOM = {0, 0, -4, -2};
@@ -405,7 +521,7 @@ public final class Tune {
     }
 
     private float[][] bank() {
-        return place == Biome.GLOW || place == Biome.CITY || place == Biome.DUNES || place == Biome.LIBRARY || place == Biome.TOMB ? plucks : place == Biome.FROST ? bells : place == Biome.VILLAGE ? reeds : keys;
+        return place == Biome.GLOW || place == Biome.CITY || place == Biome.DUNES || place == Biome.LIBRARY || place == Biome.TOMB || place == Biome.GHOST ? plucks : place == Biome.FROST ? bells : place == Biome.VILLAGE ? reeds : keys;
     }
 
     private static final int[] BASS_MIRROR = {0, 7, 10}, BASS_DUNES = {0, 3, 6, 8, 11}, BASS_FORGE = {0, 4, 8, 12},
@@ -428,6 +544,7 @@ public final class Tune {
                 return BASS_DOCK;
             case Biome.LIBRARY:
             case Biome.VILLAGE:
+            case Biome.GHOST:
                 return BASS_LIB;
             case Biome.TOMB:
                 return BASS_TOMB;
@@ -450,7 +567,10 @@ public final class Tune {
             if (place == Biome.VILLAGE && (bar & 7) == 0 && (s == 0 || s == 8)) note(bells, home - 12, (s == 0 ? 0.20f : 0.13f) * v, 0.5f, 0.85f, 0); // 远处钟楼的钟
             if (place == Biome.PALACE && (bar & 3) == 0 && s == 0) note(bells, home, 0.17f * v, 0.45f, 0.9f, 0); // 山门里的钟
             if (place == Biome.TOMB && !idle && (bar & 3) == 3 && s == 8) voice(glassy, 1.7f, 0.05f * v, -0.5f, 0.8f, 0); // 风吹过剑丛，远远一声铮
-            if (fighting) battle(s, bar, v);
+            if (fighting) {
+                battle(s, bar, v);
+                if (place == Biome.GHOST && (bar & 1) == 0 && s == 0) voice(gong, 0.8f, 0.10f * v, 0.3f, 0.6f, 0);
+            } else if (place == Biome.GHOST) wake(s, bar, v, heat, ride, idle);
             else {
                 int[] c = CHORD[place][bar & 3];
                 // 琶音
@@ -486,6 +606,61 @@ public final class Tune {
         for (int k = 0; k < 3; k++) padWant[k] = hz(fighting ? home - 12 + DOOM[bar & 3] + (k == 0 ? 0 : k == 1 ? 7 : 12 + 3) : home + c[k + 1] - 12) / 220f;
         sixteenth++;
         scoring = false;
+    }
+
+    /**
+     * 鬼域：十六小节一轮。底下是心跳和一条嗡嗡的低音；前八小节八音盒哼摇篮曲，后八小节对岸吹起唢呐，
+     * 当中有没有字的哼唱；四小节打一回更。跑得越久，纸灰声、堂鼓越密，八音盒也越走越不准。
+     */
+    private void wake(int s, int bar, float v, float heat, boolean ride, boolean idle) {
+        v *= 0.80f;
+        int home = HOME[place], turn = bar & 15, at = sixteenth & 255;
+        int[] c = CHORD[place][bar & 3];
+        float drift = 0.10f * M.sin(sixteenth * 0.05f) - 0.12f * Math.min(1, heat); // 发条慢慢松了
+        // 八音盒
+        int m = LULL[at & 127];
+        if (m > -90 && (turn < 8 || ride || idle)) {
+            box(home + m + drift, (ride ? 0.40f : 0.34f) * v, 0.20f, 0.75f, 0);
+            box(home + m + 12 + drift * 1.6f, 0.07f * v, -0.35f, 0.9f, 0.02f);
+        }
+        if (s % 2 == 0 && (turn < 8 || s % 4 == 2)) box(home + c[FIGURE[place][s >> 1]] + 12 - drift, (s % 8 == 0 ? 0.10f : 0.06f) * v, s % 4 == 0 ? -0.55f : 0.55f, 0.6f, 0);
+        // 唢呐：远，几乎只剩回声
+        if (turn >= 8 && !idle) for (int[] q : SHAWM) if (q[0] == (at & 127)) {
+            float long_ = (float) (q[2] * 60 / (PACE[place] * 4)) * 0.94f;
+            bent(shawm, 440, home + q[1], q[2] > 2 ? -1.6f : -0.5f, 0.16f, q[2] > 3 ? 0.014f : 0, long_, (0.050f + 0.018f * Math.min(1, heat)) * v, -0.5f, 2.4f);
+            if (q[2] > 3) bent(shawm, 440, home + q[1] + 0.22f, -2.1f, 0.10f, 0.018f, long_, 0.026f * v, 0.6f, 2.6f); // 还有一支跟在后头，总差那么一点
+        }
+        // 哼唱：滑着从一个音到另一个音
+        if (s == 0 && (turn >= 4 && turn < 8 || turn >= 12 || ride)) {
+            float long_ = 60f / PACE[place] * 4 * 0.98f;
+            int q = CROON[bar & 7];
+            bent(hum, 330, home + q, (bar & 1) == 0 ? -0.9f : 1.0f, 0.035f, 0.010f, long_, (ride ? 0.15f : 0.11f) * v, 0.35f, 1.3f);
+            bent(hum, 330, home + q + ((bar & 3) == 3 ? 6 : 7), 1.2f, 0.03f, 0.013f, long_, 0.060f * v, -0.5f, 1.5f);
+        }
+        // 低音：一条不肯停的长音，末了往上挪半个音
+        if (s == 0) tone(bass, 55, home + c[0] - 24, 60f / PACE[place] * 3.6f, 0.19f * v, 0, 0.15f);
+        if (s == 0) note(keys, home + c[0] - 24, 0.22f * v, -0.1f, 0.5f, 0);
+        if (s == 14 && (bar & 3) == 3) tone(bass, 55, home + 1 - 24, 0.22f, 0.20f * v, 0, 0.1f);
+        // 打更：四小节一回，一慢两快
+        if ((bar & 3) == 0 && s == 0 || (bar & 3) == 0 && (s == 8 || s == 11)) voice(rim, 0.62f, 0.40f * v, 0.5f, 0.7f, 0);
+        if ((bar & 3) == 2 && s == 8) voice(gong, turn == 10 ? 0.72f : 1, 0.085f * v, -0.45f, 1.1f, 0);
+        if (turn == 7 || turn == 15) { // 引魂铃，一串；倒着涨上来的一口气
+            if (s < 8) note(bells, home + 31 + (s & 1), 0.055f * v * (1 - s / 9f), 0.6f - 0.1f * s, 0.9f, 0);
+            if (s == 8) voice(swell, 1.25f, 0.15f * v, 0, 0.7f, 0);
+        }
+        if (idle) return;
+        // 心跳：咚、咚
+        if (s == 0 || s == 3) voice(kick, 0.72f, (s == 0 ? 0.62f : 0.40f) * v, 0, 0.10f, 0);
+        if (s == 8 || s == 11 && heat > 0.25f) voice(kick, 0.72f, (s == 8 ? 0.50f : 0.32f) * v, 0, 0.10f, 0);
+        if (s == 4 || s == 12) voice(tom, 0.62f, (0.15f + 0.16f * Math.min(1, heat)) * v, -0.2f, 0.45f, 0); // 堂鼓
+        if ((s & 1) == 0) voice(shaker, s % 4 == 2 ? 0.55f : 0.75f, (s % 4 == 2 ? 0.11f : 0.05f) * v, s % 8 < 4 ? 0.5f : -0.5f, 0.25f, 0); // 纸
+        if (heat > 0.40f || ride) {
+            if (s == 6 || s == 14) voice(rim, 1.3f, 0.13f * v, 0.45f, 0.3f, 0);
+            if ((s & 1) == 1) voice(hat, 0.7f, 0.045f * v, -0.35f, 0.1f, 0);
+        }
+        if (heat > 0.75f && (s == 7 || s == 10 || s == 15)) voice(tom, s == 15 ? 0.95f : 0.78f, 0.20f * v, 0.25f, 0.35f, 0);
+        if (wantFight == 1 && (s % 4 == 0 || s == 7 || s == 15)) voice(tom, s % 8 == 0 ? 0.55f : 0.8f, 0.28f * v, 0.2f, 0.3f, 0);
+        if ((bar & 7) == 7 && s >= 10) voice(tom, 0.6f + 0.06f * (s - 10), (0.10f + 0.03f * (s - 10)) * v, 0, 0.4f, 0);
     }
 
     private void battle(int s, int bar, float v) {
@@ -829,10 +1004,76 @@ public final class Tune {
                 note(plucks, chordNote(bar, 6), 0.26f, 0, 0.4f, 0);
                 note(plucks, chordNote(bar, 9), 0.18f, 0, 0.4f, 0.09f);
                 break;
+            case Cue.SNAP: // 惊晶窜出来：a=0 从地里，a=1 从头顶
+                voice(glassy, a > 0 ? 0.95f : 1.35f, 0.34f, 0.3f, 0.3f, 0);
+                voice(thud, a > 0 ? 1.1f : 1.7f, 0.34f, 0.3f, 0.12f, 0);
+                if (a > 0) voice(whoosh, 1.2f, 0.26f, 0.3f, 0.2f, 0);
+                break;
+            case Cue.GATE: // 浮隙：a=0 来回挪的那一声，再往后是锁死在哪一层（越高音越高）
+                if (a == 0) voice(rim, 1.0f, 0.22f, 0.35f, 0.2f, 0);
+                else {
+                    voice(thud, 1.25f, 0.36f, 0.3f, 0.2f, 0);
+                    voice(rim, 0.55f + 0.22f * a, 0.34f, 0.3f, 0.3f, 0);
+                    note(bells, chordNote(bar, 3 + 2 * a), 0.20f, 0.3f, 0.4f, 0);
+                }
+                break;
+            case Cue.SURGE: // 晶浪：a=1 从背后追上来的，声音也从左边来
+                voice(whoosh, 0.40f, 0.55f, a > 0 ? -0.8f : 0.6f, 0.4f, 0);
+                voice(glassy, 0.6f, 0.26f, a > 0 ? -0.7f : 0.5f, 0.5f, 0.05f);
+                voice(boom, 1.1f, 0.38f, a > 0 ? -0.5f : 0.3f, 0.3f, 0);
+                if (a > 0) tone(saw, 220, 50, 0.20f, 0.14f, -0.6f, 0.3f);
+                break;
+            case Cue.CRACK: // 脚下的路要塌
+                voice(crack, 0.62f, 0.34f, 0.1f, 0.25f, 0);
+                voice(crack, 0.9f, 0.20f, 0.3f, 0.25f, 0.07f);
+                voice(boom, 1.5f, 0.30f, 0, 0.25f, 0.03f);
+                break;
+            case Cue.TIER: // 又上一重：鼓一记，一串往上去的音，越往后串得越长
+                voice(boom, 1.05f, 0.62f, 0, 0.5f, 0);
+                voice(swell, 1.9f, 0.26f, 0, 0.5f, 0);
+                for (int i = 0; i < 4 + Math.min(5, a / 2); i++) note(place == Biome.GHOST ? plucks : keys, chordNote(bar, 2 + i), 0.34f, -0.4f + 0.12f * i, 0.5f, 0.06f + i * 0.055f);
+                note(bells, chordNote(bar, 8), 0.22f, 0.2f, 0.7f, 0.34f);
+                break;
+            case Cue.CHAIN: // 连着过了十关、二十关
+                for (int i = 0; i < 3 + Math.min(4, a); i++) note(bells, chordNote(bar, 5 + i + Math.min(3, a)), 0.17f, -0.3f + 0.12f * i, 0.5f, i * 0.045f);
+                break;
+            case Cue.HUSH: // 回头：乐声一刀切断，只剩一个弹错的音、一口气、两下心跳
+                hushLeft = (int) (1.95f * RATE);
+                voice(slash, 0.42f, 0.16f, 0, 0.9f, 0);
+                box(HOME[Biome.GHOST] + 18.4f, 0.34f, 0.5f, 1.0f, 0.34f);
+                voice(breath, 1, 0.34f, -0.95f, 0.25f, 0.62f);
+                voice(breath, 0.84f, 0.24f, 0.95f, 0.25f, 1.02f);
+                voice(kick, 0.60f, 0.55f, 0, 0.2f, 0.70f);
+                voice(kick, 0.60f, 0.38f, 0, 0.2f, 0.94f);
+                voice(swell, 1.9f, 0.30f, 0, 0.6f, 1.18f);
+                voice(gong, 0.60f, 0.22f, 0, 0.9f, 1.93f);
+                break;
+            case Cue.BRUSH: // 走笔：a=0 落笔，a=1 提笔，a=2 盖印
+                if (a == 0) {
+                    voice(whoosh, 0.72f, 0.20f, 0.2f, 0.15f, 0);
+                    voice(shaker, 0.42f, 0.26f, 0.2f, 0.2f, 0);
+                    note(plucks, chordNote(bar, 3), 0.26f, 0.1f, 0.5f, 0);
+                } else if (a == 1) {
+                    voice(whoosh, 1.7f, 0.16f, 0.2f, 0.15f, 0);
+                    note(plucks, chordNote(bar, 6), 0.20f, 0.2f, 0.5f, 0);
+                    note(plucks, chordNote(bar, 8), 0.16f, 0.3f, 0.5f, 0.06f);
+                } else {
+                    voice(thud, 0.9f, 0.60f, 0.1f, 0.25f, 0);
+                    voice(rim, 0.5f, 0.40f, 0.1f, 0.3f, 0);
+                    for (int i = 0; i < 6; i++) note(plucks, chordNote(bar, 4 + i), 0.26f, -0.4f + 0.16f * i, 0.6f, 0.05f + i * 0.05f);
+                }
+                break;
+            case Cue.WASH:
+                voice(whoosh, 0.5f, 0.24f, 0, 0.4f, 0);
+                break;
             default:
                 break;
         }
     }
+
+    /** 回头还剩多少帧没演完；乐声此刻开着几成 */
+    private int hushLeft;
+    private float gate = 1;
 
     // ---------------------------------------------------------------- 混音（分块声部外循环，L1 缓存友好，零 GC）
 
@@ -893,6 +1134,10 @@ public final class Tune {
             java.util.Arrays.fill(dR, 0, n, 0f);
             java.util.Arrays.fill(snd, 0, n, 0f);
 
+            hushLeft = Math.max(0, hushLeft - n);
+            gate += ((hushLeft > 0 ? 0 : 1) - gate) * (hushLeft > 0 ? 0.35f : 0.06f);
+            if (gate > 0.999f) gate = 1;
+
             // 1. 声部外循环：仅遍历活跃声部，主路径（一次性音色）无分支无越界检查
             for (int v = 0; v < VOICES; v++) {
                 float[] s = wave[v];
@@ -907,9 +1152,13 @@ public final class Tune {
                     start = dl;
                     delay[v] = 0;
                 }
+                if (slide[v] > 0) { // 滑音、颤音一小块一小块地挪
+                    rate[v] += (goal[v] - rate[v]) * slide[v];
+                    phase[v] += 0.0055f * 2 * M.PI * n / RATE * 1000;
+                }
                 float[] dstL = music[v] ? mL : dL;
                 float[] dstR = music[v] ? mR : dR;
-                float vL = volL[v], vR = volR[v], wS = (vL + vR) * 0.5f * wet[v], r = rate[v];
+                float open = music[v] ? gate : 1, vL = volL[v] * open, vR = volR[v] * open, wS = (vL + vR) * 0.5f * wet[v], r = quiver[v] > 0 ? rate[v] * (1 + quiver[v] * M.sin(phase[v])) : rate[v];
                 int sLen = s.length;
                 if (hold[v] == 0) {
                     double p = pos[v];
@@ -984,7 +1233,7 @@ public final class Tune {
                         if (pp >= swLen) pp -= swLen;
                         int idx = (int) pp;
                         int idx1 = idx + 1 == swLen ? 0 : idx + 1;
-                        float x = (sw[idx] + (sw[idx1] - sw[idx]) * (float) (pp - idx)) * lpv;
+                        float x = (sw[idx] + (sw[idx1] - sw[idx]) * (float) (pp - idx)) * lpv * gate;
                         mL[i] += x;
                         mR[i] += x;
                         snd[i] += x * 0.6f;

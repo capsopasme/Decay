@@ -12,6 +12,8 @@ final class Pilot {
     private final Skim game;
     private final Runner ghost;
     private int beat;
+    /** 自检用：装作要过这么久才反应得过来——还没露底的惊晶、浮隙一概当没看见。0 是什么都提前知道 */
+    float squint;
     private float strikeRest, crouch;
     private final float[] b = new float[4];
 
@@ -137,7 +139,7 @@ final class Pilot {
     private boolean struck(Runner g, float s) {
         if (g.guard > 0) return false;
         float l = g.x - 26, r = g.x + 26, lo = g.y + 2, hi = g.y + g.tall() + 6;
-        for (Peril p : game.perils) if (p.live && p.box(s, g.x, game.road, b) && b[0] < r && b[2] > l && b[1] < hi && b[3] > lo - (p.kind == Peril.SHOCK && !g.grounded ? 12 : 0)) return true; // 地上那道气浪多留一指宽，别擦着边掠过去
+        for (Peril p : game.perils) if (p.live && !(squint > 0 && p.unseen(game.hero.x, squint)) && p.box(s, g.x, game.road, b) && b[0] < r && b[2] > l && b[1] < hi && b[3] > lo - (p.kind == Peril.SHOCK && !g.grounded ? 12 : 0)) return true; // 地上那道气浪多留一指宽，别擦着边掠过去
         for (Mob m : game.mobs) if (m.live && m.box(s, game.hero, b) && b[0] < r && b[2] > l && b[1] < hi && b[3] > lo) return true;
         return game.titan.live && game.titan.box(s, game.hero, b) && b[0] < r && b[2] > l && b[1] < hi && b[3] > lo;
     }

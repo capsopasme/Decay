@@ -13,6 +13,9 @@ final class Course {
         /** 跑到 x 的时候登场 */
         void cue(int what, float x);
 
+        /** x 左右 room 以内已经有伤人的东西了 */
+        boolean near(float x, float room);
+
         /** 该给哪一样了；不到时候给 -1 */
         int due(float x);
     }
@@ -20,21 +23,25 @@ final class Course {
     /** 小怪、精英、头目：登场的记号 */
     static final int MOB = 0, ELITE = 1, BOSS = 2;
 
-    private final Road road;
-    private final Host host;
-    private Rng rng;
+    final Road road;
+    final Host host;
+    Rng rng;
 
     /** 铺到哪儿了 */
     float x, y;
     private float seed;
-    /** 眼下的速度和火候 */
+    /** 眼下的速度和火候；跑到第几重了（见 {@link Ordeal}） */
     float v = 640, heat;
+    int tier;
+    private final Trials trials = new Trials(this);
+    /** 刚上一重：下一段先铺一截喘气的 */
+    private boolean breath;
     /** 正在给精英或头目留场子 */
     boolean stage;
     /** 只排这一种（看画面、测试用） */
     int only = -1;
     private int last = -1, before = -1, count, lastForm = -1, prevForm = -1, lastStyle = -1, prevStyle = -1;
-    private final Deck segDeck = new Deck(KINDS, null);
+    private final Deck segDeck = new Deck(KINDS, null), hardDeck = new Deck(Trials.KINDS, null);
     private final Deck formDeck = new Deck(ALL - PLUNGE, null);
     private final Deck styleDeck = new Deck(Strata.CAVE, null);
     private float sinceMob, sinceElite, sinceBoss, sinceForm, laid;
@@ -58,8 +65,10 @@ final class Course {
         y = 60;
         level = 0;
         last = before = -1;
-        lastForm = prevForm = lastStyle = prevStyle = -1;
+        lastForm = prevForm = lastStyle = prevStyle = lastHard = -1;
         segDeck.reset();
+        hardDeck.reset();
+        breath = false;
         formDeck.reset();
         styleDeck.reset();
         count = 0;
@@ -76,6 +85,11 @@ final class Course {
         for (int i = 0; i < 24; i++) logX[i] += dx;
     }
 
+    /** 上了一重：接下来先喘口气 */
+    void breathe() {
+        breath = true;
+    }
+
     /** 头目或精英收场了，接着往下排 */
     void release(boolean boss) {
         stage = false;
@@ -86,11 +100,11 @@ final class Course {
         sinceMob = 0;
     }
 
-    private float s(float seconds) {
+    float s(float seconds) {
         return seconds * v;
     }
 
-    private float r(float a, float b) {
+    float r(float a, float b) {
         return rng.range(a, b);
     }
 
@@ -133,24 +147,24 @@ final class Course {
 
     // ---------------------------------------------------------------- 砖瓦
 
-    private void to(float sec, float dy) {
+    void to(float sec, float dy) {
         x += s(sec);
         y = band(y + dy);
         road.node(x, y, 0);
     }
 
     /** 路在一条三百来高的带子里起伏，这条带子本身可以整个往上爬、往下沉 */
-    private float band(float h) {
+    float band(float h) {
         return M.clamp(h, level + 14, level + 330);
     }
 
-    private void flat(float sec) {
+    void flat(float sec) {
         x += s(sec);
         road.node(x, y, 0);
     }
 
     /** 平缓地起伏着往前 */
-    private void roll(float sec, float amp) {
+    void roll(float sec, float amp) {
         int n = Math.max(1, Math.round(sec / 0.75f));
         for (int i = 0; i < n; i++) {
             float want = y > level + 170 ? -1 : y < level + 45 ? 1 : rng.next() < 0.5f ? -1 : 1;
@@ -159,18 +173,18 @@ final class Course {
     }
 
     /** 断崖，对面高 dy */
-    private void gap(float sec, float dy) {
+    void gap(float sec, float dy) {
         gapTo(x + s(sec), dy);
     }
 
-    private void gapTo(float nx, float dy) {
+    void gapTo(float nx, float dy) {
         x = nx;
         y = band(y + dy);
         seed = rng.next();
         road.open(x, y, 0, seed);
     }
 
-    private Peril thorn(int size, float px) {
+    Peril thorn(int size, float px) {
         Peril p = host.peril(Peril.THORN, px, 0);
         if (p != null) {
             p.note = size;
@@ -179,12 +193,12 @@ final class Course {
         return p;
     }
 
-    private void gate(float px) {
+    void gate(float px) {
         Peril p = host.peril(Peril.GATE, px, 0);
         if (p != null) p.y = road.hill(px);
     }
 
-    private void glints(float x0, float y0, float x1, float y1, float bow, int n) {
+    void glints(float x0, float y0, float x1, float y1, float bow, int n) {
         for (int i = 0; i < n; i++) {
             float u = n == 1 ? 0.5f : i / (n - 1f);
             host.loot(Loot.GLINT, M.lerp(x0, x1, u), M.lerp(y0, y1, u) + bow * 4 * u * (1 - u));
@@ -192,13 +206,13 @@ final class Course {
     }
 
     /** 顺着一跳的弧线撒一把光屑，跳点在 px 前头一点 */
-    private void hop(float px, float gy, int n) {
+    void hop(float px, float gy, int n) {
         float half = s(0.33f);
         glints(px - half, gy + 130, px + half, gy + 130, 165, n);
     }
 
     /** 该给东西了就放在这儿 */
-    private boolean treat(float px, float py) {
+    boolean treat(float px, float py) {
         int k = host.due(px);
         if (k < 0) return false;
         host.loot(k, px, py);
@@ -232,9 +246,19 @@ final class Course {
             flat(1.6f);
             return;
         }
+        if (breath && only < 0) { // 一道长坡、一路光屑，没有一样伤人的
+            breath = false;
+            log(-3);
+            roll(0.3f, 10);
+            float x0 = x;
+            roll(2.4f, 46);
+            for (float a = x0 + s(0.1f); a < x - s(0.1f); a += s(0.07f)) host.loot(Loot.GLINT, a, road.hill(a) + 60 + 130 * Math.max(0, M.sin((a - x0) / s(0.62f) * M.PI)));
+            return;
+        }
         if (!noFoes) {
             if (sinceBoss > bossIn) {
                 sinceBoss = 0;
+                bossIn = 62 + 5 * Math.min(6, tier);
                 stage = true;
                 road.patch(x, x, Strata.PLAIN, 0); // 前头铺到一半的地貌到场子门口为止
                 roll(1.2f, 20);
@@ -243,13 +267,13 @@ final class Course {
             }
             if (sinceElite > eliteIn) {
                 sinceElite = 0;
-                eliteIn = 44;
+                eliteIn = 44 + 3 * Math.min(5, tier); // 越往后地形自己就够忙的，精英来得疏一点
                 stage = true;
                 roll(1.2f, 24);
                 host.cue(ELITE, x - s(0.6f));
                 return;
             }
-            if (sinceMob > (laid < 30 ? 9 : 11 - 5 * Math.min(1, heat))) {
+            if (sinceMob > (laid < 30 ? 9 : 11 - 5 * Math.min(1, heat) + 2.2f * Math.min(6, tier))) {
                 sinceMob = 0;
                 pack();
                 return;
@@ -258,21 +282,43 @@ final class Course {
         if (only >= 0) {
             count++;
             roll(0.6f, 20);
-            lay(only);
+            if (only >= Trials.FIRST) hard(only - Trials.FIRST);
+            else lay(only);
             return;
         }
-        if (sinceForm > (laid < 40 ? 9 : 17)) {
+        if (sinceForm > (laid < 40 ? 9 : 17 + 1.5f * Math.min(6, tier))) {
             sinceForm = 0;
             form(nextForm());
             return;
         }
+        if (tier > 0 && rng.next() < Trials.share(tier)) {
+            int k = hardDeck.drawWeighted(rng, Trials.WEIGHT, Trials.open(tier, lastHard));
+            lastHard = k;
+            hard(k);
+            return;
+        }
         int openMask = 0;
-        for (int i = 0; i < KINDS; i++) if (open(i)) openMask |= 1 << i;
+        for (int i = 0; i < KINDS; i++) if (open(i) && !(tier >= 4 && Trials.stale(i))) openMask |= 1 << i;
         int k = segDeck.drawWeighted(rng, WEIGHT, openMask);
         before = last;
         last = k;
+        float from = x;
         lay(k);
-        roll(M.lerp(0.55f, 0.30f, Math.min(1, heat)), 30);
+        trials.spice(k, from);
+        rest();
+    }
+
+    private int lastHard = -1;
+
+    /** 两段之间歇多久：越往后越短 */
+    private void rest() {
+        roll(M.lerp(0.55f, 0.30f, Math.min(1, heat)) - 0.12f * Ordeal.over(tier, 3, 8), 30);
+    }
+
+    private void hard(int k) {
+        log(Trials.FIRST + k);
+        trials.lay(k);
+        rest();
     }
 
     /** 下一个大地势：太高了就往下走，太低了就往上爬，局内洗牌袋保证五种大地势轮流出现 */
@@ -290,8 +336,10 @@ final class Course {
     private void form(int k) {
         prevForm = lastForm;
         lastForm = k;
+        float from = x;
         lay(k);
-        roll(0.6f, 30);
+        trials.spice(k, from);
+        roll(0.6f - 0.2f * Ordeal.over(tier, 3, 8), 30);
     }
 
     /** 到了该换地貌的地方：往前铺一段新的（洗牌袋伪随机轮换地貌纹理） */
@@ -316,10 +364,11 @@ final class Course {
     private void pack() {
         int n = heat > 0.55f && rng.next() < 0.6f ? 2 : 1;
         log(-2);
+        if (tier >= 4) n = 1;
         roll(0.5f, 20);
         for (int i = 0; i < n; i++) {
             host.cue(MOB, x);
-            roll(2.9f, 26);
+            roll(2.9f - 0.5f * Ordeal.over(tier, 3, 7), 26);
         }
         flat(0.4f);
     }
@@ -889,7 +938,7 @@ final class Course {
     }
 
     /** 一截长坡：from 0 平起平收，1 起头平、尾上带着坡，2 两头都带坡，3 带着坡进来、收平 */
-    private void slope(float sec, float dy, int how) {
+    void slope(float sec, float dy, int how) {
         float dx = s(sec), m = dy / dx;
         x += dx;
         y += dy;
@@ -897,7 +946,7 @@ final class Course {
     }
 
     /** 高晶一根：一跳的高度够不着顶 */
-    private void tall(float px) {
+    void tall(float px) {
         thorn(4, px);
         float gy = road.hill(px);
         glints(px - s(0.36f), gy + 230, px + s(0.36f), gy + 230, 330, 9);

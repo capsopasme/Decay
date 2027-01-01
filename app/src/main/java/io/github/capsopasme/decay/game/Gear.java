@@ -13,10 +13,13 @@ final class Gear {
             0xFF4AC8FF, 0xFF8CE6B8, 0xFFB8A0FF, // 怒潮、镇岳印、悬镜
             0xFFFFCB66, // 蚀日
             0xFF4CF0C8, 0xFFFFA83C, 0xFF9CD8FF, 0xFF8CA8FF, // 四种飞行道具
-            0xFFFFC2DA, 0xFFC8D4F0, 0xFF6AE8D0, 0xFFE8C48A, 0xFF74D4E8}; // 鹤翼、御剑、墨龙、踏雁、云鲲
+            0xFFFFC2DA, 0xFFC8D4F0, 0xFF6AE8D0, 0xFFF0785A, 0xFF74D4E8}; // 鹤翼、御剑、墨龙、走笔、云鲲
+
+    private final Menace menace;
 
     Gear(Skim game) {
         this.game = game;
+        menace = new Menace(game, this);
     }
 
     static float r(int c) {
@@ -39,7 +42,7 @@ final class Gear {
     private static final float[] FAT = {12, 14, 15, 18, 15};
 
     /** 长在地上的一丛：外头的矮、往外歪，中间的高 */
-    private int cluster(int note, int seed, float high) {
+    int cluster(int note, int seed, float high) {
         int n = COUNT[note];
         for (int k = 0; k < n; k++) { // 从外往里排，中间那根最后画
             int side = k % 2 == 0 ? 1 : -1, ring = (n - k) / 2;
@@ -72,8 +75,19 @@ final class Gear {
         m.end();
     }
 
+    /** {@link #cluster} 排好的那一丛，从 root 往上长出 up 成 */
+    void bunch(Mesh m, float x, float root, int note, int seed, float up) {
+        int n = COUNT[note];
+        for (int pass = 0; pass < 2; pass++) for (int k = 0; k < n; k++) {
+            float bx = x + cx[k], tx = bx + cl[k] * up, ty = root - 14 - ch[k] * up;
+            if (pass == 0) Gem.edge(m, bx, root, tx, ty, cw[k], false, seed + k, Gem.RUBY[0], 3.4f);
+            else Gem.crystal(m, bx, root, tx, ty, cw[k], false, seed + k, Gem.RUBY);
+        }
+    }
+
     /** 扎在路上的先画，根脚让草皮盖住（分批合批：光池 -> 底晕 -> 晶簇网格 -> 亮芯） */
     void gates(Gfx g, View v, float left, float right) {
+        menace.rooted(g, v, left, right);
         Mesh m = game.mesh;
         float beat = 0.82f + 0.18f * M.sin(game.worldTime * 4.2f);
         boolean any = false;
@@ -160,6 +174,7 @@ final class Gear {
             Gem.ball(m, bx, by, 31, -a * 1.4f, 0.4f, Gem.RUBY);
             m.end();
         }
+        menace.streams(g, v, left, right);
         rails(g, v, left, right);
         ledges(g, v, left, right);
     }
@@ -386,6 +401,7 @@ final class Gear {
 
     void perils(Gfx g, View v, float left, float right) {
         Mesh m = game.mesh;
+        menace.over(g, v, left, right);
         for (Peril p : game.perils) if (p.live && p.kind == Peril.BOULDER) {
             float x = v.sx(p.x, 0), y = v.sy(p.y, 0);
             if (x < left - 200 || x > right + 200) continue;
@@ -1378,11 +1394,11 @@ final class Gear {
                 m.line(14, -7, 10, -19, 2.4f, 1, c, c);
                 for (int i = 0; i < 3; i++) m.tri(-14 + i * 7, 1 - i * 1.5f, -10 + i * 7, -8 - i, -8 + i * 7, 1 - i, c);
                 break;
-            case Loot.GOOSE: // 一只展翅的雁
-                m.bend(-19, 4, -4, 10, 9, 1, 2, 7, c);
-                m.line(8, 1, 21, -5, 4, 3, c, c);
-                m.tri(-6, 3, 6, 2, -13, -19, c);
-                m.tri(0, 3, 8, 1, 3, -13, c & 0xB0FFFFFF);
+            case Loot.BRUSH: // 一管笔，笔尖拖出一道弯
+                m.line(19, -19, 3, -3, 5, 5, c, c);
+                m.quad(6, -8, 8, -1, -7, 9, 0, -3, c);
+                m.tri(3, -3, 1, 1, -9, 11, c);
+                m.bend(-9, 11, 2, 21, 20, 8, 5, 1.5f, c);
                 break;
             case Loot.KUN: // 一头鲸跃在浪上
                 m.bend(-15, -3, 2, -17, 20, 2, 5, 11, c);

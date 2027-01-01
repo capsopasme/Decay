@@ -8,6 +8,16 @@ final class Peril {
     static final int FLAT = 10, PUPPET = 11, ANCHOR = 12, INK = 13, ECHO = 14, POOL = 15;
     /** 越滚越大的雪团（last 秒滚到最大，k 是最大的半径）；一整片垂下来的冰帘（k 是半边多宽，得一直贴着地滑过去） */
     static final int SNOW = 16, VEIL = 17;
+    /**
+     * 越往后才越多的五样，都照着“主角离 x 还有几秒”来动，跑得快慢都刚好在 x 处碰头：
+     * 惊晶（到跟前才窜出来，note 0、1、4 是地上的三种个头，HUNG 是头顶砸下来的）；浮隙（一堵晶墙，只留一道口子，口子在三层里乱窜，到跟前才定下来）；
+     * 飞矢（note 是哪一层：0 贴地、1 齐头、2 半空——那种站着别动就过去了）；星环上绕着转的晶球；迎面涌来（或者从身后追来）的晶浪
+     */
+    static final int SNAP = 18, SLUICE = 19, SHARD = 20, ORB = 21, SURGE = 22;
+    static final int HUNG = 5;
+    /** 浮隙三层口子的下沿、上沿；飞矢三层各飞多高 */
+    static final float[] GAP_LOW = {-60, 116, 330}, GAP_TOP = {62, 412, 720}, FLY = {28, 94, 226};
+    static final float ORB_R = 30, CREST = 94;
     static final float SNOW_SMALL = 40;
     /** 布景板上的窗：台沿和楣梁离地多高；门洞多高；板子多高 */
     static final float SILL = 136, LINTEL = 404, DOOR = 88, FLAT_TOP = 720;
@@ -18,6 +28,8 @@ final class Peril {
     float x, y, vx, vy, age, seed, k = 1;
     /** 先亮多久才要命、要命多久；一条带子离地多高 */
     float wind, last, low, high;
+    /** 照着主角动的那几样：碰头的地方（x、y 是它此刻真在的地方） */
+    float home, rise;
     boolean live, passed, back;
     /** 是精英或头目放出来的：贴身躲过它才值得给一个镜头 */
     boolean foe;
@@ -53,6 +65,67 @@ final class Peril {
     /** 先跟着人走、到点才自己动的那几样 */
     boolean follows() {
         return kind == FLAT || kind == PUPPET || kind == INK || kind == ECHO;
+    }
+
+    /** 露底还不到 late 秒：人还没反应过来 */
+    boolean unseen(float hx, float late) {
+        return kind == SNAP ? sprung(0, hx) < late : kind == SLUICE ? due(hx) > wind - late : timed() && kind != ORB && due(hx) > wind - late;
+    }
+
+    /** 照着主角还有几秒跑到来动的 */
+    boolean timed() {
+        return kind >= SNAP && kind <= SURGE;
+    }
+
+    /** 主角在 hx 的时候，离碰头还有几秒 */
+    float due(float hx) {
+        return (home - hx) / Math.max(240, drift);
+    }
+
+    /** 这一步它该在哪儿 */
+    void follow(float hx, Road road) {
+        if (kind == SHARD || kind == SURGE) {
+            x = meets(hx);
+            float g = road.hill(x);
+            if (g > Road.NONE) rise = g;
+            y = rise + (kind == SHARD ? FLY[note] : 0);
+        } else if (kind == ORB) {
+            float a = spin(due(hx));
+            x = home + low * M.cos(a);
+            y = rise + low * M.sin(a);
+        }
+    }
+
+    /** 惊晶窜出来多久了；负数就是还没动静。s 秒后主角在 hx */
+    float sprung(float s, float hx) {
+        return last >= 0 ? last + s : wind - due(hx);
+    }
+
+    /** 浮隙：从定下来往回数第 n 手停在哪一层（第 0 手就是最后那一层） */
+    private int lane(int n) {
+        int at = (int) low;
+        for (int i = 1; i <= n; i++) at = (at + (M.hash((int) (seed * 911) + i * 17) < 0.5f ? 1 : 2)) % 3;
+        return at;
+    }
+
+    /** 浮隙此刻的口子：o[0] 下沿、o[1] 上沿（离地多高）。@return 已经定下来了 */
+    boolean gap(float due, float[] o) {
+        float over = due - wind;
+        int n = over <= 0 ? 0 : 1 + (int) (over / high);
+        float u = M.smooth(0, 0.15f, n == 0 ? -over : n * high - over);
+        int from = lane(n + 1), to = lane(n);
+        o[0] = M.lerp(GAP_LOW[from], GAP_LOW[to], u);
+        o[1] = M.lerp(GAP_TOP[from], GAP_TOP[to], u);
+        return n == 0;
+    }
+
+    /** 迎面飞来的两样，主角在 hx 时它到了哪儿：离多远就按几成的远近再往外退，所以一定在 home 处碰头 */
+    float meets(float hx) {
+        return home + (home - hx) * k;
+    }
+
+    float spin(float due) {
+        return seed * M.TAU + high * due;
     }
 
     /** s 秒后那几样在哪儿：没出手的时候还贴着人走，drift 是他的快慢，vx 是出手以后自己的快慢 */
@@ -156,6 +229,36 @@ final class Peril {
                 set(o, x - k, g + GATE_LOW, x + k, g + 460);
                 return true;
             }
+            case SNAP: {
+                if (sprung(s, hx) < 0.04f) return false;
+                if (note == HUNG) set(o, x - 62, y + GATE_LOW, x + 62, y + GATE_TOP);
+                else set(o, x - THORN_W[note], y - 30, x + THORN_W[note], y + THORN_H[note]);
+                return true;
+            }
+            case SLUICE: {
+                gap(due(hx), edge);
+                if (note == 0 && edge[0] < 8) return false;
+                set(o, x - 26, note == 0 ? y - 30 : y + edge[1], x + 26, note == 0 ? y + edge[0] : y + 1500);
+                return true;
+            }
+            case SHARD: {
+                float due = due(hx), cx = meets(hx), g = road.hill(cx);
+                if (due > wind) return false;
+                if (g <= Road.NONE) g = rise;
+                set(o, cx - 34, g + FLY[note] - 15, cx + 34, g + FLY[note] + 15);
+                return true;
+            }
+            case ORB: {
+                float a = spin(due(hx)), cx = home + low * M.cos(a), cy = rise + low * M.sin(a), r = ORB_R * 0.80f;
+                set(o, cx - r, cy - r, cx + r, cy + r);
+                return true;
+            }
+            case SURGE: {
+                float due = due(hx), cx = meets(hx), g = road.hill(cx);
+                if (due > wind || g <= Road.NONE) return false;
+                set(o, cx - 36, g - 20, cx + 36, g + CREST);
+                return true;
+            }
             case ANCHOR:
             case POOL: {
                 if (at < wind || last > 0 && at > wind + last) return false;
@@ -169,6 +272,8 @@ final class Peril {
                 return false;
         }
     }
+
+    private static final float[] edge = new float[2];
 
     private static void set(float[] o, float l, float b, float r, float t) {
         o[0] = l;

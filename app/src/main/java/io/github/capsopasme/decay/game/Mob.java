@@ -561,7 +561,7 @@ final class Mob {
         if (!elite()) { // 身后垫一团暗紫，深色的身子在夜里也认得出；要出手了转成暖色
             float my = v.sy(midY(), 0);
             g.glow(sx, my, 118 + 56 * c, M.alpha(0xFF2A0E52, 0.50f), false);
-            g.glow(sx, my, 92 + 70 * c, M.alpha(M.mix(0xFF8A5CF0, 0xFFFF6A30, c), 0.25f + 0.40f * c), true);
+            g.glow(sx, my, 92 + 70 * c, M.alpha(M.mix(0xFF8A5CF0, 0xFFFF6A30, c), (gear.game.scape.here == Biome.GHOST ? 0.46f : 0.25f) + 0.40f * c), true); // 鬼域底色暗，衬亮些
         }
         switch (kind) {
             case LAMP:
