@@ -642,6 +642,7 @@ final class Feud extends Bout {
         zoomTo(g);
         altar.ground(g, mesh, land, left, right, night, redden);
         altar.props(g, mesh, land, left, right, night);
+        altar.bits(g, land, night, false);
         g.restore();
         if (dusk > 0.01f) g.rect(-80, -80, w + 80, h + 80, M.alpha(0xFF0A0614, 0.34f * dusk));
         if (gloom > 0.01f) { // 黑棺：四下一暗，两个大字立在人后头
@@ -668,7 +669,7 @@ final class Feud extends Bout {
         if (!halted && !casket.caught) actor(g);
         casket.front(g, mesh, land);
         over(g);
-        altar.bits(g, land, night);
+        altar.bits(g, land, night, true);
         gale.draw(g, land, false);
         motes.draw(g, as, land, mesh);
         sparkle(g);

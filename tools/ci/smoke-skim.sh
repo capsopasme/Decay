@@ -48,9 +48,10 @@ check "手势"
 
 # 首领模式：标题 → 择敌 → 挑牌。挑几个后来加的头目，让它们在安卓上实实在在画一遍
 # 模拟器一秒只画两三帧，游戏里的时间走得很慢：择敌页要过了 0.25 秒游戏时间才认点击，头目也要一会儿才登场
-# 单挑十张牌（两行五张），右边一列上头是连战、下头是芥子，版面和 Menu 里一个算法（模拟器没有挖孔，安全边距按 0）
-L=$((W * 720 / H)); GAP=14; CW=$(((L - 44 - 5 * GAP) / 6)); [ "$CW" -gt 222 ] && CW=222
-cardx() { echo $(((L - 6 * CW - 5 * GAP) / 2 + ($1 % 5) * (CW + GAP) + CW / 2)); }
+# 单挑十张牌（两行五张），右边两张大牌是终极一战，版面和 Menu 里一个算法（模拟器没有挖孔，安全边距按 0）
+L=$((W * 720 / H)); GAP=14; CW=$(((L - 44 - 6 * GAP) * 10 / 76)); [ "$CW" -gt 206 ] && CW=206
+WIDE=$((CW * 13 / 10)); LEFT=$(((L - 5 * CW - 2 * WIDE - 6 * GAP) / 2))
+cardx() { echo $((LEFT + ($1 % 5) * (CW + GAP) + CW / 2)); }
 cardy() { echo $((277 + ($1 / 5) * 278)); }
 frames() { adb logcat -d -s Decay:I | grep -c "首帧已绘制" || true; }
 duel() { # 第几张牌（从 0 数） 名字
@@ -73,9 +74,10 @@ duel 6 ship
 duel 7 scribe
 duel 8 worm
 duel 9 demon
-cardx() { echo $(((L - 6 * CW - 5 * GAP) / 2 + 5 * (CW + GAP) + CW / 2)); } # 右边那一列
-cardy() { echo 555; }
+cardx() { echo $((LEFT + 5 * (CW + GAP) + ($1 - 11) * (WIDE + GAP) + WIDE / 2)); } # 右边两张大牌
+cardy() { echo 415; }
 duel 11 child
+duel 12 elder
 
 # 从第 60 秒的难度开始，待在哪处、叫什么出来，机器人跑
 from() { # 名字 哪处 叫什么 等几秒 拍几张
@@ -112,5 +114,9 @@ from 33-child 0 kid1 14 3
 from 34-child2 0 kid2 14 3
 from 35-turn 0 kid3 16 3
 from 36-end 0 kid4 14 3
+from 37-elder 0 gore1 14 3
+from 38-prime 0 gore2 14 3
+from 39-rebirth 0 gore3 16 3
+from 40-ash 0 gore4 14 3
 from 18-over 0 die 6 1
 adb logcat -d -s Decay:I | grep PERF | tail -12 || true

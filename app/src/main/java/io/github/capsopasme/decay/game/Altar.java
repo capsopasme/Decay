@@ -310,9 +310,10 @@ final class Altar {
     }
 
     /** 散在地上、飞在半空的碎石 */
-    void bits(Gfx g, View v, float alive) {
+    /** 碎石：落定了的垫在人脚后头，前前后后散着；还在飞的盖在人前头 */
+    void bits(Gfx g, View v, float alive, boolean flying) {
         tone = M.mix(0xFFFFFFFF, 0xFFB0808A, alive);
-        for (int i = 0; i < BITS; i++) if (ba[i] > 0) one(g, v, bp[i], bx[i], by[i], br[i], bk[i], bk[i], Math.min(1, ba[i] * 2));
+        for (int i = 0; i < BITS; i++) if (ba[i] > 0 && flying == (bvy[i] != 0 || by[i] > 6)) one(g, v, bp[i], bx[i], by[i] + 46 * M.hash(i * 7) - 20, br[i], bk[i], bk[i], Math.min(1, ba[i] * 2));
     }
 
     /** 贴着镜头飘过去的灰（二阶段是血沫） */

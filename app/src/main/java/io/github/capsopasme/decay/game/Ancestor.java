@@ -390,7 +390,7 @@ final class Ancestor extends Nemesis {
         poise = 0;
         settleAll();
         chants = 0;
-        x = hx > Altar.WIDE / 2 ? 700 : Altar.WIDE - 700;
+        x = M.clamp(hx + (hx > Altar.WIDE / 2 ? -820 : 820), 200, Altar.WIDE - 200);
         y = 0;
         vx = vy = 0;
         grounded = true;
