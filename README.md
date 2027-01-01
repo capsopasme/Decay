@@ -245,7 +245,7 @@
 - `tools/art/make_kid.py`、`make_yard.py`、`make_flights.py`：芥子的拆件和整身、小院、水墨飞行道具（白底图 `kid_*.png`、`yard_*.png`、`fly_*.png` 放在 `tools/art/` 下，不入库）抠成图集，抠图的手艺在 `sheets.py`
 - `tools/art/bake/`：六种地貌、幽洞、鹤羽、雪团和冰棱是三维搭好、Cycles 烘出来、再过一遍手绘笔触的。`sets.py` 烘，`looks.py`、`pack.py` 收进图集
 - `tools/art/make_kun.py`：云鲲重新塑形，把原来那张瘦的揭皮、补好、撑圆，鳍尾小山拆开。`make_brush.py`：走笔的大笔和墨里长出来的松竹亭山，全用代码画
-- `tools/art/make_ghost.py`：鬼域。`bake/ghost.py` 用三维搭好烘出来（`bake/sdf.py` 是捏脸、捏手的那套），这里蒙雾、点月亮、过笔触、裁图集
+- `tools/art/make_ghost.py`：鬼域。从画好的几张原图里抠件、接路面、把远景往两边接长、裁图集
 - `tools/art/make_bosses.py`：把偶师、布景板、渡雷号、书吏的白底拆件图（放在 `tools/art/` 下，不入库）抠成图集
 - `tools/art/make_city.py`：灯城的整套素材（长卷、图集、孔明灯）用代码画出来，改了直接重跑
 - `tools/art/make_mobs.py`：把三张小怪设定图（`wraith.png`、`pig.png`、`fish.png`，放在 `tools/art/` 下，不入库）抠成图集

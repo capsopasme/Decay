@@ -24,11 +24,11 @@ final class Land {
     private static final float[] MID_K = {1.0f, 1.06f, 1.06f, 1.06f, 1.0f, 1.0f, 1.0f, 1.0f}, MID_BASE = {668, 722, 704, 718, 688, 842, 716, 700}, MID_LIFT = {0.14f, 0.12f, 0.13f, 0.12f, 0.13f, 0.12f, 0.13f, 0.12f};
     private static final double[] MID_PX = {0.11, 0.09, 0.10, 0.09, 0.10, 0.09, 0.10, 0.10};
     /** 中景脚下化进去的那团气：颜色、浓淡 */
-    private static final int[] HAZE = {0xB0785A, 0x3A201C, 0x2C3654, 0x222650, 0x9CBCCC, 0xC8D8EA, 0xB08070, 0x35595A};
+    private static final int[] HAZE = {0xB0785A, 0x3A201C, 0x2C3654, 0x222650, 0x9CBCCC, 0xC8D8EA, 0xB08070, 0x585A80};
     private static final float[] HAZE_A = {0.82f, 0.70f, 0.66f, 0.74f, 0.45f, 0.5f, 0.6f, 0.5f};
     /** 垂挂物的明暗、脚下那道沿的颜色、天堑深处的颜色 */
     private static final float[] HANG_SHADE = {0.66f, 0.56f, 0.64f, 0.62f, 0.86f, 0.90f, 0.8f, 0.8f}, PROP_SHADE = {0.80f, 0.74f, 0.80f, 0.76f, 0.94f, 0.95f, 0.90f, 0.95f};
-    private static final int[] RIM = {0x57FFD49A, 0x6BFF9A58, 0x66A8C8FF, 0x52CFC0FF, 0x40FFF4C8, 0x18FFFFFF, 0x20FFD8A0, 0x38B8F0DC}, DEEP = {0x24100E, 0x180604, 0x070B18, 0x090718, 0x10283A, 0x5A7090, 0x1C0E10, 0x0A181C};
+    private static final int[] RIM = {0x57FFD49A, 0x6BFF9A58, 0x66A8C8FF, 0x52CFC0FF, 0x40FFF4C8, 0x18FFFFFF, 0x20FFD8A0, 0x30C0C8F8}, DEEP = {0x24100E, 0x180604, 0x070B18, 0x090718, 0x10283A, 0x5A7090, 0x1C0E10, 0x0A0C1A};
 
     Land(Assets.Loader l) {
         for (int i = 0; i < GHOST; i++) {
@@ -63,7 +63,7 @@ final class Land {
     }
 
     private static int walk(int land) {
-        return land == GHOST ? Math.round(GhostCut.ROAD[0]) : land < PALACE ? LandCut.ROAD[land][0] : LandCut2.ROAD[land - PALACE][0];
+        return land == GHOST ? Math.round(GhostCut.WALK) : land < PALACE ? LandCut.ROAD[land][0] : LandCut2.ROAD[land - PALACE][0];
     }
 
     private final float[] xy = new float[8], uv = new float[8];
