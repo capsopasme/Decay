@@ -137,7 +137,41 @@ final class GlGfx implements Gfx {
     private static final java.util.ArrayList<Tex> named = new java.util.ArrayList<>();
     private int warmed;
 
+    /** 退掉的素材：等到下一帧开头，在 GL 线程里真删 */
+    private static final java.util.ArrayList<Tex> freed = new java.util.ArrayList<>();
+
+    static void free(Tex t) {
+        synchronized (named) {
+            freed.add(t);
+        }
+    }
+
+    private void sweep() {
+        synchronized (named) {
+            for (Tex t : freed) {
+                GlTex gt = (GlTex) t.cache;
+                int at = named.indexOf(t);
+                if (at >= 0) {
+                    named.remove(at);
+                    if (at < warmed) warmed--;
+                }
+                if (gt == null) continue;
+                if (gt.pending != null) gt.pending.recycle();
+                gt.pending = null;
+                if (gt.id != 0) {
+                    GLES30.glDeleteTextures(1, new int[]{gt.id}, 0);
+                    if (curTex1Id == gt.id) curTex1Id = 0;
+                    if (curTex2Id == gt.id) curTex2Id = 0;
+                    gt.id = 0;
+                    allTex.remove(gt);
+                }
+            }
+            freed.clear();
+        }
+    }
+
     private void warmNext() {
+        if (!freed.isEmpty()) sweep();
         while (warmed < named.size()) {
             Tex t = named.get(warmed++);
             if (((GlTex) t.cache).id != 0) continue;
@@ -363,7 +397,9 @@ final class GlGfx implements Gfx {
             gt.pending = b;
             gt.mipmap = !isVol;
             t.cache = gt;
-            named.add(t);
+            synchronized (named) {
+                named.add(t);
+            }
             return t;
         } catch (IOException e) {
             throw new UncheckedIOException(e);

@@ -52,6 +52,8 @@ final class Combat {
     /** 三种小怪崩出来的碎屑颜色 */
     /** 打在对面身上崩出来的屑换一套颜色（芥子掉的是玻璃珠子的屑，不是「晦」的暗红壳） */
     int[] glass;
+    /** 这会儿影刃扎不扎得进他身上；扎不进就弹开 */
+    boolean deflect = true;
     private static final int[][] CHIPS = {{0xFFF0E4CC, 0xFF7C4C9C, 0xFFC9A878, 0xFF50306E},
             {0xFFE8FBFF, 0xFF8ED4E4, 0xFF4A9CC0, 0xFFC4F0F4}, {0xFF9CD08C, 0xFF4E9A68, 0xFFDCE8B0, 0xFF2C5A40},
             {0xFFE83850, 0xFF6A1428, 0xFFFFB8B4, 0xFF2A0A14}};
@@ -246,7 +248,7 @@ final class Combat {
                     if (!d.alive || Math.abs(d.y + d.mid() - b.y) > d.ry) continue;
                     if (d.x + d.rx > lo && d.x - d.rx < hi && (hit == null || (d.x - hit.x) * way < 0)) hit = d;
                 }
-                if (hit != null && hit.kind == Foe.CORE && glass != null) { // 扎不进去：在珠子壳上磕一下，打着转弹开
+                if (hit != null && hit.kind == Foe.CORE && glass != null && deflect) { // 扎不进去：在珠子壳上磕一下，打着转弹开
                     b.phase = Blade.BOUNCE;
                     b.fuse = 0.42f;
                     b.x = hit.x + (rng.range(0, 16) - hit.rx * 0.8f) * way;

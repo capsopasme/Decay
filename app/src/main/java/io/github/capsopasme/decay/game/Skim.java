@@ -135,6 +135,7 @@ public final class Skim implements Runner.Events, Course.Host, Mob.Host {
         this.platform = platform;
         this.loader = loader;
         kidShot = loader.load("k_shot");
+        goreShot = loader.load("g_shot0");
         as = assets;
         rng = new Rng(seed);
         course = new Course(road, this, seed + 2);
@@ -192,7 +193,7 @@ public final class Skim implements Runner.Events, Course.Host, Mob.Host {
     public int wantFps(int playFps) {
         if (paused) return 0;
         if (phase == TITLE || phase == SELECT || phase == OVER || phase == WON) return 60;
-        if (phase == DUEL && duel != null && duel.act == Duel.RESULT) return 60;
+        if (phase == DUEL && duel != null && duel.act == Bout.RESULT) return 60;
         return playFps;
     }
 
@@ -536,15 +537,15 @@ public final class Skim implements Runner.Events, Course.Host, Mob.Host {
     /** 切到后台：停在原处 */
     public void sleep() {
         cancel();
-        if (phase == PLAY && !auto || phase == DUEL && duel.act < Duel.END) paused = true;
+        if (phase == PLAY && !auto || phase == DUEL && duel.act < Bout.END) paused = true;
     }
 
     /** 返回键；真的该退出时返回 false */
     public boolean back() {
         if (phase == DUEL) {
-            if (paused || duel.act == Duel.RESULT) {
+            if (paused || duel.act == Bout.RESULT) {
                 paused = false;
-                leaveKid();
+                leaveBout();
             } else {
                 paused = true;
                 duel.cancel();
@@ -576,15 +577,21 @@ public final class Skim implements Runner.Events, Course.Host, Mob.Host {
 
     // ---------------------------------------------------------------- 终极一战
 
-    static final int KID = 40;
-    /** 头一回进去才搭（图多），之后留着 */
-    Duel duel;
+    static final int KID = 40, GORE = 41;
+    /** 头一回进去才搭（图多）；两场只留眼下这一场的，省得占两份显存 */
+    Bout duel;
+    private Shelf shelf;
     private Assets.Loader loader;
     /** 登场的特写：选敌页上的小像也用它 */
-    final Tex kidShot;
+    final Tex kidShot, goreShot;
 
-    void startKid() {
-        if (duel == null) duel = new Duel(this, loader, rng.below(1 << 20));
+    void startBout(int which) {
+        boolean kid = which == KID;
+        if (duel == null || kid != duel instanceof Duel) {
+            if (shelf != null) shelf.clear();
+            shelf = new Shelf(loader, kid ? Shelf.KID : Shelf.GORE);
+            duel = kid ? new Duel(this, shelf, rng.below(1 << 20)) : new Feud(this, shelf, rng.below(1 << 20));
+        }
         duel.resize(width, safeLeft, safeRight);
         duel.begin();
         paused = false;
@@ -593,7 +600,7 @@ public final class Skim implements Runner.Events, Course.Host, Mob.Host {
         platform.haptic(2);
     }
 
-    void leaveKid() {
+    void leaveBout() {
         tune.play(Cue.UI, 0);
         if (duel != null && duel.world.side < 0) duel.about();
         body.soul.side = 1;
@@ -601,10 +608,10 @@ public final class Skim implements Runner.Events, Course.Host, Mob.Host {
     }
 
     /** 记下这回的用时。@return 是不是新纪录 */
-    boolean kidTime(int ticks) {
-        int was = bestTime(KID);
+    boolean boutTime(int which, int ticks) {
+        int was = bestTime(which);
         if (was != 0 && ticks >= was) return false;
-        platform.save(saveKey(KID), ticks);
+        platform.save(saveKey(which), ticks);
         return true;
     }
 
@@ -661,7 +668,8 @@ public final class Skim implements Runner.Events, Course.Host, Mob.Host {
             if (b == Menu.BACK) {
                 tune.play(Cue.UI, 0);
                 go(TITLE);
-            } else if (b == Menu.CARD + Menu.CHILD) startKid();
+            } else if (b == Menu.CARD + Menu.CHILD) startBout(KID);
+            else if (b == Menu.CARD + Menu.ELDER) startBout(GORE);
             else if (b >= Menu.CARD) startBoss(b - Menu.CARD);
         } else if (bossMode) { // 首领模式的结算
             if (b == Menu.AGAIN) startBoss(pick);
@@ -698,7 +706,7 @@ public final class Skim implements Runner.Events, Course.Host, Mob.Host {
 
     /** 存用时的键。"boss3" 是以前三连战的成绩，不能让新头目认走 */
     private static String saveKey(int which) {
-        return which == KID ? "kid" : which == RUSH ? "rush10" : "boss" + (which < 3 ? which : which + 1); // 连战换了位数，成绩另记
+        return which == KID ? "kid" : which == GORE ? "gore" : which == RUSH ? "rush10" : "boss" + (which < 3 ? which : which + 1); // 连战换了位数，成绩另记
     }
 
     void startBoss(int which) {
@@ -2394,8 +2402,13 @@ public final class Skim implements Runner.Events, Course.Host, Mob.Host {
     public void summon(String what) {
         if (what == null) return;
         if (what.startsWith("kid")) { // kid 从登场看起；kid1、kid2 机器人直接打一、二段，kid3 看转场，kid4 看收场
-            startKid();
+            startBout(KID);
             if (what.length() > 3) duel.jumpTo(what.charAt(3) - '0');
+            return;
+        }
+        if (what.startsWith("gore")) { // 血魔老祖：gore 从登场看起；gore1、gore2 打一、二段，gore3 看换阶段，gore4 看收场
+            startBout(GORE);
+            if (what.length() > 4) duel.jumpTo(what.charAt(4) - '0');
             return;
         }
         if (phase == DUEL) {

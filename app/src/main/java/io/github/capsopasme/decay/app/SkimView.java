@@ -28,6 +28,7 @@ import io.github.capsopasme.decay.game.Assets;
 import io.github.capsopasme.decay.game.Paints;
 import io.github.capsopasme.decay.game.Shaders;
 import io.github.capsopasme.decay.game.Skim;
+import io.github.capsopasme.decay.game.Tex;
 
 /**
  * 专用 OpenGL ES 3.0 渲染线程 SurfaceView：
@@ -98,7 +99,17 @@ final class SkimView extends SurfaceView implements SurfaceHolder.Callback, Chor
             public void save(String key, int value) {
                 saved.edit().putInt(key, value).apply();
             }
-        }, seed, new Assets(n -> GlGfx.loadCpu(c.getAssets(), n), true), n -> GlGfx.loadCpu(c.getAssets(), n));
+        }, seed, new Assets(n -> GlGfx.loadCpu(c.getAssets(), n), true), new Assets.Loader() {
+            @Override
+            public Tex load(String name) {
+                return GlGfx.loadCpu(c.getAssets(), name);
+            }
+
+            @Override
+            public void free(Tex t) {
+                GlGfx.free(t);
+            }
+        });
         sound = new Sound(game.tune);
         getHolder().addCallback(this);
         setFocusable(true);

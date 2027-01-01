@@ -4,6 +4,10 @@ package io.github.capsopasme.decay.game;
 public final class Assets {
     public interface Loader {
         Tex load(String name);
+
+        /** 这张不用了，后端可以收回去 */
+        default void free(Tex t) {
+        }
     }
 
     public final Tex hat, head, torso, forearm, hand, limb;

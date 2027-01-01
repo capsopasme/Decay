@@ -839,7 +839,7 @@ final class GlShaders {
                     + "    highp vec2 d = q - u_wave.xy;\n"
                     + "    highp float r = length(d) + 0.001;\n"
                     + "    highp float s = r - u_wave.z;\n"
-                    + "    q -= d / r * u_wave.w * exp(-s * s / 2600.0) * (s > 0.0 ? 1.0 : 0.55);\n"
+                    + "    q -= d / r * u_wave.w * exp(-s * s / 2600.0) * mix(0.55, 1.0, smoothstep(-30.0, 30.0, s));\n"
                     + "  }\n"
                     + "  highp vec2 f = q - u_focus;\n"
                     + "  mediump float away = smoothstep(70.0, 430.0, length(f * vec2(1.0, 1.25)));\n"

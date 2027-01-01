@@ -71,7 +71,7 @@ final class Lens {
         waveX = x;
         waveY = y;
         waveR = r;
-        wavePush = push;
+        wavePush = M.clamp(push, -54, 54); // 再大，圈上的画面就叠到一块儿去了
     }
 
     void fade(float amount) {

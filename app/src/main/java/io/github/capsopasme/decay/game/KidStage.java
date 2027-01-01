@@ -681,14 +681,14 @@ final class KidStage {
 
     void settle() {
         ticks = Math.max(1, Math.round(d.fought * 10));
-        d.record = d.skim.kidTime(ticks);
+        d.record = d.skim.boutTime(Skim.KID, ticks);
     }
 
     void choose(float x, float y) {
         float w = d.width;
         if (Math.abs(y - 622) > 52) return;
-        if (Math.abs(x - (w / 2 - 150)) < 130) d.skim.startKid();
-        else if (Math.abs(x - (w / 2 + 150)) < 130) d.skim.leaveKid();
+        if (Math.abs(x - (w / 2 - 150)) < 130) d.skim.startBout(Skim.KID);
+        else if (Math.abs(x - (w / 2 + 150)) < 130) d.skim.leaveBout();
     }
 
     void result(Gfx g, Mesh m, float w, float h) {

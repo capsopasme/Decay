@@ -312,11 +312,11 @@ final class Puppet {
     // ---------------------------------------------------------------- 翅膀、旗
 
     interface Warp {
-        /** p：x、y 改成弯过以后的位置，第三格给明暗 */
+        /** p：x、y 改成弯过以后的位置，第三格给明暗，第四格给不透明度 */
         void bend(float[] p);
     }
 
-    private final float[] spot = new float[3];
+    private final float[] spot = new float[4];
 
     void grid(int part, int nx, int ny, Warp w) {
         room(nx * ny, (nx - 1) * (ny - 1) * 6);
@@ -328,9 +328,9 @@ final class Puppet {
             float u = M.lerp(p[0], p[2], i / (nx - 1f)), t = M.lerp(p[1], p[3], j / (ny - 1f));
             spot[0] = (u - p[4]) * k;
             spot[1] = (p[5] - t) * k;
-            spot[2] = 1;
+            spot[2] = spot[3] = 1;
             w.bend(spot);
-            v(spot[0], spot[1], u, t, tint(spot[2], 1));
+            v(spot[0], spot[1], u, t, tint(spot[2], spot[3]));
         }
         for (int j = 0; j + 1 < ny; j++) for (int i = 0; i + 1 < nx; i++) {
             int q = first + j * nx + i;

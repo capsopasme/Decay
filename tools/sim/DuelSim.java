@@ -27,8 +27,8 @@ public final class DuelSim {
             }
         }, seed, new Assets(n -> new Tex(n, 8, 8), true), n -> new Tex(n, 2048, 1024));
         s.resize(1600, 60, 0);
-        s.startKid();
-        return s.duel;
+        s.startBout(Skim.KID);
+        return (Duel) s.duel;
     }
 
     /** @return 打赢了没有 */
@@ -118,8 +118,8 @@ public final class DuelSim {
                 s.begin(20, r.nextInt(12), -1, true);
                 for (int k = 0; k < 600; k++) s.update(1 / 60f);
                 if (s.hero.x != s.hero.x || s.hero.y != s.hero.y) fail("从小院出来以后跑酷坏了 seed=" + seed);
-                s.startKid();
-                d = s.duel;
+                s.startBout(Skim.KID);
+                d = (Duel) s.duel;
             }
             Hero h = d.hero;
             float x = h.x * d.world.side;

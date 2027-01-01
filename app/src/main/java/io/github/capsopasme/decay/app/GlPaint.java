@@ -246,7 +246,7 @@ final class GlPaint {
               vec2 q = (v_uv - u_frame.yz) / u_frame.x;
               if (u_wave.w > 0.01) {
                 vec2 d = q - u_wave.xy; float r = length(d) + 0.001, s = r - u_wave.z;
-                q -= d / r * u_wave.w * exp(-s * s / 2600.0) * (s > 0.0 ? 1.0 : 0.55);
+                q -= d / r * u_wave.w * exp(-s * s / 2600.0) * mix(0.55, 1.0, smoothstep(-30.0, 30.0, s));
               }
               vec2 f = q - u_focus;
               mediump float away = smoothstep(70.0, 430.0, length(f * vec2(1.0, 1.25)));

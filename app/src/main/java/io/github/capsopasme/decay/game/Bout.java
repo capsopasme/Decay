@@ -29,6 +29,13 @@ abstract class Bout implements Hero.Events, Combat.Hooks {
     static final int SOULS = 5;
     float souls = SOULS;
     float guard, faint;
+    /** 上一回真挨打到现在多久 */
+    private float unhurt;
+
+    final float sinceHurt() {
+        return unhurt;
+    }
+
     float worldTime, time;
     int rite;
     float width = 1600, safeLeft, safeRight;
@@ -254,6 +261,7 @@ abstract class Bout implements Hero.Events, Combat.Hooks {
         fought = 0;
         lost = fell = 0;
         guard = faint = 0;
+        unhurt = 9;
         act = ENTER;
         cut = 0;
         record = false;
@@ -600,6 +608,7 @@ abstract class Bout implements Hero.Events, Combat.Hooks {
         float ult = combat.ultAge, flow = Eclipse.flow(ult), drift = dt * flow; // 天地的钟
         worldTime += drift * (1 - 0.7f * hush);
         guard -= dt;
+        unhurt += dt;
         passing -= dt;
         warped -= dt;
         faint = M.approach(faint, 0, 5, dt);
@@ -1716,6 +1725,7 @@ abstract class Bout implements Hero.Events, Combat.Hooks {
         guard = Strike.GRACE[s.stun];
         lull = 0;
         faint = 1;
+        unhurt = 0;
         souls = Math.max(god ? 1 : 0, souls - 1);
         lost++;
         lastHurt = s.name + tag(s);
@@ -1980,7 +1990,7 @@ abstract class Bout implements Hero.Events, Combat.Hooks {
     void nemesis(Gfx g, float w) {
         Nemesis n = foe();
         float cx = w * 0.46f, half = Math.min(330, w * 0.20f), full = n.gates()[0], y = 40, now = M.clamp(n.hp / full, 0, 1), was = M.clamp(n.shown / full, 0, 1);
-        g.text(n.title(), cx - half - 48, y + 13, 34, 0xFFF6EEFF, Gfx.CENTER);
+        g.text(n.title(), cx - half - 14, y + 13, 34, 0xFFF6EEFF, Gfx.RIGHT);
         g.line(cx - half - 2, y, cx + half + 2, y, 13, 0xB0140C28);
         if (was > 0.002f) g.line(cx - half, y, cx - half + 2 * half * was, y, 7, 0xD0FFF0D8);
         int c0 = lifeColor();

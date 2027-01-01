@@ -6,6 +6,8 @@ package io.github.capsopasme.decay.game;
  * 纯 Java：{@link #render} 由外头的音频线程来要数据，{@link #play} 随便哪个线程都能叫。
  */
 public final class Tune {
+    /** 血海祖庭的曲子、收场时的余音：不是天地，单独两份谱 */
+    static final int ALTAR = Biome.COUNT, ASHES = Biome.COUNT + 1;
     /** 32kHz (Nyquist 16kHz > 全部乐器最高泛音 15kHz)：无听感损失，CPU 与内存直降 33% */
     public static final int RATE = 32000;
     private static final float RATE_SCALE = 48000f / RATE;
@@ -73,6 +75,9 @@ public final class Tune {
     private float[] bass, saw, kick, snare, hat, tom, rim, shaker, boom, whoosh, slash, thud, crack, glassy, swell, growl;
     /** 鬼域专用：八音盒、远处的唢呐、没有字的哼唱、小锣、贴着耳朵的一口气 */
     private float[] tine, tineHigh, shawm, hum, gong, breath;
+    /** 血海祖庭专用：琵琶、堂鼓、大钹 */
+    private float[][] pipa;
+    private float[] hall, cymbal;
     private volatile boolean built;
     private final Rng rng = new Rng(2024);
 
@@ -112,7 +117,57 @@ public final class Tune {
         hum = loop(330, 11, new float[]{420, 900, 2750}, new float[]{190, 230, 420}, new float[]{1, 0.34f, 0.06f}, 0.02f, 0.5f);
         gong = gong();
         breath = breath();
+        pipa = new float[KEYS][];
+        for (int i = 0; i < KEYS; i++) pipa[i] = pipa(hz(KEY_LOW + i * KEY_STEP));
+        hall = drum(0.95f, 132, 61, 15, 4.6f, 0.34f);
+        cymbal = cymbal();
         built = true;
+    }
+
+    /** 琵琶：拨一下弦，短短一段噪声在弦上来回跑，每过一趟就钝一点 */
+    private float[] pipa(float f) {
+        int n = (int) (RATE * 1.25f);
+        float[] out = new float[n];
+        float len = RATE / f - 0.5f;
+        int whole = (int) len;
+        float part = len - whole, lp = 0;
+        float[] line = new float[whole + 2];
+        for (int i = 0; i < line.length; i++) {
+            lp += (rng.range(-1, 1) - lp) * 0.62f;
+            line[i] = lp;
+        }
+        int at = 0, size = line.length;
+        float last = 0, keep = (float) Math.pow(0.004, 1 / (f * (f > 300 ? 0.95 : 1.5)));
+        for (int i = 0; i < n; i++) {
+            float a = line[(at + 1) % size], b = line[at], x = b * part + a * (1 - part), y = (0.56f * x + 0.44f * last) * keep;
+            last = x;
+            out[i] = x;
+            line[at] = y;
+            at = (at + 1) % size;
+        }
+        for (int i = 0; i < n; i++) { // 指甲刮弦的那一下，和琴腹的一点嗡
+            float t = i / (float) RATE;
+            out[i] = (out[i] + 0.35f * rng.range(-1, 1) * (float) Math.exp(-420 * t) + 0.10f * (float) (Math.sin(2 * Math.PI * 290 * t) * Math.exp(-22 * t))) * Math.min(1, i / 10f);
+        }
+        return level(out, 0.85f);
+    }
+
+    /** 大钹：一把不成倍数的金属分音，掺着沙沙的高频 */
+    private float[] cymbal() {
+        int n = (int) (RATE * 1.6f);
+        float[] out = new float[n];
+        for (int k = 0; k < 22; k++) {
+            float f = 420 + 7200 * (float) Math.pow(rng.next(), 1.3), d = 2.2f + 5.5f * rng.next(), g = rng.range(0.3f, 1);
+            double p = rng.next() * 6, w = 2 * Math.PI * f / RATE;
+            for (int i = 0; i < n; i++, p += w) out[i] += g * (float) (Math.sin(p) * Math.exp(-d * i / RATE));
+        }
+        float lp = 0;
+        for (int i = 0; i < n; i++) {
+            float v = rng.range(-1, 1), t = i / (float) RATE;
+            lp += (v - lp) * 0.3f;
+            out[i] = (out[i] * 0.5f + (v - lp) * 5 * (float) Math.exp(-3.4 * t)) * Math.min(1, i / 24f);
+        }
+        return level(out, 0.7f);
     }
 
     static float hz(float midi) {
@@ -442,8 +497,8 @@ public final class Tune {
     // ---------------------------------------------------------------- 谱子
 
     /** 每处天地：主音、快慢、四小节的和弦（根音和三个和弦音，相对主音的半音数）、旋律（相对主音，-99 不响） */
-    private static final int[] HOME = {62, 58, 66, 64, 67, 57, 55, 53, 60, 65, 62, 57, 59};
-    private static final float[] PACE = {118, 104, 112, 108, 114, 110, 100, 116, 92, 122, 102, 96, 90};
+    private static final int[] HOME = {62, 58, 66, 64, 67, 57, 55, 53, 60, 65, 62, 57, 59, 62, 62};
+    private static final float[] PACE = {118, 104, 112, 108, 114, 110, 100, 116, 92, 122, 102, 96, 90, 128, 74};
     private static final int[][][] CHORD = {
             {{0, 4, 7, 14}, {-5, 2, 7, 11}, {-3, 4, 9, 12}, {-7, 0, 5, 9}},
             {{0, 7, 11, 16}, {-3, 4, 7, 12}, {-7, 0, 4, 9}, {-5, 2, 5, 9}},
@@ -457,7 +512,9 @@ public final class Tune {
             {{0, 4, 7, 12}, {-7, 0, 5, 9}, {-5, 2, 7, 11}, {0, 4, 7, 12}},
             {{0, 7, 12, 16}, {-3, 4, 9, 14}, {-7, 0, 9, 12}, {-5, 2, 7, 14}},
             {{0, 7, 12, 15}, {-2, 5, 10, 14}, {-5, 2, 7, 10}, {-4, 3, 8, 12}},
-            {{0, 7, 12, 13}, {-4, 5, 8, 13}, {1, 5, 8, 17}, {-5, 1, 7, 12}}};
+            {{0, 7, 12, 13}, {-4, 5, 8, 13}, {1, 5, 8, 17}, {-5, 1, 7, 12}},
+            {{0, 7, 12, 15}, {-4, 3, 8, 12}, {-7, 5, 8, 12}, {-5, 2, 7, 11}},
+            {{0, 7, 12, 16}, {-3, 4, 9, 12}, {-7, 5, 9, 12}, {-5, 2, 7, 14}}};
     private static final int[][] TUNE = {
             {16, -99, -99, 14, -99, 12, -99, 14, 16, -99, 19, -99, -99, -99, 14, -99, 12, -99, -99, 9, -99, 12, -99, 14, 16, -99, -99, 14, 12, -99, -99, -99,
                     16, -99, -99, 14, -99, 12, -99, 16, 19, -99, 21, -99, -99, -99, 19, -99, 17, -99, -99, 16, -99, 14, -99, 12, 14, -99, -99, -99, -99, -99, -99, -99},
@@ -493,7 +550,13 @@ public final class Tune {
                     19, -99, -99, 22, 24, -99, -99, -99, 22, -99, 19, -99, 17, -99, -99, -99, 15, -99, 17, -99, 15, -99, 12, -99, 10, -99, -99, 12, -99, -99, -99, -99},
             // 鬼域：另有一份谱子（见 wake），这里只在骑着坐骑时用
             {19, -99, -99, 20, -99, -99, 19, -99, -99, -99, 17, -99, -99, -99, 13, -99, 12, -99, -99, -99, -99, -99, 13, -99, 17, -99, -99, -99, 12, -99, -99, -99,
-                    19, -99, -99, 20, -99, -99, 24, -99, -99, -99, 20, -99, -99, -99, 19, -99, 17, -99, -99, -99, -99, -99, -99, -99, 13, -99, -99, -99, 12, -99, -99, -99}};
+                    19, -99, -99, 20, -99, -99, 24, -99, -99, -99, 20, -99, -99, -99, 19, -99, 17, -99, -99, -99, -99, -99, -99, -99, 13, -99, -99, -99, 12, -99, -99, -99},
+            // 血海祖庭：另有一份谱子（见 feud）
+            {12, -99, -99, -99, -99, -99, 10, -99, 12, -99, -99, -99, 15, -99, -99, -99, 17, -99, -99, -99, -99, -99, -99, -99, 15, -99, 12, -99, 10, -99, -99, -99,
+                    8, -99, -99, -99, -99, -99, 10, -99, 12, -99, -99, -99, -99, -99, -99, -99, 10, -99, -99, -99, 5, -99, -99, -99, 7, -99, -99, -99, -99, -99, -99, -99},
+            // 尘归于海：同一支曲子，换成了明亮的调，慢慢地弹
+            {12, -99, -99, -99, -99, -99, 11, -99, 12, -99, -99, -99, 16, -99, -99, -99, 19, -99, -99, -99, -99, -99, -99, -99, 16, -99, 12, -99, 9, -99, -99, -99,
+                    9, -99, -99, -99, -99, -99, 11, -99, 12, -99, -99, -99, -99, -99, -99, -99, 14, -99, -99, -99, 11, -99, -99, -99, 12, -99, -99, -99, -99, -99, -99, -99}};
     /** 鬼域的摇篮曲（八音盒）：一共八小节，第四小节末了那个音总是不对 */
     private static final int[] LULL = {
             19, -99, -99, 20, -99, -99, 19, -99, -99, -99, 17, -99, -99, -99, 13, -99, 12, -99, -99, -99, -99, -99, 13, -99, 17, -99, -99, -99, 12, -99, -99, -99,
@@ -505,7 +568,19 @@ public final class Tune {
             {64, 24, 6}, {70, 25, 1}, {71, 24, 1}, {72, 20, 6}, {78, 19, 2}, {80, 17, 4}, {84, 18, 2}, {86, 17, 2}, {88, 13, 4}, {92, 12, 4}, {96, 13, 6}, {102, 12, 2}, {104, 8, 4}, {108, 7, 4}, {112, 12, 15}};
     /** 没有字的哼唱：一小节一个长音 */
     private static final int[] CROON = {12, 13, 17, 13, 12, 8, 13, 12};
-    private static final int[][] FIGURE = {{0, 2, 3, 2, 1, 2, 3, 2}, {0, 1, 2, 3, 2, 1, 2, 1}, {0, 3, 1, 2, 0, 3, 2, 1}, {3, 2, 1, 2, 3, 1, 2, 0}, {0, 2, 1, 3, 2, 3, 1, 2}, {0, 1, 2, 3, 2, 3, 1, 2}, {0, 0, 2, 1, 0, 0, 3, 2}, {0, 0, 1, 2, 0, 0, 3, 2}, {0, 1, 2, 3, 1, 2, 3, 2}, {0, 2, 1, 2, 3, 2, 1, 2}, {0, 2, 3, 1, 3, 2, 3, 1}, {0, 2, 1, 3, 0, 1, 2, 1}, {0, 2, 3, 1, 2, 3, 1, 2}};
+    private static final int[][] FIGURE = {{0, 2, 3, 2, 1, 2, 3, 2}, {0, 1, 2, 3, 2, 1, 2, 1}, {0, 3, 1, 2, 0, 3, 2, 1}, {3, 2, 1, 2, 3, 1, 2, 0}, {0, 2, 1, 3, 2, 3, 1, 2}, {0, 1, 2, 3, 2, 3, 1, 2}, {0, 0, 2, 1, 0, 0, 3, 2}, {0, 0, 1, 2, 0, 0, 3, 2}, {0, 1, 2, 3, 1, 2, 3, 2}, {0, 2, 1, 2, 3, 2, 1, 2}, {0, 2, 3, 1, 3, 2, 3, 1}, {0, 2, 1, 3, 0, 1, 2, 1}, {0, 2, 3, 1, 2, 3, 1, 2}, {0, 1, 2, 3, 1, 2, 3, 2}, {0, 1, 2, 3, 2, 1, 2, 3}};
+    /** 血海祖庭的主调（唢呐）：{第几个十六分、音、响几个十六分}，十六小节 */
+    private static final int[][] BLOOD = {{0, 12, 6}, {6, 10, 2}, {8, 12, 4}, {12, 15, 4}, {16, 17, 8}, {24, 15, 2}, {26, 12, 2}, {28, 10, 4}, {32, 8, 6}, {38, 10, 2}, {40, 12, 8}, {48, 10, 4}, {52, 5, 4}, {56, 7, 8},
+            {64, 12, 6}, {70, 15, 2}, {72, 17, 4}, {76, 19, 4}, {80, 22, 6}, {86, 19, 2}, {88, 17, 8}, {96, 20, 4}, {100, 19, 2}, {102, 17, 2}, {104, 15, 4}, {108, 17, 4}, {112, 19, 11}, {123, 18, 2}, {125, 19, 3},
+            {128, 24, 6}, {134, 22, 2}, {136, 24, 4}, {140, 27, 4}, {144, 22, 8}, {152, 19, 4}, {156, 22, 4}, {160, 20, 6}, {166, 22, 2}, {168, 24, 4}, {172, 20, 4}, {176, 22, 4}, {180, 19, 4}, {184, 17, 8},
+            {192, 15, 4}, {196, 19, 4}, {200, 22, 6}, {206, 24, 2}, {208, 25, 8}, {216, 24, 4}, {220, 20, 4}, {224, 24, 4}, {228, 22, 2}, {230, 20, 2}, {232, 19, 4}, {236, 17, 4}, {240, 19, 10}, {250, 18, 3}, {253, 19, 3}};
+    /** 一小节一个低音 */
+    private static final int[] TREAD = {0, 0, -4, -2, 0, 0, -7, -5, 0, -2, -4, -2, 3, 1, -4, -5};
+    /** 二阶段的低音：跑起来的十六分 */
+    private static final int[] CHARGE = {0, 0, 12, 0, 0, 12, 0, 0, 12, 0, 0, 12, 0, 10, 12, 7};
+    /** 琵琶的轮指：第几个十六分弹（相对和弦音的第几个） */
+    private static final int[] PICK = {0, -1, 1, 2, -1, 3, 2, -1, 1, -1, 3, 2, -1, 1, 2, 3};
+
     /** 头目的低音 */
     private static final int[] RIFF = {0, 0, 12, 0, 0, 10, 0, 7, 0, 0, 12, 0, 13, 12, 7, 6};
     private static final int[] DOOM = {0, 0, -4, -2};
@@ -567,7 +642,8 @@ public final class Tune {
             if (place == Biome.VILLAGE && (bar & 7) == 0 && (s == 0 || s == 8)) note(bells, home - 12, (s == 0 ? 0.20f : 0.13f) * v, 0.5f, 0.85f, 0); // 远处钟楼的钟
             if (place == Biome.PALACE && (bar & 3) == 0 && s == 0) note(bells, home, 0.17f * v, 0.45f, 0.9f, 0); // 山门里的钟
             if (place == Biome.TOMB && !idle && (bar & 3) == 3 && s == 8) voice(glassy, 1.7f, 0.05f * v, -0.5f, 0.8f, 0); // 风吹过剑丛，远远一声铮
-            if (fighting) {
+            if (place == ALTAR) feud(s, bar, v, heat, fighting, idle);
+            else if (fighting) {
                 battle(s, bar, v);
                 if (place == Biome.GHOST && (bar & 1) == 0 && s == 0) voice(gong, 0.8f, 0.10f * v, 0.3f, 0.6f, 0);
             } else if (place == Biome.GHOST) wake(s, bar, v, heat, ride, idle);
@@ -603,7 +679,7 @@ public final class Tune {
             }
         }
         int[] c = CHORD[place][bar & 3];
-        for (int k = 0; k < 3; k++) padWant[k] = hz(fighting ? home - 12 + DOOM[bar & 3] + (k == 0 ? 0 : k == 1 ? 7 : 12 + 3) : home + c[k + 1] - 12) / 220f;
+        for (int k = 0; k < 3; k++) padWant[k] = hz(place == ALTAR ? HOME[ALTAR] - 12 + TREAD[bar & 15] + (k == 0 ? 0 : k == 1 ? 7 : 12) : fighting ? home - 12 + DOOM[bar & 3] + (k == 0 ? 0 : k == 1 ? 7 : 12 + 3) : home + c[k + 1] - 12) / 220f;
         sixteenth++;
         scoring = false;
     }
@@ -661,6 +737,70 @@ public final class Tune {
         if (heat > 0.75f && (s == 7 || s == 10 || s == 15)) voice(tom, s == 15 ? 0.95f : 0.78f, 0.20f * v, 0.25f, 0.35f, 0);
         if (wantFight == 1 && (s % 4 == 0 || s == 7 || s == 15)) voice(tom, s % 8 == 0 ? 0.55f : 0.8f, 0.28f * v, 0.2f, 0.3f, 0);
         if ((bar & 7) == 7 && s >= 10) voice(tom, 0.6f + 0.06f * (s - 10), (0.10f + 0.03f * (s - 10)) * v, 0, 0.4f, 0);
+    }
+
+    /**
+     * 血海祖庭：堂鼓、琵琶、唢呐。一阶段他只用一只手，曲子也只走半拍的鼓，琵琶冷冷地点着；
+     * 二阶段（heat 满了）鼓点翻倍，低音跑成十六分，唢呐高低两支一起上，底下还有一群人在哼。
+     */
+    private void feud(int s, int bar, float v, float heat, boolean fight, boolean idle) {
+        int turn = bar & 15, home = HOME[ALTAR], root = home + TREAD[turn], at = sixteenth & 255;
+        float step = (float) (60 / (fight ? pace() : PACE[ALTAR]) / 4);
+        boolean full = heat > 0.9f;
+        v *= full ? 0.80f : 0.84f;
+        int third = TREAD[turn] == 0 || TREAD[turn] == -5 || TREAD[turn] == -7 ? 15 : 16; // 主、下属、属用小三度，别的用大三度
+        if (!fight) { // 还没动手：一记鼓，一条长音，远远一支唢呐
+            if (s == 0) {
+                voice(hall, 0.72f, 0.55f * v, 0, 0.6f, 0);
+                tone(bass, 55, home - 24, step * 15, 0.20f * v, 0, 0.2f);
+                bent(hum, 330, home + ((bar & 1) == 0 ? 0 : 1), -0.6f, 0.04f, 0.010f, step * 15.5f, 0.10f * v, 0.3f, 1.4f);
+            }
+            if (s == 6 || s == 7) voice(hall, 0.9f, 0.16f * v, 0.2f, 0.6f, 0);
+            if ((bar & 1) == 1 && s == 8) note(pipa, home + 12, 0.30f * v, -0.3f, 0.6f, 0);
+            if ((bar & 1) == 1 && s == 10) note(pipa, home + 13, 0.24f * v, 0.3f, 0.6f, 0);
+            return;
+        }
+        // 唢呐
+        for (int[] q : BLOOD) {
+            if (q[0] != at) continue;
+            if (!full && turn < 4 && (sixteenth >> 8 & 1) == 0) break; // 头四小节让给鼓
+            float long_ = q[2] * step * 0.95f;
+            bent(shawm, 440, home + q[1], q[2] > 3 ? -1.2f : -0.4f, 0.22f, q[2] > 3 ? 0.012f : 0.004f, long_, (full ? 0.19f : 0.135f) * v, -0.15f, full ? 0.7f : 1.1f);
+            if (full && q[2] > 1) bent(shawm, 440, home + q[1] - (turn >= 8 ? 5 : 12), -0.8f, 0.18f, 0.014f, long_, 0.095f * v, 0.45f, 0.9f);
+        }
+        // 琵琶
+        int p = PICK[s];
+        if (p >= 0 && (full || (bar & 1) == 1 || s < 6)) {
+            int q = root + (p == 0 ? 0 : p == 1 ? 7 : p == 2 ? 12 : third) + (full && turn >= 8 ? 12 : 0);
+            note(pipa, q, (s % 4 == 0 ? 0.40f : 0.28f) * (full ? 0.75f : 1) * v, s % 2 == 0 ? -0.45f : 0.45f, 0.28f, 0);
+        }
+        if ((turn & 3) == 3 && s >= 12) for (int k = 0; k < 2; k++) note(pipa, root + 24 + (s & 1), (0.12f + 0.04f * (s - 12)) * v, 0.1f, 0.35f, k * step * 0.5f); // 句尾一串轮指
+        // 低音
+        if (full) tone(bass, 55, root - 24 + CHARGE[s], step * 0.85f, 0.32f * v, 0, 0.05f);
+        else if (s == 0 || s == 6 || s == 10 || s == 14) tone(bass, 55, root - 24 + (s == 14 ? 7 : 0), step * (s == 0 ? 4.5f : 1.8f), 0.32f * v, 0, 0.06f);
+        // 鼓
+        if (full) {
+            if (s % 4 == 0 || s == 10) voice(kick, 1, (s % 8 == 0 ? 0.56f : 0.42f) * v, 0, 0.05f, 0);
+            if (s == 4 || s == 12) voice(snare, 0.92f, 0.27f * v, 0, 0.28f, 0);
+            if (s == 0 || s == 3 || s == 6 || s == 8 || s == 11 || s == 14) voice(hall, s == 0 ? 0.78f : s == 14 ? 1.18f : 1, (s == 0 ? 0.50f : 0.26f) * v, s % 4 == 3 ? -0.3f : 0.25f, 0.28f, 0);
+            voice(hat, 1, (s % 4 == 2 ? 0.11f : 0.05f) * v, 0.3f, 0.05f, 0);
+            if (s == 0) for (int k = 0; k < 2; k++) bent(hum, 330, root + (k == 0 ? 0 : 7), -0.5f, 0.06f, 0.010f, step * 15.5f, 0.10f * v, k == 0 ? -0.5f : 0.5f, 0.9f);
+            if (s == 0 || s == 6 || s == 12 && (bar & 1) == 1) for (int k = 0; k < 3; k++) tone(saw, 220, root + (k == 0 ? 0 : k == 1 ? 7 : third), 0.13f, 0.085f * v, k * 0.4f - 0.4f, 0.35f);
+        } else {
+            if (s == 0 || s == 10) voice(kick, 0.9f, 0.52f * v, 0, 0.08f, 0);
+            if (s == 0 || s == 6 || s == 8 || s == 14) voice(hall, s == 0 ? 0.74f : s == 8 ? 0.86f : 1.1f, (s == 0 ? 0.62f : s == 8 ? 0.44f : 0.22f) * v, s == 6 ? -0.3f : s == 14 ? 0.3f : 0, 0.34f, 0);
+            if (s == 4 || s == 12) voice(rim, s == 4 ? 0.8f : 0.62f, 0.30f * v, 0.35f, 0.35f, 0);
+            if ((s & 1) == 0) voice(shaker, 0.8f, (s % 4 == 2 ? 0.10f : 0.05f) * v, -0.35f, 0.08f, 0);
+        }
+        if ((turn == 0 || turn == 8) && s == 0) voice(cymbal, 0.9f, 0.20f * v, 0.2f, 0.4f, 0);
+        if ((turn & 3) == 0 && s == 0) voice(gong, 0.46f, 0.16f * v, -0.2f, 0.7f, 0);
+        if ((turn & 7) == 7 && s >= 8) voice(hall, 0.8f + 0.05f * (s - 8), (0.12f + 0.04f * (s - 8)) * v, 0.5f - 0.12f * (s - 8), 0.3f, 0); // 一串催上去的鼓
+        if ((turn & 7) == 7 && s == 8) voice(swell, 1.35f, 0.16f * v, 0, 0.5f, 0);
+    }
+
+    /** 打起来的时候一分钟多少拍 */
+    private double pace() {
+        return place != ALTAR ? 138 : wantHeat > 0.9f ? 150 : 126;
     }
 
     private void battle(int s, int bar, float v) {
@@ -1066,6 +1206,42 @@ public final class Tune {
             case Cue.WASH:
                 voice(whoosh, 0.5f, 0.24f, 0, 0.4f, 0);
                 break;
+            case Cue.PALM: // 隔空一掌：先一口倒吸，随后一声闷炮，末了风声拖出去；a=1 是对掌推过去的那一下
+                voice(boom, a > 0 ? 0.82f : 1.02f, 0.95f, 0, 0.45f, 0);
+                voice(hall, 0.6f, 0.60f, 0, 0.3f, 0);
+                voice(cymbal, 0.62f, 0.20f, 0.1f, 0.5f, 0);
+                voice(whoosh, 0.36f, 0.70f, 0.3f, 0.5f, 0.02f);
+                voice(whoosh, 0.24f, 0.45f, -0.3f, 0.7f, 0.10f);
+                break;
+            case Cue.CLAW: // 一爪：几道一前一后地撕过去
+                for (int i = 0; i < 4; i++) voice(slash, 0.72f + 0.10f * i, 0.34f - 0.05f * i, -0.3f + 0.2f * i, 0.3f, i * 0.018f);
+                voice(thud, 0.9f, 0.34f, 0, 0.1f, 0.02f);
+                break;
+            case Cue.FIST: // 拳脚：a 越大越沉
+                voice(hall, 1.5f - 0.3f * a, 0.34f + 0.14f * a, 0, 0.12f, 0);
+                voice(crack, 1.1f - 0.2f * a, 0.30f + 0.08f * a, 0.1f, 0.15f, 0);
+                if (a > 1) voice(boom, 1.5f, 0.45f, 0, 0.3f, 0);
+                break;
+            case Cue.NAIL: // 棺钉：铁钉砸进木头
+                voice(thud, 0.66f, 0.62f, 0, 0.25f, 0);
+                voice(rim, 0.42f, 0.55f, 0.1f, 0.4f, 0);
+                note(bells, 44 + 1.3f * (a % 4), 0.26f, 0, 0.6f, 0.005f);
+                break;
+            case Cue.COFFIN: // a=0 整片天合上了：乐声一刀切断，只剩盖子落下来；a=1 劈开
+                if (a == 0) {
+                    hushLeft = (int) (1.5f * RATE);
+                    voice(swell, 1.5f, 0.50f, 0, 0.5f, 0);
+                    voice(boom, 0.50f, 1, 0, 0.7f, 0.92f);
+                    voice(hall, 0.45f, 0.90f, 0, 0.6f, 0.92f);
+                    note(bells, 38, 0.44f, 0, 0.9f, 0.95f);
+                    voice(breath, 0.8f, 0.24f, -0.8f, 0.5f, 1.3f);
+                } else {
+                    voice(glassy, 0.5f, 0.70f, 0, 0.6f, 0);
+                    voice(cymbal, 0.8f, 0.42f, 0, 0.6f, 0);
+                    voice(boom, 0.8f, 0.90f, 0, 0.5f, 0);
+                    for (int i = 0; i < 7; i++) note(pipa, chordNote(bar, 3 + i), 0.34f, -0.5f + 0.16f * i, 0.5f, 0.05f + i * 0.035f);
+                }
+                break;
             default:
                 break;
         }
@@ -1110,7 +1286,7 @@ public final class Tune {
             return;
         }
         boolean still = wantStill;
-        double pace = RATE * 60.0 / (fighting ? 138 : PACE[place] * (1 + 0.12f * Math.min(1.2f, wantHeat))) / 4 * (still ? 2.2 : 1);
+        double pace = RATE * 60.0 / (fighting ? pace() : PACE[place] * (1 + 0.12f * Math.min(1.2f, wantHeat))) / 4 * (still ? 2.2 : 1);
         float aim = wantPlay < 0 ? 0 : wantPlay == 0 ? 0.8f : 1, volume = mute ? 0 : low ? 0.25f : 1;
         float kCalm = 0.00003f * RATE_SCALE, kDull = 0.0004f * RATE_SCALE, kPad = 0.00004f * RATE_SCALE;
         float kPadR = 0.0006f * RATE_SCALE, kLoud = 0.0005f * RATE_SCALE, kPress = 0.00006f * RATE_SCALE;
