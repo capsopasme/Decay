@@ -319,8 +319,10 @@ def mid():
     for i in range(1, n):                                       # 檐下那几个小洞：天一亮就成了几颗白牙，拿雾填上
         if 60 < st[i][4] < 9000 and st[i][1] > 300:
             m = cv2.GaussianBlur(cv2.dilate((lab == i).astype(np.float32), np.ones((5, 5))), (0, 0), 1.5)[..., None]
-            w[..., :3] = w[..., :3] * (1 - m) + fog * 0.80 * m
-            w[..., 3:] = np.maximum(w[..., 3:], 255 * m)
+            u = np.clip((np.arange(h, dtype=np.float32)[:, None] - st[i][1]) / st[i][3], 0, 1)[..., None]
+            mist = fog * (0.66 + 0.30 * u) + 7 * noise(h, w.shape[1], 1.9, 30 + i, lo=3)[..., None]
+            w[..., :3] = w[..., :3] * (1 - m) + mist * m
+            w[..., 3:] = np.maximum(w[..., 3:], 210 * m)
     w[..., 3] *= ss(h - 1, h - 46, y)
     p = os.path.join(OUT, 'gore_mid.webp')
     Image.fromarray(np.clip(bleed(w) + 0.5, 0, 255).astype(np.uint8), 'RGBA').save(p, quality=90, method=6, exact=True)
@@ -426,9 +428,12 @@ def floor():
     sky = 112 + 46 * far + 24 * noise(D, W, 1.5, 7, 0.35, 5) + 30 * ss(1.28, 1.34, low) * ss(1.46, 1.35, low)     # 水里映着天
     v = v * (1 - 0.30 * damp) * (1 - 0.74 * wet) + sky * 0.74 * wet
     rgb = np.stack([v * 1.0, v * 0.965, v * 1.04], -1)
-    gore = np.clip(0.8 * ss(5, 0.5, ds) * ss(0.0, 1.0, noise(D, W, 1.5, 9)) + 0.8 * ss(3, 0.3, dc) * ss(0.1, 0.9, noise(D, W, 1.5, 10)) + 0.80 * wet * ss(0.5, 1.4, noise(D, W, 1.6, 11)), 0, 1)[..., None]
+    gore = np.clip(0.8 * ss(5, 0.5, ds) * ss(0.0, 1.0, noise(D, W, 1.5, 9)) + 0.8 * ss(3, 0.3, dc) * ss(0.1, 0.9, noise(D, W, 1.5, 10)) , 0, 1)[..., None]
     red = np.array([112, 14, 24], np.float32) * (0.40 + 0.62 * np.clip(v / 100, 0, 1.3))[..., None]
+    pond = (0.94 * wet * ss(0.45, 0.95, noise(D, W, 1.6, 11)))[..., None]   # 积的要是血，就是沉沉的一洼，只在高光处映一点天
+    deep = np.array([46, 7, 13], np.float32) + np.array([44, 24, 28], np.float32) * ss(140, 205, sky)[..., None]
     rgb = rgb * (1 - gore) + red * gore
+    rgb = rgb * (1 - pond) + deep * pond
     # 按远近压扁：越远一行顶的纵深越多
     y = np.arange(T, dtype=np.float32) / (T - 1)
     depth = (D - 1) * (1 - (1 - y) ** 1.0 * (0.40 + 0.60 * (1 - y))) ** 1.0

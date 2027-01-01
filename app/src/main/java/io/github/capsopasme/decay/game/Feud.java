@@ -706,6 +706,18 @@ final class Feud extends Bout {
         hud(g, w, h);
     }
 
+    @Override
+    void hud(Gfx g, float w, float h) {
+        if (act == FIGHT) { // 一阶段天是亮的：顶上压一层暗，招名和提示才读得清
+            int c = M.alpha(0xFF0E0A12, 0.50f - 0.16f * alive);
+            mesh.begin(g);
+            mesh.rect(-4, -4, w + 4, 96, c, M.alpha(c, 0.62f * (c >>> 24) / 255f));
+            mesh.rect(-4, 96, w + 4, 210, M.alpha(c, 0.62f * (c >>> 24) / 255f), c & 0xFFFFFF);
+            mesh.end();
+        }
+        super.hud(g, w, h);
+    }
+
     private void warm(Gfx g) {
         if (warms >= 12) return;
         Tex t = warms < 4 ? altar.tex(warms) : warms < 9 ? flesh.p.sheet(warms - 4) : shots[warms - 9];
