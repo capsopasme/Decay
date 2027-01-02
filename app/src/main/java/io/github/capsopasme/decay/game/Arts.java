@@ -339,6 +339,68 @@ final class Arts {
         for (int i = 0; i < fresh.length; i++) fresh[i] = Math.max(0, fresh[i] - dt * 2.4f);
     }
 
+    float buttonTick(int icon, float left) {
+        if (waited[icon] > 0 && left <= 0) fresh[icon] = 1;
+        waited[icon] = left;
+        return fresh[icon];
+    }
+
+    private static float buttonRadius(float r, float pop, boolean down) {
+        return r * ((down ? 0.92f : 1) + 0.10f * pop * pop);
+    }
+
+    void buttonGlow(Gfx g, float x, float y, float r, float left, float pop, float time, boolean down) {
+        r = buttonRadius(r, pop, down);
+        if (left <= 0) g.glow(x, y, r * 1.55f, M.alpha(0x4A7838E0, 0.75f + 0.25f * M.sin(time * 3)), true);
+        if (down) g.glow(x, y, r * 1.75f, 0x90A070FF, true);
+    }
+
+    void buttonPlate(Gfx g, float x, float y, float r, int icon, float left, float pop, boolean down) {
+        r = buttonRadius(r, pop, down);
+        boolean ready = left <= 0;
+        int lift = ready ? 0x201C2A : 0x12101A;
+        cell(g, 0, x, y, r, ready ? 0xF6FFFFFF : 0xE4C8C0DC, lift);
+        cell(g, CELL[icon], x, y, r, ready ? 0xFFFFFFFF : 0xEC9E94BA, lift);
+    }
+
+    void buttonShade(Gfx g, float x, float y, float r, float left, float pop, boolean down) {
+        if (left <= 0) return;
+        r = buttonRadius(r, pop, down);
+        int n = 2 + (int) (left * 34);
+        poly[0] = x;
+        poly[1] = y;
+        for (int p = 0; p < n; p++) {
+            float a = -M.PI / 2 - left * M.TAU * p / (n - 1f);
+            poly[2 + p * 2] = x + M.cos(a) * r * 0.95f;
+            poly[3 + p * 2] = y + M.sin(a) * r * 0.95f;
+        }
+        g.poly(poly, n + 1, 0x641E1630);
+    }
+
+    void buttonSweep(Gfx g, float x, float y, float r, float left, float pop, boolean down) {
+        if (left <= 0) return;
+        r = buttonRadius(r, pop, down);
+        float a = -M.PI / 2 - left * M.TAU;
+        batch.begin(g, as.soft, false);
+        batch.line(x + M.cos(a) * r * 0.16f, y + M.sin(a) * r * 0.16f, x + M.cos(a) * r * 0.93f, y + M.sin(a) * r * 0.93f, 0.6f, 2.6f, 0x00D8C0FF, 0xF0E8DCFF);
+        batch.end();
+    }
+
+    void buttonDigit(Gfx g, float x, float y, float r, float left, float seconds, float pop, boolean down) {
+        if (left <= 0 || seconds <= 0) return;
+        buttonText(g, x, y, buttonRadius(r, pop, down), seconds);
+    }
+
+    void buttonPopGlow(Gfx g, float x, float y, float r, float pop, boolean down) {
+        if (pop <= 0.01f) return;
+        g.glow(x, y, buttonRadius(r, pop, down) * 1.5f, M.alpha(0xE0B088FF, pop), true);
+    }
+
+    void buttonPopLoop(Gfx g, float x, float y, float r, float pop, boolean down) {
+        if (pop <= 0.01f) return;
+        loop(g, x, y, buttonRadius(r, pop, down) * (1.05f + 0.45f * (1 - pop)), 2.4f * pop + 0.2f, M.alpha(0xFFE8DCFF, pop));
+    }
+
     /**
      * 一枚技能键：墨色的底盘，上面一枚浮雕。按下去缩一圈、亮起来；冷却时压暗，一道光沿着盘面转回来，转满的一瞬亮一下。
      *
@@ -346,36 +408,14 @@ final class Arts {
      * @param seconds 冷却剩余秒数
      */
     void button(Gfx g, float x, float y, float r, int icon, float left, float seconds, float time, boolean down) {
-        boolean ready = left <= 0;
-        if (waited[icon] > 0 && ready) fresh[icon] = 1;
-        waited[icon] = left;
-        float pop = fresh[icon], k = (down ? 0.92f : 1) + 0.10f * pop * pop;
-        r *= k;
-        if (ready) g.glow(x, y, r * 1.55f, M.alpha(0x4A7838E0, 0.75f + 0.25f * M.sin(time * 3)), true);
-        if (down) g.glow(x, y, r * 1.75f, 0x90A070FF, true);
-        int lift = ready ? 0x201C2A : 0x12101A;
-        cell(g, 0, x, y, r, ready ? 0xF6FFFFFF : 0xE4C8C0DC, lift);
-        cell(g, CELL[icon], x, y, r, ready ? 0xFFFFFFFF : 0xEC9E94BA, lift);
-        if (!ready) {
-            int n = 2 + (int) (left * 34);
-            poly[0] = x;
-            poly[1] = y;
-            for (int p = 0; p < n; p++) {
-                float a = -M.PI / 2 - left * M.TAU * p / (n - 1f);
-                poly[2 + p * 2] = x + M.cos(a) * r * 0.95f;
-                poly[3 + p * 2] = y + M.sin(a) * r * 0.95f;
-            }
-            g.poly(poly, n + 1, 0x641E1630);
-            float a = -M.PI / 2 - left * M.TAU;
-            batch.begin(g, as.soft, false);
-            batch.line(x + M.cos(a) * r * 0.16f, y + M.sin(a) * r * 0.16f, x + M.cos(a) * r * 0.93f, y + M.sin(a) * r * 0.93f, 0.6f, 2.6f, 0x00D8C0FF, 0xF0E8DCFF);
-            batch.end();
-            if (seconds > 0) buttonText(g, x, y, r, seconds);
-        }
-        if (pop > 0.01f) {
-            g.glow(x, y, r * 1.5f, M.alpha(0xE0B088FF, pop), true);
-            loop(g, x, y, r * (1.05f + 0.45f * (1 - pop)), 2.4f * pop + 0.2f, M.alpha(0xFFE8DCFF, pop));
-        }
+        float pop = buttonTick(icon, left);
+        buttonGlow(g, x, y, r, left, pop, time, down);
+        buttonPlate(g, x, y, r, icon, left, pop, down);
+        buttonShade(g, x, y, r, left, pop, down);
+        buttonSweep(g, x, y, r, left, pop, down);
+        buttonDigit(g, x, y, r, left, seconds, pop, down);
+        buttonPopGlow(g, x, y, r, pop, down);
+        buttonPopLoop(g, x, y, r, pop, down);
     }
 
     private static final int PALE = 0xFFF6F0FC, LILAC = 0xFFB694F4, DEEP = 0xFF6A48B8, NIGHT = 0xFF140C22;
@@ -553,14 +593,21 @@ final class Arts {
     }
 
     /** 主角的魂火：剩几朵就亮几朵 */
+    private static final float[] FLAME_W = new float[8];
+
+    static {
+        for (int q = 0; q <= 7; q++) FLAME_W[q] = 8.2f * (float) Math.sin(Math.PI * Math.pow(q / 7f, 0.62));
+    }
+
     void soulFire(Gfx g, float x, float y, float amount, int most, float time) {
         for (int i = 0; i < most; i++) {
             float on = M.clamp(amount - i, 0, 1), cx = x + i * 27, sway = 1.6f * M.sin(time * 3.1f + i * 1.3f);
             int n = 0;
             for (int side = 1; side >= -1; side -= 2) {
                 for (int q = 0; q <= 7; q++) { // 下圆上尖的一滴火
-                    float t = side > 0 ? q / 7f : 1 - q / 7f, w = 8.2f * (float) Math.sin(Math.PI * Math.pow(t, 0.62)) * side;
-                    poly[n * 2] = cx + w * 1.0f + sway * t * t;
+                    int qi = side > 0 ? q : 7 - q;
+                    float t = qi / 7f, w = FLAME_W[qi] * side;
+                    poly[n * 2] = cx + w + sway * t * t;
                     poly[n * 2 + 1] = y + 9 - 25 * t;
                     n++;
                 }
@@ -576,12 +623,27 @@ final class Arts {
         }
     }
 
-    /** 只要那一面墨色底盘，图案由外头画（跑酷里捡来的技能） */
-    void dish(Gfx g, float x, float y, float r, int hue, float pop, boolean down) {
+    void dishGlow(Gfx g, float x, float y, float r, int hue, float pop, boolean down) {
         r *= (down ? 0.92f : 1) + 0.22f * pop * pop;
         g.glow(x, y, r * (1.55f + 0.5f * pop), M.alpha(hue, 0.42f + 0.4f * pop), true);
+    }
+
+    void dishPlate(Gfx g, float x, float y, float r, float pop, boolean down) {
+        r *= (down ? 0.92f : 1) + 0.22f * pop * pop;
         cell(g, 0, x, y, r, 0xF6FFFFFF, 0x201C2A);
-        if (pop > 0.01f) loop(g, x, y, r * (1.05f + 0.45f * (1 - pop)), 2.4f * pop + 0.2f, M.alpha(0xFFFFFFFF, pop));
+    }
+
+    void dishPop(Gfx g, float x, float y, float r, float pop, boolean down) {
+        if (pop <= 0.01f) return;
+        r *= (down ? 0.92f : 1) + 0.22f * pop * pop;
+        loop(g, x, y, r * (1.05f + 0.45f * (1 - pop)), 2.4f * pop + 0.2f, M.alpha(0xFFFFFFFF, pop));
+    }
+
+    /** 只要那一面墨色底盘，图案由外头画（跑酷里捡来的技能） */
+    void dish(Gfx g, float x, float y, float r, int hue, float pop, boolean down) {
+        dishGlow(g, x, y, r, hue, pop, down);
+        dishPlate(g, x, y, r, pop, down);
+        dishPop(g, x, y, r, pop, down);
     }
 
     /** 大招键外圈的蓄力弧 */

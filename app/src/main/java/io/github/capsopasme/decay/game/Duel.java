@@ -54,6 +54,7 @@ final class Duel extends Bout {
 
     @Override
     void begin() {
+        diff = skim.bossDiff(Skim.KID);
         yard.clear();
         java.util.Arrays.fill(yard.lost, false);
         yard.lay();
@@ -62,8 +63,9 @@ final class Duel extends Bout {
         orb = 9;
         glass = 0;
         java.util.Arrays.fill(crackAge, 99);
+        kid.setDifficulty(diff);
         kid.arrive();
-        hints = skim.visits("kidseen") < 3;
+        hints = skim.hintsOn && skim.visits("kidseen") < 3;
     }
 
     @Override
@@ -97,7 +99,7 @@ final class Duel extends Bout {
         yard.step(drift, hero.feet, hero.x * world.side, hero.feet == yard.seat ? steer : 0, onSaw ? kid.x : Float.NaN);
         if (yard.carry != 0) carry(yard.carry);
         warned = 0; // 机器人看的是上一步留下的
-        kid.step(drift * combat.tempo);
+        kid.step(drift * combat.tempo * kid.paceScale());
     }
 
     @Override

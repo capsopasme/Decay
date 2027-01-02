@@ -23,8 +23,9 @@ public final class SkimActivity extends Activity {
         getWindow().setDecorFitsSystemWindows(false);
         setVolumeControlStream(AudioManager.STREAM_MUSIC);
         view = new SkimView(this);
+        view.setCallbacks(this::finish, this::highRefresh);
         Intent in = getIntent();
-        view.begin(in.getIntExtra("at", -1), in.getIntExtra("place", -1), in.getIntExtra("only", -1), in.getStringExtra("event"), in.getBooleanExtra("perf", false), in.getIntExtra("fps", 90));
+        view.begin(in.getIntExtra("at", -1), in.getIntExtra("place", -1), in.getIntExtra("only", -1), in.getStringExtra("event"), in.getBooleanExtra("perf", false), in.getIntExtra("fps", -1));
         setContentView(view);
         view.post(this::immersive);
         highRefresh(view.playFps());
@@ -32,7 +33,7 @@ public final class SkimActivity extends Activity {
     }
 
     /** 按目标流畅帧率匹配硬件刷新率，并允许系统在静止/菜单时动态节能 */
-    private void highRefresh(int targetFps) {
+    void highRefresh(int targetFps) {
         WindowManager.LayoutParams lp = getWindow().getAttributes();
         lp.preferredRefreshRate = targetFps;
         Display display = getDisplay();

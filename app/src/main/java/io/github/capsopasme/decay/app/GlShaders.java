@@ -36,6 +36,18 @@ final class GlShaders {
                     + "  outColor = v_col;\n"
                     + "}\n";
 
+    static final String FS_TEX_PLAIN =
+            "#version 300 es\n"
+                    + "precision mediump float;\n"
+                    + "uniform sampler2D u_tex;\n"
+                    + "uniform highp vec2 u_invTex;\n"
+                    + "in highp vec2 v_uv;\n"
+                    + "in mediump vec4 v_col;\n"
+                    + "out mediump vec4 outColor;\n"
+                    + "void main() {\n"
+                    + "  outColor = texture(u_tex, v_uv * u_invTex) * v_col;\n"
+                    + "}\n";
+
     static final String FS_TEX =
             "#version 300 es\n"
                     + "precision highp float;\n"
@@ -177,27 +189,41 @@ final class GlShaders {
                     + "  outColor = vec4(min(max(lit, hot) + hot * 0.35, vec3(1.0)), 1.0);\n"
                     + "}\n";
 
-    /** 极速收尾着色器（>95% 常规帧）：仅 2 次纹理采样 + 纯 mediump FP16，无水面倒影/无模糊/无噪声 */
+    /** 极速收尾着色器（>95% 常规帧）：顶点阶段预计算 UV 与暗角坐标，片元仅 2 次采样 + 纯 mediump FP16 */
+    static final String VS_GRADE_FAST =
+            "#version 300 es\n"
+                    + "precision highp float;\n"
+                    + "layout(location = 0) in vec2 a_pos;\n"
+                    + "layout(location = 1) in vec2 a_uv;\n"
+                    + "uniform vec4 u_ortho;\n"
+                    + "uniform float u_z;\n"
+                    + "uniform vec2 u_invContent;\n"
+                    + "uniform vec4 u_frame;\n"
+                    + "out vec2 v_g;\n"
+                    + "out mediump vec2 v_v;\n"
+                    + "void main() {\n"
+                    + "  v_g = vec2(a_uv.x * u_invContent.x, 1.0 - a_uv.y * u_invContent.y);\n"
+                    + "  v_v = vec2((a_uv - u_frame.yz) * u_invContent - 0.5) * vec2(1.0, 1.15);\n"
+                    + "  gl_Position = vec4(a_pos * u_ortho.xy + u_ortho.zw, u_z, 1.0);\n"
+                    + "}\n";
+
     static final String FS_GRADE_FAST =
             "#version 300 es\n"
                     + "precision mediump float;\n"
                     + "uniform sampler2D u_content;\n"
                     + "uniform sampler2D u_glow;\n"
-                    + "uniform highp vec2 u_invContent;\n"
-                    + "uniform highp vec4 u_frame;\n"
                     + "uniform mediump float u_dark, u_grey, u_glowK;\n"
                     + "uniform mediump vec3 u_cold;\n"
                     + "uniform mediump vec4 u_flash;\n"
-                    + "in highp vec2 v_uv;\n"
+                    + "in highp vec2 v_g;\n"
+                    + "in mediump vec2 v_v;\n"
                     + "out mediump vec4 outColor;\n"
                     + "void main() {\n"
-                    + "  highp vec2 g = vec2(v_uv.x * u_invContent.x, 1.0 - v_uv.y * u_invContent.y);\n"
-                    + "  mediump vec3 col = texture(u_content, g).rgb;\n"
-                    + "  mediump vec3 halo = texture(u_glow, g).rgb * u_glowK;\n"
-                    + "  col = 1.0 - (1.0 - col) * (1.0 - min(halo, 0.92));\n"
+                    + "  mediump vec3 col = texture(u_content, v_g).rgb;\n"
+                    + "  mediump vec3 h = min(texture(u_glow, v_g).rgb * u_glowK, 0.92);\n"
+                    + "  col = col + h - col * h;\n"
                     + "  col = mix(col, col * col * (3.0 - 2.0 * col), 0.22);\n"
-                    + "  mediump vec2 v = vec2((v_uv - u_frame.yz) * u_invContent - 0.5);\n"
-                    + "  col *= 1.0 - u_dark * smoothstep(0.36, 0.86, length(v * vec2(1.0, 1.15))) * vec3(1.06, 0.92, 0.66);\n"
+                    + "  col *= 1.0 - u_dark * smoothstep(0.36, 0.86, length(v_v)) * vec3(1.06, 0.92, 0.66);\n"
                     + "  if (u_grey > 0.001) {\n"
                     + "    mediump float lum = dot(col, vec3(0.30, 0.56, 0.14));\n"
                     + "    col = mix(col, lum * u_cold, u_grey);\n"

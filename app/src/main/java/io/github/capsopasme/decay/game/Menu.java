@@ -5,7 +5,10 @@ package io.github.capsopasme.decay.game;
  * 一律是墨色切角牌子加细线，字少；对手的立绘就用游戏里那几套拆件现拼。
  */
 final class Menu {
-    static final int NONE = -1, RUN_MODE = 0, BOSS_MODE = 1, BACK = 2, AGAIN = 3, CARD = 10;
+    static final int NONE = -1, RUN_MODE = 0, BOSS_MODE = 1, BACK = 2, AGAIN = 3, SETTINGS = 4, EXIT = 5, CARD = 10;
+    static final int DIFF_KID = 100, DIFF_GORE = 110;
+    static final String[] DIFF_NAME = {"简单", "普通", "困难"};
+    static final int[] DIFF_COLOR = {0xFF7AE8D4, 0xFFFFD884, 0xFFFF6874};
     /** 每位对手的颜色：月蛾青、骸赤、天环金、甲皇青金石蓝、熔钟绯红、偶师玫红、渡雷电青、书吏玉绿、霜蠕冰白、剑魔堇紫、连战白 */
     static final int[] ACCENT = {0xFF7AE8D4, 0xFFFF8A4A, 0xFFFFD27A, 0xFF6AB4FF, 0xFFFF5A62, 0xFFFF86C0, 0xFF9AF4FF, 0xFFA8E890, 0xFFC4E8FF, 0xFFAE94FF, 0xFFF0E4FF};
     private static final String[] NAME = {"月 蛾", "骸", "天 环", "甲 皇", "熔 钟", "偶 师", "渡 雷", "书 吏", "霜 蠕", "剑 魔", "十连战"},
@@ -87,10 +90,33 @@ final class Menu {
         return game.safeLeft + 112;
     }
 
+    private float settingsX() {
+        return game.width - game.safeRight - 102;
+    }
+
+    private float exitX() {
+        return game.width - game.safeRight - 266;
+    }
+
+    private int diffPillAt(int cardIdx, float x, float y) {
+        float ww = wideW(), cx = cardX(cardIdx), hw = ww / 2 - 4, pillY = cardTop(cardIdx) + 34;
+        if (Math.abs(y - pillY) > 22) return -1;
+        float span = hw * 2 - 20, gap = 5, pw = (span - gap * 2) / 3f, startX = cx - hw + 10;
+        for (int d = 0; d < 3; d++) {
+            float pcx = startX + d * (pw + gap) + pw / 2f;
+            if (Math.abs(x - pcx) <= pw / 2f + 2) return d;
+        }
+        return -1;
+    }
+
     int buttonAt(float x, float y) {
         float w = game.width;
         switch (game.phase) {
             case Skim.TITLE:
+                if (Math.abs(y - 70) < 38) {
+                    if (Math.abs(x - settingsX()) < 84) return SETTINGS;
+                    if (Math.abs(x - exitX()) < 80) return EXIT;
+                }
                 if (Math.abs(y - 478) < 62) {
                     if (Math.abs(x - (titleX() + 120)) < 134) return RUN_MODE;
                     if (Math.abs(x - (titleX() + 402)) < 134) return BOSS_MODE;
@@ -98,6 +124,10 @@ final class Menu {
                 return NONE;
             case Skim.SELECT:
                 if (Math.hypot((x - backX()) * 0.6f, y - 70) < 60) return BACK;
+                int dk = diffPillAt(CHILD, x, y);
+                if (dk >= 0) return DIFF_KID + dk;
+                int dg = diffPillAt(ELDER, x, y);
+                if (dg >= 0) return DIFF_GORE + dg;
                 for (int i = 0; i <= ELDER; i++) if (Math.abs(x - cardX(i)) < widthOf(i) / 2 + CARD_GAP / 2 && y > cardTop(i) - CARD_GAP / 2 && y < cardTop(i) + cardH(i) + CARD_GAP / 2) return CARD + i;
                 return NONE;
             case Skim.WON:
@@ -184,6 +214,12 @@ final class Menu {
         for (int i = 0; i < Titan.KINDS; i++) diamond(m, x + 402 + (i - (Titan.KINDS - 1) / 2f) * 20, 566, 9, M.alpha(game.bestTime(i) > 0 ? ACCENT[i] : 0xFF6A5A80, a));
         m.end();
         if (beaten == Titan.KINDS && game.bestTime(Skim.RUSH) > 0) Hud.text(g, time(game.bestTime(Skim.RUSH)), x + 402 + Titan.KINDS * 10 + 14, 574, 24, M.alpha(ACCENT[Skim.RUSH], a), Gfx.LEFT);
+        m.begin(g);
+        plaque(m, exitX(), 70, 70, 30, 0xFFFF9AA4, a, 0);
+        plaque(m, settingsX(), 70, 74, 30, 0xFFE8DCFF, a, 0);
+        m.end();
+        Hud.text(g, "退 出", exitX(), 80, 28, M.alpha(0xFFFFD8DC, a), Gfx.CENTER);
+        Hud.text(g, "设 置", settingsX(), 80, 28, M.alpha(0xF4FFFFFF, a), Gfx.CENTER);
     }
 
     // ---------------------------------------------------------------- 挑对手
@@ -263,10 +299,27 @@ final class Menu {
         m.quad(cx - hw, base - 4 - chop, cx + hw, base - 4 - chop, cx + hw - chop, base - 4, cx - hw + chop, base - 4, mid, mid, dark, dark);
         rule(m, cx, base - 116, ww * 0.38f, c, k);
         m.end();
+        int diff = game.bossDiff(save);
+        float pillY = top + 34, span = hw * 2 - 20, gap = 5, pw = (span - gap * 2) / 3f, startX = cx - hw + 10;
+        m.begin(g);
+        int bgTop = M.alpha(0x980C0618, k);
+        m.quad(cx - hw + chop, top + 4, cx + hw - chop, top + 4, cx + hw, top + 4 + chop, cx - hw, top + 4 + chop, bgTop, bgTop, bgTop, bgTop);
+        m.quad(cx - hw, top + 4 + chop, cx + hw, top + 4 + chop, cx + hw, top + 62, cx - hw, top + 62, bgTop, bgTop, 0x000C0618, 0x000C0618);
+        for (int d = 0; d < 3; d++) {
+            float pcx = startX + d * (pw + gap) + pw / 2f;
+            boolean active = d == diff;
+            Hud.pill(m, pcx, pillY, pw / 2f, 16, DIFF_COLOR[d], active, k);
+        }
+        m.end();
+        for (int d = 0; d < 3; d++) {
+            float pcx = startX + d * (pw + gap) + pw / 2f;
+            boolean active = d == diff;
+            Hud.text(g, DIFF_NAME[d], pcx, pillY + 7, 18, M.alpha(active ? 0xFFFFFFFF : 0xB8FFFFFF, k), Gfx.CENTER);
+        }
         Hud.text(g, "终 极 一 战", cx, base - 128, 19, M.alpha(M.mix(c, 0xFFFFFFFF, 0.35f), k), Gfx.CENTER);
         Hud.text(g, name, cx, base - 66, 44, M.alpha(0xFFFFFFFF, k), Gfx.CENTER);
         Hud.text(g, line, cx, base - 38, 19, M.alpha(M.mix(c, 0xFFFFFFFF, 0.55f), k), Gfx.CENTER);
-        int best = game.bestTime(save);
+        int best = game.bestTime(save, diff);
         Hud.text(g, best > 0 ? "最快 " + time(best) : "尚未交手", cx, base - 13, 19, M.alpha(best > 0 ? 0xFFFFE6A8 : 0xA0FFFFFF, k), Gfx.CENTER);
     }
 

@@ -10,7 +10,7 @@ import io.github.capsopasme.decay.game.Tune;
 
 /** 把 {@link Tune} 合成的声音送出去。单独一条线程，切到后台就停；低功耗常规缓冲 + 小核友好优先级 */
 final class Sound {
-    private static final int CHUNK = 768;
+    private static final int CHUNK = 1024;
     private final Tune tune;
     private Thread thread;
     private volatile boolean run;
@@ -49,7 +49,7 @@ final class Sound {
             while (run && thread == self) {
                 if (tune.silent()) {
                     try {
-                        Thread.sleep(24);
+                        Thread.sleep(48);
                     } catch (InterruptedException ignored) {
                         Thread.currentThread().interrupt();
                         break;

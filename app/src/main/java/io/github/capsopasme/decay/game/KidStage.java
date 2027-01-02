@@ -86,17 +86,22 @@ final class KidStage {
 
     // ---------------------------------------------------------------- 地上的影子、光圈
 
+    private static final float[] CLOUD_X = {-420, 4040, 1240, 3600}, CLOUD_Y = {-90, -150, -330, 250};
+
     /** 院子后头半空里浮着的几块小地 */
     void clouds(Gfx g, View v, Mesh m, float left, float right) {
         Puppet p = yard.p;
+        p.begin(g, 0, 0, 0, 1);
+        p.rimGain = 0;
+        p.wash = yard.wash;
         for (int i = 0; i < 4; i++) {
-            float x = new float[]{-420, 4040, 1240, 3600}[i], y = new float[]{-90, -150, -330, 250}[i] + 14 * M.sin(d.worldTime * 0.6f + i * 2);
-            p.begin(g, 0, v.sx(x, 0), v.sy(y, 0), 1);
-            p.rimGain = 0;
-            p.wash = yard.wash;
+            float x = CLOUD_X[i], y = CLOUD_Y[i] + 14 * M.sin(d.worldTime * 0.6f + i * 2);
+            p.push();
+            p.at(v.sx(x, 0), -v.sy(y, 0), 0);
             p.put(YardArt.LUMP0 + (i + 1) % 3);
-            p.end();
+            p.pop();
         }
+        p.end();
         p.wash = -1;
         p.rimGain = 1;
     }
@@ -139,39 +144,44 @@ final class KidStage {
     }
 
     void shadows(Gfx g, View v, Mesh m) {
+        boolean any = false;
+        m.begin(g);
         for (Kid.Toy o : kid.toys) { // 还没落下来的积木：影子先到，越来越实
             if (!o.live || o.kind != Kid.BLOCK || o.fall <= 0) continue;
             float k = 1 - o.fall / 0.86f, gy = Math.max(yard.floor(o.x, 420), 0), x = v.sx(o.x, 0), y = v.sy(gy, 0);
-            m.begin(g);
             m.haze(x, y - 2, o.w * (0.85f - 0.30f * k), 26 - 8 * k, M.alpha(0xFF120A1C, 0.35f + 0.5f * k));
-            m.arc(x, y, o.w * 0.56f, 4, 0, M.TAU, false, 0);
-            m.end();
-            ellipse(g, m, x, y, o.w * 0.56f, 15, M.alpha(0xFFFF9A6A, 0.35f + 0.6f * k), 3.5f);
+            ellipse(m, x, y, o.w * 0.56f, 15, M.alpha(0xFFFF9A6A, 0.35f + 0.6f * k), 3.5f);
+            any = true;
         }
         if (kid.finger >= 0 && kid.fingerBeat < 2) { // 天上那根指头的影子
             float lock = kid.fingerBeat == 1 ? 1 : 0, k = M.clamp(kid.fingerT / (Kid.TRACK + Kid.LOCK), 0, 1), x = v.sx(kid.fingerX, 0), gy = Math.max(yard.floor(kid.fingerX, 60), 0), y = v.sy(gy, 0);
-            m.begin(g).haze(x, y - 2, 210 - 60 * k, 34 - 6 * k, M.alpha(0xFF0E0820, 0.45f + 0.45f * k));
-            m.end();
-            ellipse(g, m, x, y, 118, 24, M.alpha(lock > 0 ? 0xFFFF7A6A : 0xFFFFE0A0, 0.5f + 0.5f * lock), lock > 0 ? 6 : 3.5f);
-            if (lock > 0) ellipse(g, m, x, y, 118 * (1.7f - 0.7f * M.smooth(Kid.TRACK, Kid.TRACK + Kid.LOCK, kid.fingerT)), 34, M.alpha(0xFFFF9A7A, 0.8f), 3);
+            m.haze(x, y - 2, 210 - 60 * k, 34 - 6 * k, M.alpha(0xFF0E0820, 0.45f + 0.45f * k));
+            ellipse(m, x, y, 118, 24, M.alpha(lock > 0 ? 0xFFFF7A6A : 0xFFFFE0A0, 0.5f + 0.5f * lock), lock > 0 ? 6 : 3.5f);
+            if (lock > 0) ellipse(m, x, y, 118 * (1.7f - 0.7f * M.smooth(Kid.TRACK, Kid.TRACK + Kid.LOCK, kid.fingerT)), 34, M.alpha(0xFFFF9A7A, 0.8f), 3);
+            any = true;
         }
         Yard.Block b = kid.ring;
+        float ringGlowX = 0, ringGlowY = 0, ringGlowK = 0;
+        int ringGlowCol = 0;
         if (b != null && b.state == Yard.WHOLE) { // 收珠的光圈
             float k = M.clamp(kid.ringAge, 0, 1), x = v.sx(b.mid(), 0), y = v.sy(0, 0), blink = 0.7f + 0.3f * M.sin(d.time * (10 + 22 * k));
-            m.begin(g);
             float l = v.sx(b.x(), 0), r = v.sx(b.x() + Yard.BLOCK, 0), top = v.sy(60 + 230 * k, 0);
             int c = M.mix(0xFF9AC8FF, 0xFFFFF0C8, k);
             m.quad(l, top, r, top, r, y + 30, l, y + 30, 0, 0, M.alpha(c, 0.36f * blink), M.alpha(c, 0.36f * blink));
             m.line(l, v.sy(330, 0), l, y + 40, 0.5f, 5, 0x00FFFFFF, M.alpha(c, 0.9f * blink));
             m.line(r, v.sy(330, 0), r, y + 40, 0.5f, 5, 0x00FFFFFF, M.alpha(c, 0.9f * blink));
-            m.end();
-            for (int i = 0; i < 3; i++) ellipse(g, m, x, y + 4, 198 * (1 - 0.30f * i * k), 30 * (1 - 0.30f * i * k), M.alpha(c, (0.9f - 0.25f * i) * blink), 5 - i);
-            g.glow(x, y, 300, M.alpha(c, 0.45f * k), true);
+            for (int i = 0; i < 3; i++) ellipse(m, x, y + 4, 198 * (1 - 0.30f * i * k), 30 * (1 - 0.30f * i * k), M.alpha(c, (0.9f - 0.25f * i) * blink), 5 - i);
+            ringGlowX = x;
+            ringGlowY = y;
+            ringGlowK = k;
+            ringGlowCol = c;
+            any = true;
         }
+        if (any) m.end();
+        if (ringGlowK > 0f || (b != null && b.state == Yard.WHOLE)) g.glow(ringGlowX, ringGlowY, 300, M.alpha(ringGlowCol, 0.45f * ringGlowK), true);
     }
 
-    private void ellipse(Gfx g, Mesh m, float x, float y, float rx, float ry, int c, float wide) {
-        m.begin(g);
+    private void ellipse(Mesh m, float x, float y, float rx, float ry, int c, float wide) {
         float px = x + rx, py = y;
         for (int i = 1; i <= 36; i++) {
             float a = i * M.TAU / 36, nx = x + M.cos(a) * rx, ny = y + M.sin(a) * ry;
@@ -179,6 +189,11 @@ final class KidStage {
             px = nx;
             py = ny;
         }
+    }
+
+    private void ellipse(Gfx g, Mesh m, float x, float y, float rx, float ry, int c, float wide) {
+        m.begin(g);
+        ellipse(m, x, y, rx, ry, c, wide);
         m.end();
     }
 
@@ -511,10 +526,6 @@ final class KidStage {
             yard.chunk(g, v, yard.blocks[0], kid.droppedX, M.lerp(kid.droppedY + 640, kid.droppedY + 150, u * u), 0.52f, 0.2f * M.sin(u * 9), 1);
         }
         finger(g, v);
-        for (int i = 0; i < 4; i++) if (d.gigT[i] < 1.3f) {
-            float t = d.gigT[i], a = M.smooth(1.3f, 0.8f, t) * M.smooth(0, 0.12f, t);
-            g.text("嘻嘻", v.sx(d.gigX[i], 0) + 8 * M.sin(t * 9), v.sy(d.gigY[i] + 46 * t, 0), 34, M.alpha(0xFFFFF0D8, a), Gfx.CENTER);
-        }
     }
 
     /** 从另一头伸出来的那只手：大袖子裹着拳头 */
@@ -646,12 +657,8 @@ final class KidStage {
             if (a > 0.005f) name(g, m, w * 0.17f, "须", "弥", "你在珠子里，珠子在他手里", t - 5.0f, a);
             bars(g, w, h, 64 * M.smooth(0, 0.5f, t) * M.smooth(Duel.TURNED, Duel.TURNED - 0.5f, t));
         } else if (d.act == Duel.END) {
-            float t = d.cut, a = M.smooth(8.4f, 9.2f, t) * M.smooth(Duel.ENDING, Duel.ENDING - 0.5f, t);
+            float t = d.cut;
             bars(g, w, h, 64 * M.smooth(0.8f, 1.6f, t));
-            if (a > 0.005f) {
-                g.text("他睡着了", w / 2, 150, 46, M.alpha(0xFFFFF6E8, a), Gfx.CENTER);
-                g.text("第十三颗，他给了你", w / 2, 194, 26, M.alpha(0xD0FFF0DC, a * M.smooth(9.4f, 10.2f, t)), Gfx.CENTER);
-            }
         }
     }
 
@@ -672,7 +679,6 @@ final class KidStage {
         m.begin(g);
         m.line(x - half, 566, x + half, 566, 2, M.alpha(0xFFBFD0FF, a));
         m.end();
-        g.text(line, x, 602, 25, M.alpha(0xFFE8E4FF, a * M.smooth(0.5f, 1, t)), Gfx.CENTER);
     }
 
     // ---------------------------------------------------------------- 结算
@@ -681,7 +687,7 @@ final class KidStage {
 
     void settle() {
         ticks = Math.max(1, Math.round(d.fought * 10));
-        d.record = d.skim.boutTime(Skim.KID, ticks);
+        d.record = d.skim.boutTime(Skim.KID, d.diff, ticks);
     }
 
     void choose(float x, float y) {
@@ -701,11 +707,11 @@ final class KidStage {
         float k = M.smooth(0.4f, 0.8f, t);
         for (int i = 0; i < 2; i++) Menu.plaque(m, cx + (i == 0 ? -150 : 150), 622, 122, 40, i == 0 ? 0xFFE8DCFF : 0xFFA898C0, k, i == 0 ? 0.6f + 0.6f * M.sin(d.time * 2.6f) : 0);
         m.end();
-        Hud.text(g, "芥 子", cx, 150, 64, M.alpha(0xFFFFFFFF, a), Gfx.CENTER);
+        Hud.text(g, "芥 子 · " + Menu.DIFF_NAME[d.diff], cx, 150, 60, M.alpha(Menu.DIFF_COLOR[d.diff], a), Gfx.CENTER);
         Hud.text(g, "睡 着 了", cx, 244, 30, M.alpha(0xFFD8E0FF, a), Gfx.CENTER);
         Hud.text(g, Menu.time(ticks), cx, 382, 132 * (1 + 0.25f * (1 - M.smooth(0.2f, 0.6f, t))), M.alpha(0xFFFFFFFF, M.smooth(0.2f, 0.5f, t)), Gfx.CENTER);
         if (d.record) Hud.text(g, "新纪录", cx, 438, 34, M.alpha(0xFFFFD884, M.smooth(0.7f, 1, t)), Gfx.CENTER);
-        else Hud.text(g, "最快 " + Menu.time(d.skim.bestTime(Skim.KID)), cx, 436, 26, M.alpha(0xB0FFFFFF, a), Gfx.CENTER);
+        else Hud.text(g, "最快 " + Menu.time(d.skim.bestTime(Skim.KID, d.diff)), cx, 436, 26, M.alpha(0xB0FFFFFF, a), Gfx.CENTER);
         String rank = d.lost == 0 ? "无瑕" : d.fell == 0 ? "从容" : d.fell < 3 ? "险胜" : "缠了他很久";
         Hud.text(g, rank, cx, 540, 56, M.alpha(d.lost == 0 ? 0xFFFFE6A8 : 0xFFF0E8FF, M.smooth(0.9f, 1.3f, t)), Gfx.CENTER);
         Hud.text(g, "再 战", cx - 150, 634, 34, M.alpha(0xFFFFFFFF, k), Gfx.CENTER);

@@ -14,6 +14,30 @@ final class Kid extends Nemesis {
     private static final float[] GATES = {12600, 6400, 0};
     /** 剩这么多的时候开始把院子一块块收走 */
     static final float LAST = 1000;
+    private final float[] gates = {12600, 6400, 0};
+    float lastHp = LAST;
+    int diff = 1;
+
+    void setDifficulty(int d) {
+        diff = Math.max(0, Math.min(2, d));
+        if (diff == 0) {
+            gates[0] = 9200;
+            gates[1] = 4700;
+            lastHp = 750;
+        } else if (diff == 2) {
+            gates[0] = 16800;
+            gates[1] = 8600;
+            lastHp = 1350;
+        } else {
+            gates[0] = GATES[0];
+            gates[1] = GATES[1];
+            lastHp = LAST;
+        }
+    }
+
+    float paceScale() {
+        return diff == 0 ? 0.86f : diff == 2 ? 1.14f : 1.0f;
+    }
 
     static final Strike MARBLE = Strike.of("弹珠", 18, Strike.KNOCK), PUNCH = Strike.of("连珠", 26, Strike.KNOCK), PACKED = Strike.dread("收珠", Strike.LAUNCH), BRICK = Strike.of("放珠", 30, Strike.KNOCK),
             SPIN = Strike.of("放珠", 14, Strike.KNOCK), TRAIN = Strike.dread("放珠", Strike.LAUNCH), GLOVE = Strike.of("捉迷藏", 20, Strike.KNOCK), FINGER = Strike.dread("弹指", Strike.LAUNCH), WAVE = Strike.of("弹指", 24, Strike.KNOCK),
@@ -77,7 +101,7 @@ final class Kid extends Nemesis {
 
     @Override
     float[] gates() {
-        return GATES;
+        return gates;
     }
 
     @Override
@@ -132,7 +156,7 @@ final class Kid extends Nemesis {
             return amount;
         }
         float k = bare() ? 1.0f : act == TILT ? 0.8f : 0.52f, took = amount > 800 ? 1300 : amount * k; // 蚀日只有这么一下，按整数算
-        float floor = stage == 0 ? GATES[1] : 40;
+        float floor = stage == 0 ? gates[1] : 40;
         hp = Math.max(floor, hp - took);
         if (flash < 0.15f) { // 连着挨的时候不能一直白着、扁着
             flash = 1;
@@ -142,9 +166,9 @@ final class Kid extends Nemesis {
         burstRest = 1.1f;
         if (!bare()) hurtBurst += took;
         if (act == HOLD && (gripped -= took) <= 0) knock();
-        if (stage == 0 && hp <= GATES[1]) {
+        if (stage == 0 && hp <= gates[1]) {
             if (act != TUMBLE) shift();
-        } else if (stage == 1 && hp <= LAST && act != PANIC && !bare()) {
+        } else if (stage == 1 && hp <= lastHp && act != PANIC && !bare()) {
             settleAll();
             begin(PANIC);
         } else if (hurtBurst > 420 && act == IDLE) wink();
@@ -155,6 +179,11 @@ final class Kid extends Nemesis {
     void harm(float amount) {
         if (!open()) return;
         hurt(amount / (bare() ? 1 : act == TILT ? 0.8f : 0.52f), false, 0);
+    }
+
+    @Override
+    void unsettle(float amount) {
+        super.unsettle(amount * (diff == 0 ? 1.25f : diff == 2 ? 0.80f : 1.0f));
     }
 
     @Override
@@ -177,7 +206,7 @@ final class Kid extends Nemesis {
     void retry() {
         if (state != FIGHT && state != SHIFT) return;
         state = FIGHT;
-        hp = shown = GATES[stage];
+        hp = shown = gates[stage];
         poise = 0;
         settleAll();
         yard.clear();
@@ -195,7 +224,7 @@ final class Kid extends Nemesis {
         state = ENTER;
         age = t = clock = 0;
         stage = 0;
-        hp = shown = GATES[0];
+        hp = shown = gates[0];
         poise = 0;
         shown0 = 0;
         x = 1130 + 186;
@@ -268,7 +297,7 @@ final class Kid extends Nemesis {
         holeA.want = holeB.want = 0;
         reaching = 0;
         begin(BARE);
-        rest = seconds;
+        rest = seconds * (diff == 0 ? 1.25f : diff == 2 ? 0.80f : 1.0f);
         hurtBurst = 0;
         vy = Math.max(vy, 260);
         grounded = false;
@@ -315,7 +344,7 @@ final class Kid extends Nemesis {
     }
 
     void shiftNow() {
-        hp = GATES[1];
+        hp = gates[1];
         shift();
     }
 
@@ -627,12 +656,13 @@ final class Kid extends Nemesis {
 
     private void done(float wait) {
         begin(IDLE);
-        rest = wait * (stage == 1 ? 0.8f : 1) * (1 - 0.45f * heat());
+        float ds = diff == 0 ? 1.35f : diff == 2 ? 0.72f : 1.0f;
+        rest = wait * (stage == 1 ? 0.8f : 1) * (1 - 0.45f * heat()) * ds;
     }
 
     /** 这一段打到几成了：越往后歇得越短，招还会叠着来 */
     float heat() {
-        return stage == 0 ? M.clamp((GATES[0] - hp) / (GATES[0] - GATES[1]), 0, 1) : M.clamp((GATES[1] - hp) / (GATES[1] - LAST), 0, 1);
+        return stage == 0 ? M.clamp((gates[0] - hp) / (gates[0] - gates[1]), 0, 1) : M.clamp((gates[1] - hp) / (gates[1] - lastHp), 0, 1);
     }
 
     /** 弹珠是从门里绕着出来的：门还开着就接着弹 */
@@ -674,7 +704,9 @@ final class Kid extends Nemesis {
     float aim;
 
     private void flick(float dt) {
-        int n = stage == 0 ? (hp > GATES[0] * 0.8f ? 2 : 3) : 4;
+        int n = stage == 0 ? (hp > gates[0] * 0.8f ? 2 : 3) : 4;
+        if (diff == 0) n = Math.max(2, n - 1);
+        else if (diff == 2 && stage == 1) n++;
         float gap = stage == 0 ? 0.55f : 0.44f, first = 0.72f;
         if (stage == 1) {
             goX = x;

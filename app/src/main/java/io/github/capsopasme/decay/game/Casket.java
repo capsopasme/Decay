@@ -74,7 +74,7 @@ final class Casket {
     /** 里头的人劈了一下 */
     void tap() {
         if (!caught || t < SHUT) return;
-        crack += 0.125f;
+        crack += 0.125f * (feud.diff == 0 ? 1.25f : feud.diff == 2 ? 0.85f : 1.0f);
         jolt = 1;
         feud.cue(Cue.SLASH, Math.min(3, (int) (crack * 4)));
         feud.shake(0.3f + 0.4f * crack);

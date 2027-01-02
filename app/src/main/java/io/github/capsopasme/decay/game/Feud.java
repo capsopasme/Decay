@@ -77,6 +77,7 @@ final class Feud extends Bout {
 
     @Override
     void begin() {
+        diff = skim.bossDiff(Skim.GORE);
         altar.clear();
         gale.clear();
         casket.clear();
@@ -85,8 +86,9 @@ final class Feud extends Bout {
         cutin = incant = 9;
         star[2] = 9;
         java.util.Arrays.fill(gashT, 99);
+        boss.setDifficulty(diff);
         boss.arrive();
-        hints = skim.visits("goreseen") < 3;
+        hints = skim.hintsOn && skim.visits("goreseen") < 3;
     }
 
     @Override
@@ -100,7 +102,7 @@ final class Feud extends Bout {
         if (drift <= 1e-5f) return;
         warned = 0;
         altar.step(drift);
-        float slow = drift * combat.tempo;
+        float slow = drift * combat.tempo * boss.paceScale();
         boss.step(slow);
         casket.step(slow);
         gale.bloody = alive;
@@ -323,7 +325,7 @@ final class Feud extends Bout {
             gale.beam(hero.x * world.side - boss.body.dir * 50, hero.y + 96, -boss.body.dir, 900, 230, 0.44f, true);
             altar.smash(boss.x - 300, boss.x + 300, -boss.body.dir);
             combat.energy = Math.min(1, combat.energy + 0.15f);
-            souls = Math.min(SOULS, souls + 0.5f);
+            souls = Math.min(maxSouls(), souls + 0.5f);
         } else {
             guard = 0;
             gale.beam(boss.x + boss.body.dir * 80, hero.y + 96, boss.body.dir, 900, 230, 0.44f, false);
@@ -354,7 +356,7 @@ final class Feud extends Bout {
         float hx = hero.x * world.side;
         gale.puff(Gale.CROSS, hx, hero.y + 120, 1, 0, 2.6f, 0.5f).wash = 0xFFC0B0FF;
         for (int i = 0; i < 3; i++) casket.burstAt(hx + 420 * (i - 1), hero.y + 260);
-        souls = Math.min(SOULS, souls + 1);
+        souls = Math.min(maxSouls(), souls + 1);
         guard = 1;
     }
 
@@ -549,7 +551,7 @@ final class Feud extends Bout {
             act = RESULT;
             cut = 0;
             ticks = Math.max(1, Math.round(fought * 10));
-            record = skim.boutTime(Skim.GORE, ticks);
+            record = skim.boutTime(Skim.GORE, diff, ticks);
         }
     }
 
@@ -812,10 +814,6 @@ final class Feud extends Bout {
             g.glow(land.sx(hx, 0), land.sy(hy, 0), 190 * u, M.alpha(0xFFFF2030, 0.5f), true);
             gale.put(g, land, GoreArt.NOVA, hx, hy, d, -time * 5, 0.30f * u, 0.36f * u, 0.9f * u);
             g.glow(land.sx(hx, 0), land.sy(hy, 0), 44 * u, M.alpha(0xFFFFF0E8, 0.95f), true);
-            if (b.t > 0.34f && hero.grounded && Math.abs(hero.x * world.side - b.x) < 640) {
-                float p = 0.6f + 0.4f * M.sin(time * 18);
-                g.text("普攻 · 对掌", land.sx(hero.x * world.side, 0), land.sy(hero.y + 196, 0), 30, M.alpha(0xFFFFE0C0, p), Gfx.CENTER);
-            }
         }
         if (b.act == Ancestor.GRASP && b.beat == 0) {
             float u = M.smooth(0.05f, 0.6f, b.t);
@@ -1019,22 +1017,19 @@ final class Feud extends Bout {
         altar.image(g, t, 0.5f, 0.5f, t.w - 0.5f, t.h - 0.5f, x, y, x + pw, y + ph, M.alpha(-1, a), M.alpha(-1, a));
     }
 
-    /** 招名立在人后头：不挡招，又躲不开 */
+    /** 招式背后的光晕 */
     private void banner(Gfx g, float w) {
-        if (boss.act == Ancestor.CHANT) { // 全咏：一句一列，从右往左写满整面天
+        if (boss.act == Ancestor.CHANT) {
             if (boss.beat > 0) return;
             for (int i = 0; i <= Math.min(boss.verse, 4); i++) {
-                float t = boss.t - i * Ancestor.LINE, a = i == boss.verse ? 1 : 0.30f + 0.3f * M.smooth(0.5f, 0, t - Ancestor.LINE), x = w * (0.71f - 0.135f * i);
+                float x = w * (0.71f - 0.135f * i);
                 if (i == boss.verse) g.glow(x, 330, 300, M.alpha(i == 4 ? 0xFFFF3040 : 0xFF6A40E0, 0.30f * gloom), true);
-                column(g, Ancestor.VERSE[i], x, 214, i == 4 ? 96 : 66, i == 4 ? 104 : 70, M.alpha(i == 4 ? 0xFFFF6A74 : 0xFFEFE6FF, a * gloom), t, 0.07f);
             }
             return;
         }
         if (incant > 1.9f) return;
-        float a = M.smooth(0, 0.06f, incant) * M.smooth(1.9f, 1.45f, incant), x = w * 0.45f, drift = 10 * incant;
+        float a = M.smooth(0, 0.06f, incant) * M.smooth(1.9f, 1.45f, incant), x = w * 0.45f;
         g.glow(x, 300, 430, M.alpha(0xFF6A40E0, 0.34f * a), true);
-        column(g, "破道之九十", x - 145 - drift, 200, 40, 50, M.alpha(0xFFBFAEF0, a), incant, 0.02f);
-        column(g, "黑棺", x + drift * 0.4f, 318, 222, 232, M.alpha(0xFFEFE6FF, 0.92f * a), incant - 0.08f, 0.13f);
     }
 
     /** 竖着写的一行 */
@@ -1058,7 +1053,6 @@ final class Feud extends Bout {
                 mesh.quad(w * 0.66f, -4, w + 4, -4, w + 4, h + 4, w * 0.58f, h + 4, 0x00060306, M.alpha(0xE8060306, a), M.alpha(0xE8060306, a), 0x00060306);
                 mesh.end();
                 column(g, "血魔老祖", w * 0.885f, 232, 116, 122, M.alpha(0xFFF6EEF0, a), t - 2.0f, 0.12f);
-                column(g, "让你一只手", w * 0.795f, 268, 34, 44, M.alpha(0xFFFF8A90, a), t - 2.9f, 0.07f);
             }
             bars(g, w, h, 58 * M.smooth(0, 0.6f, t) * M.smooth(INTRO, INTRO - 0.5f, t));
             float in = M.smooth(0.6f, 0, t);
@@ -1066,15 +1060,11 @@ final class Feud extends Bout {
         } else if (act == SHIFT) {
             float t = cut, a = M.smooth(6.95f, 7.02f, t) * M.smooth(8.2f, 8.0f, t), u = M.smooth(6.95f, 8.2f, t);
             bars(g, w, h, 58 * M.smooth(0, 0.5f, t) * M.smooth(TURNED, TURNED - 0.5f, t));
-            line(g, w, h, "疼。", t, 1.8f, 3.0f);
-            line(g, w, h, "那就两只手。", t, 3.25f, 4.5f);
             close(g, shots[1], w, h, a, u, 1.20f, 1.05f, 0.35f);
             if (a > 0.005f) column(g, "返老还童", w * 0.88f, 222, 104, 112, M.alpha(0xFFFFF0F0, a), t - 7.05f, 0.05f);
         } else if (act == END) {
             float t = cut;
             bars(g, w, h, 58 * M.smooth(0.8f, 1.5f, t));
-            line(g, w, h, "好刀。", t, 2.0f, 3.3f);
-            line(g, w, h, "原来天是这个颜色。", t, 4.2f, 6.9f);
         }
         if (act != FIGHT) return;
         if (cutin < 1.35f) { // 从棺里往外看，盖子正合上
@@ -1085,34 +1075,24 @@ final class Feud extends Bout {
             g.rect(w * 0.5f + gap, -4, w + 4, h + 4, M.alpha(0xFF030205, a));
             casket.slab(g, GoreArt.C_FACE, w * 0.5f - gap - w * 0.26f, h + 30, w * 0.52f / 208, (h + 60) / 461, a * shutIn);
             casket.slab(g, GoreArt.C_FACE, w * 0.5f + gap + w * 0.26f, h + 30, -w * 0.52f / 208, (h + 60) / 461, a * shutIn);
-            column(g, "破道之九十", w * 0.5f - 190, 200, 44, 56, M.alpha(0xFFCFC2F4, a), cutin - 0.42f, 0.02f);
-            column(g, "黑棺", w * 0.5f, 330, 250, 262, M.alpha(0xFFFFF8FF, a), cutin - 0.50f, 0.10f);
         }
         if (boss.act == Ancestor.CHANT && boss.beat == 0) { // 打断了几成
-            float q = M.clamp(boss.chantHurt / 900, 0, 1), y = 158, x = w * 0.46f;
+            float q = M.clamp(boss.chantHurt / boss.chantLimit, 0, 1), y = 158, x = w * 0.46f;
             g.line(x - 130, y, x + 130, y, 7, 0xB0140814);
             if (q > 0.01f) g.line(x - 130, y, x - 130 + 260 * q, y, 5, 0xFFFFD890);
         }
-        if (boss.act == Ancestor.CHANT && boss.beat > 0 && !boss.cracked()) line(g, w, h, "看那双眼睛从哪边来", boss.t - Ancestor.SEALED, 0.3f, 3.2f);
-        if (boss.cracked()) {
-            float p = 0.7f + 0.3f * M.sin(time * 10);
-            g.text("斩", w * 0.5f + 3, 250, 120, M.alpha(0xC0060306, p), Gfx.CENTER);
-            g.text("斩", w * 0.5f, 246, 120, M.alpha(0xFFFFF6EC, p), Gfx.CENTER);
-        }
         if (casket.caught || boss.clash >= 0) boss.moveAge = 99; // 较劲的时候不留招名
-        if (casket.caught) struggle(g, w, "连点 · 劈开它", casket.crack, 0xFFB49CFF);
-        else if (boss.clash >= 0) struggle(g, w, "连点 · 推回去", boss.clash, 0xFF9A80FF);
+        if (casket.caught) struggle(g, w, casket.crack, 0xFFB49CFF);
+        else if (boss.clash >= 0) struggle(g, w, boss.clash, 0xFF9A80FF);
     }
 
     /** 较劲的那条 */
-    private void struggle(Gfx g, float w, String s, float u, int c) {
-        float y = 186, half = 230, x = w * 0.5f, p = 0.75f + 0.25f * M.sin(time * 16);
+    private void struggle(Gfx g, float w, float u, int c) {
+        float y = 186, half = 230, x = w * 0.5f;
         g.line(x - half - 3, y, x + half + 3, y, 17, 0xC00A0610);
         g.line(x - half, y, x - half + 2 * half * M.clamp(u, 0, 1), y, 10, c);
         if (boss.clash >= 0) g.line(x - half + 2 * half * M.clamp(u, 0, 1), y, x + half, y, 10, 0xFFE02A3A);
         g.circle(x - half + 2 * half * M.clamp(u, 0, 1), y, 11, 0xFFFFFFFF);
-        g.text(s, x + 2, y - 24, 38, M.alpha(0xB0060306, p), Gfx.CENTER);
-        g.text(s, x, y - 26, 38, M.alpha(0xFFFFF4E4, p), Gfx.CENTER);
     }
 
     /** 底下的一句话 */
@@ -1144,11 +1124,11 @@ final class Feud extends Bout {
         Menu.rule(mesh, cx, 470, 360 * M.smooth(0.2f, 1, t), 0xFFFFFFFF, a * 0.6f);
         for (int i = 0; i < 2; i++) Menu.plaque(mesh, cx + (i == 0 ? -150 : 150), 622, 122, 40, i == 0 ? 0xFFFFD8D8 : 0xFFB8A0A8, k, i == 0 ? 0.6f + 0.6f * M.sin(time * 2.6f) : 0);
         mesh.end();
-        Hud.text(g, "血 魔 老 祖", cx, 150, 64, M.alpha(0xFFFFFFFF, a), Gfx.CENTER);
+        Hud.text(g, "血 魔 老 祖 · " + Menu.DIFF_NAME[diff], cx, 150, 58, M.alpha(Menu.DIFF_COLOR[diff], a), Gfx.CENTER);
         Hud.text(g, "尘 归 于 海", cx, 244, 30, M.alpha(0xFFFFD8DA, a), Gfx.CENTER);
         Hud.text(g, Menu.time(ticks), cx, 382, 132 * (1 + 0.25f * (1 - M.smooth(0.2f, 0.6f, t))), M.alpha(0xFFFFFFFF, M.smooth(0.2f, 0.5f, t)), Gfx.CENTER);
         if (record) Hud.text(g, "新纪录", cx, 438, 34, M.alpha(0xFFFFD884, M.smooth(0.7f, 1, t)), Gfx.CENTER);
-        else Hud.text(g, "最快 " + Menu.time(skim.bestTime(Skim.GORE)), cx, 436, 26, M.alpha(0xB0FFFFFF, a), Gfx.CENTER);
+        else Hud.text(g, "最快 " + Menu.time(skim.bestTime(Skim.GORE, diff)), cx, 436, 26, M.alpha(0xB0FFFFFF, a), Gfx.CENTER);
         String rank = lost == 0 ? "无瑕" : fell == 0 ? "从容" : fell < 3 ? "险胜" : "不死不休";
         Hud.text(g, rank, cx, 540, 56, M.alpha(lost == 0 ? 0xFFFFE6A8 : 0xFFFFECEC, M.smooth(0.9f, 1.3f, t)), Gfx.CENTER);
         Hud.text(g, "再 战", cx - 150, 634, 34, M.alpha(0xFFFFFFFF, k), Gfx.CENTER);

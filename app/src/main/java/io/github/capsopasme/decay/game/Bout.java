@@ -27,7 +27,20 @@ abstract class Bout implements Hero.Events, Combat.Hooks {
     final View view = new View(), land = new View();
 
     static final int SOULS = 5;
+    int diff = 1;
     float souls = SOULS;
+
+    int maxSouls() {
+        return diff == 0 ? 7 : diff == 2 ? 4 : SOULS;
+    }
+
+    float blockVigorScale() {
+        return diff == 0 ? 0.75f : diff == 2 ? 1.20f : 1.0f;
+    }
+
+    float energyScale() {
+        return diff == 0 ? 1.25f : diff == 2 ? 0.90f : 1.0f;
+    }
     float guard, faint;
     /** 上一回真挨打到现在多久 */
     private float unhurt;
@@ -257,7 +270,7 @@ abstract class Bout implements Hero.Events, Combat.Hooks {
         motes.clear();
         lens.clear();
         cancel();
-        souls = SOULS;
+        souls = maxSouls();
         fought = 0;
         lost = fell = 0;
         guard = faint = 0;
@@ -666,7 +679,7 @@ abstract class Bout implements Hero.Events, Combat.Hooks {
         combat.face(foe(), world.side);
         float ex = combat.energy;
         combat.step(dt, flow, world, hero);
-        if (combat.ultAge < 0) combat.energy = Math.min(combat.energy, Math.max(ex, ex + dt * 0.022f)); // 攒得慢些，大招留给关键的时候
+        if (combat.ultAge < 0) combat.energy = Math.min(combat.energy, Math.max(ex, ex + dt * 0.022f * energyScale())); // 攒得慢些，大招留给关键的时候
         sweeps();
         body.hatAway = combat.hatOut();
         body.hugging = state == Hero.GUARD;
@@ -736,7 +749,7 @@ abstract class Bout implements Hero.Events, Combat.Hooks {
         float x = M.clamp(hero.x * world.side, 400, wide() - 400);
         foe().retry();
         hero.rebirth(x * world.side, 260);
-        souls = SOULS;
+        souls = maxSouls();
         guard = 2.0f;
         footing = stood = 0;
         body.reset(hero.rig);
@@ -1638,7 +1651,7 @@ abstract class Bout implements Hero.Events, Combat.Hooks {
 
     /** 挡住了一下：气罩荡开一圈纹，人被震得一沉 */
     int block(float x, float y, Strike s) {
-        float power = s.cost;
+        float power = s.cost * blockVigorScale();
         float cx = hero.x, cy = hero.y + 72, dx = (x - cx) / 74, dy = -(y - cy) / 94, d = M.hypot(dx, dy) + 0.01f;
         wardX = dx / d * 0.8f;
         wardY = dy / d * 0.95f;
@@ -1654,7 +1667,7 @@ abstract class Bout implements Hero.Events, Combat.Hooks {
             combat.riposte = 0.9f;
             guard = 0.42f;
             nick = 1;
-            souls = Math.min(SOULS, souls + 0.2f);
+            souls = Math.min(maxSouls(), souls + 0.2f);
             combat.energy = Math.min(1, combat.energy + 0.06f);
             hitStop = Math.max(hitStop, 0.11f);
             lens.still(0.045f);
@@ -1784,7 +1797,7 @@ abstract class Bout implements Hero.Events, Combat.Hooks {
         fx.splash(x, y, 3 + weight * 4 + (kill ? 8 : 0), 420, 1, 0.45f);
         if (kill) {
             fx.burst(x, y, 7, 230, 13, 0.4f);
-            souls = Math.min(SOULS, souls + 0.25f);
+            souls = Math.min(maxSouls(), souls + 0.25f);
         }
         hitStop = Math.max(hitStop, 0.018f * weight + (kill ? 0.02f : 0));
         if (weight > 0) shake(0.12f + 0.10f * weight);
@@ -1938,26 +1951,29 @@ abstract class Bout implements Hero.Events, Combat.Hooks {
             mesh.rect(0, h - 90, w, h, c & 0xFFFFFF, c);
             mesh.end();
         }
-        arts.soulFire(g, left + 8, 42, souls, SOULS, time);
+        arts.soulFire(g, left + 8, 42, souls, maxSouls(), time);
         float px = skim.pauseX();
         mesh.begin(g);
         mesh.rect(px - 10, 42, px - 4, 66, 0xC0FFFFFF);
         mesh.rect(px + 4, 42, px + 10, 66, 0xC0FFFFFF);
         mesh.end();
         if (moveAge < 1.2f && !shownName.isEmpty()) {
-            float a = M.smooth(1.2f, 0.8f, moveAge) * M.smooth(0, 0.08f, moveAge), slide = (1 - M.smooth(0, 0.18f, moveAge)) * -30;
-            g.text(shownName, left + slide + 2, 114, 42, M.alpha(0xA0100820, a), Gfx.LEFT);
-            g.text(shownName, left + slide, 112, 42, M.alpha(0xFFF6F0FF, a), Gfx.LEFT);
-            g.line(left + slide, 128, left + slide + 96 * M.smooth(0, 0.35f, moveAge), 126, 3, M.alpha(0xCCA88CF0, a));
+            // 终极一战删去招式文字说明
         }
         nemesis(g, w);
-        if (saidAge < 1.5f) {
-            float a = M.smooth(1.5f, 1.0f, saidAge) * M.smooth(0, 0.08f, saidAge), k = 1 + 0.35f * M.smooth(0.16f, 0, saidAge);
-            g.text(said, w / 2 + 3, 233, 54 * k, M.alpha(0xB0100820, a), Gfx.CENTER);
-            g.text(said, w / 2, 230, 54 * k, M.alpha(0xFFFFF0C8, a), Gfx.CENTER);
-        }
         arts.keysTick(time);
-        for (int i = 0; i < ICON.length; i++) {
+        drawBoutButtons(g);
+        if (stickFade > 0.02f) arts.stick(g, stickX, stickY, tipX, tipY, FULL, stickFade);
+    }
+
+    private final float[] btnWait = new float[6], btnSec = new float[6], btnPop = new float[6], btnX = new float[6];
+    private final int[] btnIcon = new int[6];
+    private final boolean[] btnDown = new boolean[6];
+
+    private void drawBoutButtons(Gfx g) {
+        int n = ICON.length;
+        boolean anyPop = false;
+        for (int i = 0; i < n; i++) {
             float wait = 0, seconds = 0;
             int icon = ICON[i];
             if (i == 0) {
@@ -1972,25 +1988,31 @@ abstract class Bout implements Hero.Events, Combat.Hooks {
                     wait = combat.hatPhase == Combat.BACK ? 1 : 0;
                 }
             }
-            arts.button(g, buttonX(i), BUTTON_Y[i], BUTTON_R[i], icon, wait, seconds, time, buttonPointer[i] >= 0);
+            btnWait[i] = wait;
+            btnSec[i] = seconds;
+            btnIcon[i] = icon;
+            btnX[i] = buttonX(i);
+            btnDown[i] = buttonPointer[i] >= 0;
+            float pop = arts.buttonTick(icon, wait);
+            btnPop[i] = pop;
+            if (pop > 0.01f) anyPop = true;
         }
-        arts.charge(g, buttonX(5), BUTTON_Y[5], BUTTON_R[5], combat.energy);
-        if (hero.vigor < Hero.VIGOR - 0.5f) arts.charge(g, buttonX(1), BUTTON_Y[1], BUTTON_R[1], Math.min(0.99f, hero.vigor / Hero.VIGOR));
-        if (stickFade > 0.02f) arts.stick(g, stickX, stickY, tipX, tipY, FULL, stickFade);
-        if (hints && !auto && hintAge < 9 && foe().stage == 0) { // 开头几秒：手怎么放
-            float a = M.smooth(9, 7.6f, hintAge) * M.smooth(0, 0.5f, hintAge);
-            g.text(howto(), left, 690, 23, M.alpha(0xFFF2EEF6, a * 0.95f), Gfx.LEFT);
-            arts.compass(g, w * 0.50f, 560, a, time);
-            g.text("盾：按住格挡", buttonX(1) - 70, BUTTON_Y[1] + 22, 22, M.alpha(0xFFF6EEF8, a), Gfx.RIGHT);
-            g.text("临身一瞬按下可弹开", buttonX(1) - 70, BUTTON_Y[1] + 52, 22, M.alpha(0xFFF6EEF8, a), Gfx.RIGHT);
-        }
+        // 按绘制模式分层合批，6 枚技能键仅需 ~4 次 Draw Call
+        for (int i = 0; i < n; i++) arts.buttonGlow(g, btnX[i], BUTTON_Y[i], BUTTON_R[i], btnWait[i], btnPop[i], time, btnDown[i]);
+        if (anyPop) for (int i = 0; i < n; i++) arts.buttonPopGlow(g, btnX[i], BUTTON_Y[i], BUTTON_R[i], btnPop[i], btnDown[i]);
+        for (int i = 0; i < n; i++) arts.buttonPlate(g, btnX[i], BUTTON_Y[i], BUTTON_R[i], btnIcon[i], btnWait[i], btnPop[i], btnDown[i]);
+        for (int i = 0; i < n; i++) arts.buttonShade(g, btnX[i], BUTTON_Y[i], BUTTON_R[i], btnWait[i], btnPop[i], btnDown[i]);
+        for (int i = 0; i < n; i++) arts.buttonSweep(g, btnX[i], BUTTON_Y[i], BUTTON_R[i], btnWait[i], btnPop[i], btnDown[i]);
+        arts.charge(g, btnX[5], BUTTON_Y[5], BUTTON_R[5], combat.energy);
+        if (hero.vigor < Hero.VIGOR - 0.5f) arts.charge(g, btnX[1], BUTTON_Y[1], BUTTON_R[1], Math.min(0.99f, hero.vigor / Hero.VIGOR));
+        if (anyPop) for (int i = 0; i < n; i++) arts.buttonPopLoop(g, btnX[i], BUTTON_Y[i], BUTTON_R[i], btnPop[i], btnDown[i]);
+        for (int i = 0; i < n; i++) arts.buttonDigit(g, btnX[i], BUTTON_Y[i], BUTTON_R[i], btnWait[i], btnSec[i], btnPop[i], btnDown[i]);
     }
 
-    /** 名号、血、架势、正要出的招 */
+    /** 名号、血、架势 */
     void nemesis(Gfx g, float w) {
         Nemesis n = foe();
         float cx = w * 0.46f, half = Math.min(330, w * 0.20f), full = n.gates()[0], y = 40, now = M.clamp(n.hp / full, 0, 1), was = M.clamp(n.shown / full, 0, 1);
-        g.text(n.title(), cx - half - 14, y + 13, 34, 0xFFF6EEFF, Gfx.RIGHT);
         g.line(cx - half - 2, y, cx + half + 2, y, 13, 0xB0140C28);
         if (was > 0.002f) g.line(cx - half, y, cx - half + 2 * half * was, y, 7, 0xD0FFF0D8);
         int c0 = lifeColor();
@@ -2003,20 +2025,9 @@ abstract class Bout implements Hero.Events, Combat.Hooks {
         float r = 0.62f * half, q = Math.max(n.poise, n.broken), hot = M.smooth(0.55f, 1, q);
         g.line(cx - r, y + 16, cx + r, y + 16, 5, 0x90140C28);
         if (q > 0.01f) g.line(cx - r * q, y + 16, cx + r * q, y + 16, 3.4f + 2.6f * n.broken, M.alpha(n.broken > 0.02f ? M.mix(0xFFFFB070, -1, n.broken) : M.mix(0xFFB8A0D8, 0xFFFFC45A, hot), hot > 0.7f ? 0.75f + 0.25f * M.sin(time * 20) : 1));
-        if (n.bare()) g.text(opening(), cx + half + 58, y + 12, 28, M.alpha(0xFFFFE8B0, 0.7f + 0.3f * M.sin(time * 16)), Gfx.CENTER);
+        g.text(n.title(), cx - half - 14, y + 13, 34, 0xFFF6EEFF, Gfx.RIGHT);
+        g.text(Menu.DIFF_NAME[diff], cx - half - 14, y + 36, 18, Menu.DIFF_COLOR[diff], Gfx.RIGHT);
         if (act != FIGHT) return;
-        if (n.moveAge < 1.7f && !n.moves()[n.move].isEmpty()) {
-            float a = M.smooth(0, 0.12f, n.moveAge) * M.smooth(1.7f, 1.2f, n.moveAge);
-            g.text(n.moves()[n.move], cx + 2, 100, 38, M.alpha(0xA0100820, a), Gfx.CENTER);
-            g.text(n.moves()[n.move], cx, 98, 38, M.alpha(0xFFFFD0A0, a), Gfx.CENTER);
-        }
-        String hint = n.hints()[n.move];
-        float stay = hintStay();
-        if (n.moveAge < stay && !hint.isEmpty()) {
-            float a = M.smooth(0.1f, 0.4f, n.moveAge) * M.smooth(stay, stay - 0.5f, n.moveAge) * (0.82f + 0.18f * M.sin(time * 12));
-            g.text(hint, cx + 2, 144, 28, M.alpha(0xA0100820, a), Gfx.CENTER);
-            g.text(hint, cx, 142, 28, M.alpha(0xFFF4EEFF, a), Gfx.CENTER);
-        }
         pips(g);
     }
 

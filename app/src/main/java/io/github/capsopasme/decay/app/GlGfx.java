@@ -6,6 +6,7 @@ import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
+import android.graphics.PorterDuff;
 import android.graphics.Typeface;
 import android.opengl.GLES30;
 import android.opengl.GLUtils;
@@ -43,7 +44,7 @@ final class GlGfx implements Gfx {
     private static final int MAX_STD_VERTS = 32768;
     private static final int MAX_PRIM_VERTS = 16384;
     private static final int MAX_INDICES = 98304;
-    private static final int SLOTS = 24;
+    private static final int SLOTS = 36;
     private static final int FRAME_FENCES = 6;
     /** 离屏世界层渲染缩放（0.75 -> 1800x810，仍高于 720p 原生美术分辨率 12.5%，世界像素填充直降 44%，HUD 保持 100% 原生 2400x1080） */
     private static final float WORLD_SCALE = 0.75f;
@@ -67,6 +68,9 @@ final class GlGfx implements Gfx {
         final int[] u;
         final byte[] uArity;
         final int uFloats;
+        final float[] lastU;
+        boolean uValid;
+        int lastTW = -1, lastTH = -1, lastVW = -1, lastVH = -1, lastDensW = -1, lastDensH = -1;
         int orthoGen = -1;
         float lastZ = Float.NaN;
 
@@ -109,14 +113,20 @@ final class GlGfx implements Gfx {
                 uArity = null;
                 uFloats = 0;
             }
+            lastU = uFloats > 0 ? new float[uFloats] : null;
         }
     }
 
-    private Prog pSolid, pTex, pPrim, pVig, pBlurDown, pBlurSep, pGradeFast;
+    private Prog pSolid, pTex, pTexPlain, pPrim, pVig, pBlurDown, pBlurSep, pGradeFast;
     private int vigResLoc, vigDarkLoc;
     private int blurDownMinLoc, blurDownMaxLoc;
     private int blurSepDirLoc, blurSepMinLoc, blurSepMaxLoc;
     private int gfFrameLoc, gfDarkLoc, gfGreyLoc, gfColdLoc, gfFlashLoc, gfGlowLoc, gfGlowKLoc;
+    private boolean gfStateValid;
+    private int gfLastW, gfLastH, gfLastPad;
+    private float gfLastScale, gfLastGlowK, gfLastDark, gfLastGrey;
+    private float gfLastCold0, gfLastCold1, gfLastCold2;
+    private float gfLastFlash0, gfLastFlash1, gfLastFlash2, gfLastFlash3;
     private int brightBloomLoc;
     private final Prog[] pGame = new Prog[Paints.ALL];
 
@@ -158,8 +168,9 @@ final class GlGfx implements Gfx {
                 if (gt == null) continue;
                 if (gt.pending != null) gt.pending.recycle();
                 gt.pending = null;
-                if (gt.id != 0) {
-                    GLES30.glDeleteTextures(1, new int[]{gt.id}, 0);
+                if (gt.id != 0 && !gt.isRg) {
+                    tmp1[0] = gt.id;
+                    GLES30.glDeleteTextures(1, tmp1, 0);
                     if (curTex1Id == gt.id) curTex1Id = 0;
                     if (curTex2Id == gt.id) curTex2Id = 0;
                     gt.id = 0;
@@ -189,6 +200,8 @@ final class GlGfx implements Gfx {
     private final long[] frameFence = new long[FRAME_FENCES];
     private int nextSlot, frameSlot;
     private int unitVbo, unitVao;
+    private int gradeVbo, gradeVao, gradeW, gradeH, gradePad = -1;
+    private float gradeScale = Float.NaN;
     private final ByteBuffer vStdBuf = ByteBuffer.allocateDirect(STD_VBO_BYTES).order(ByteOrder.nativeOrder());
     private final FloatBuffer vStdFloat = vStdBuf.asFloatBuffer();
     private final java.nio.IntBuffer vStdInt = vStdBuf.asIntBuffer();
@@ -197,7 +210,16 @@ final class GlGfx implements Gfx {
     private final java.nio.IntBuffer vPrimInt = vPrimBuf.asIntBuffer();
     private final ByteBuffer iBuf = ByteBuffer.allocateDirect(IBO_BYTES).order(ByteOrder.nativeOrder());
     private final ShortBuffer iShort = iBuf.asShortBuffer();
+    private final int[] vStdWords = new int[MAX_STD_VERTS * 5];
+    private final int[] vPrimWords = new int[MAX_PRIM_VERTS * 7];
+    private final short[] iArr = new short[MAX_INDICES];
+    private final int[] tmp1 = new int[1];
+    private final int[] smokeRing = new int[3];
+    private int smokeRingIdx, smokeRingW, smokeRingH;
+    private int lastTexInvW = -1, lastTexInvH = -1, lastTexLift = -1;
+    private int lastTexPlainInvW = -1, lastTexPlainInvH = -1;
     private int passStdVerts, passPrimVerts, passIdx;
+    private boolean tightActive;
 
     // 零 GC Pass 命令队列：整遍 FBO 绘制仅一次 glMapBufferRange 上传，彻底免除每批次 map/unmap 与 glVertexAttribPointer
     private final int[] cmdKind = new int[MAX_CMDS];
@@ -323,11 +345,23 @@ final class GlGfx implements Gfx {
     private final int[] quadCol = new int[4];
     private static final short[] QUAD = {0, 1, 2, 2, 1, 3};
 
+    private static final String[] ASCII_CH = new String[128];
+
+    static {
+        for (int i = 0; i < 128; i++) ASCII_CH[i] = String.valueOf((char) i);
+    }
+
+    private Bitmap taScratch;
+    private Canvas taCanvas;
+    private ByteBuffer taRowBuf, taUploadBuf;
+    private byte[] taTmpBytes;
+
     private static final class GlyphEntry {
         String str;
         int pxSize;
         int x, y, w, h;
         float baseline; // 从位图顶到基线的物理像素
+        float advance;
         int lastUsed;
     }
 
@@ -408,6 +442,7 @@ final class GlGfx implements Gfx {
 
     void initGl() {
         pSolid = new Prog(GlShaders.VS_QUAD, GlShaders.FS_SOLID, null);
+        pTexPlain = new Prog(GlShaders.VS_QUAD, GlShaders.FS_TEX_PLAIN, null);
         pTex = new Prog(GlShaders.VS_QUAD, GlShaders.FS_TEX, null);
         pPrim = new Prog(GlShaders.VS_PRIM, GlShaders.FS_PRIM, null);
         pVig = new Prog(GlShaders.VS_QUAD, GlShaders.FS_VIGNETTE, null);
@@ -422,7 +457,7 @@ final class GlGfx implements Gfx {
         pGlowDown = new Prog(GlShaders.VS_QUAD, GlShaders.FS_GLOW_DOWN, null);
         pGlowUp = new Prog(GlShaders.VS_QUAD, GlShaders.FS_GLOW_UP, null);
         glowTintLoc = GLES30.glGetUniformLocation(pGlowUp.id, "u_tint");
-        pGradeFast = new Prog(GlShaders.VS_QUAD, GlShaders.FS_GRADE_FAST, null);
+        pGradeFast = new Prog(GlShaders.VS_GRADE_FAST, GlShaders.FS_GRADE_FAST, null);
         gfFrameLoc = GLES30.glGetUniformLocation(pGradeFast.id, "u_frame");
         gfDarkLoc = GLES30.glGetUniformLocation(pGradeFast.id, "u_dark");
         gfGreyLoc = GLES30.glGetUniformLocation(pGradeFast.id, "u_grey");
@@ -431,6 +466,7 @@ final class GlGfx implements Gfx {
         gfGlowLoc = GLES30.glGetUniformLocation(pGradeFast.id, "u_glow");
         gfGlowKLoc = GLES30.glGetUniformLocation(pGradeFast.id, "u_glowK");
         if (gfGlowLoc >= 0) GLES30.glUniform1i(gfGlowLoc, 2);
+        gfStateValid = false;
         java.util.Arrays.fill(glowPool, null);
         gradeGlowLoc = -2;
         blurSepDirLoc = GLES30.glGetUniformLocation(pBlurSep.id, "u_dir");
@@ -477,11 +513,16 @@ final class GlGfx implements Gfx {
         frameSlot = 0;
         java.util.Arrays.fill(frameFence, 0);
         // 静态单位全屏四边形（0..1），用于 5 遍 Bloom 零上传绘制
-        int[] ub = new int[1], uv = new int[1];
-        GLES30.glGenBuffers(1, ub, 0);
-        GLES30.glGenVertexArrays(1, uv, 0);
+        int[] ub = new int[2], uv = new int[2];
+        GLES30.glGenBuffers(2, ub, 0);
+        GLES30.glGenVertexArrays(2, uv, 0);
         unitVbo = ub[0];
         unitVao = uv[0];
+        gradeVbo = ub[1];
+        gradeVao = uv[1];
+        gradeW = gradeH = 0;
+        gradePad = -1;
+        gradeScale = Float.NaN;
         vStdBuf.clear();
         vStdFloat.put(0, 0f); vStdFloat.put(1, 0f); vStdFloat.put(2, 0f); vStdFloat.put(3, 0f); vStdInt.put(4, 0xFFFFFFFF);
         vStdFloat.put(5, 1f); vStdFloat.put(6, 0f); vStdFloat.put(7, 1f); vStdFloat.put(8, 0f); vStdInt.put(9, 0xFFFFFFFF);
@@ -491,6 +532,14 @@ final class GlGfx implements Gfx {
         GLES30.glBindVertexArray(unitVao);
         GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, unitVbo);
         GLES30.glBufferData(GLES30.GL_ARRAY_BUFFER, 4 * STD_STRIDE, vStdBuf, GLES30.GL_STATIC_DRAW);
+        GLES30.glEnableVertexAttribArray(0);
+        GLES30.glVertexAttribPointer(0, 2, GLES30.GL_FLOAT, false, STD_STRIDE, 0);
+        GLES30.glEnableVertexAttribArray(1);
+        GLES30.glVertexAttribPointer(1, 2, GLES30.GL_FLOAT, false, STD_STRIDE, 8);
+        GLES30.glEnableVertexAttribArray(2);
+        GLES30.glVertexAttribPointer(2, 4, GLES30.GL_UNSIGNED_BYTE, true, STD_STRIDE, 16);
+        GLES30.glBindVertexArray(gradeVao);
+        GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, gradeVbo);
         GLES30.glEnableVertexAttribArray(0);
         GLES30.glVertexAttribPointer(0, 2, GLES30.GL_FLOAT, false, STD_STRIDE, 0);
         GLES30.glEnableVertexAttribArray(1);
@@ -510,6 +559,9 @@ final class GlGfx implements Gfx {
         noiseTexId = 0;
         passStdVerts = passPrimVerts = passIdx = cmdCount = cmdFloatCount = 0;
         curProgId = curVaoId = curTex1Id = curTex2Id = curNoiseId = 0;
+        lastTexInvW = lastTexInvH = lastTexLift = -1;
+        smokeRing[0] = smokeRing[1] = smokeRing[2] = 0;
+        smokeRingIdx = smokeRingW = smokeRingH = 0;
         curBlendKey = -1;
         glBlendOn = true;
         GLES30.glDisable(GLES30.GL_CULL_FACE);
@@ -524,9 +576,19 @@ final class GlGfx implements Gfx {
         allTex.clear();
         warmed = 0;
         noiseTexId = 0;
+        smokeRing[0] = smokeRing[1] = smokeRing[2] = 0;
+        smokeRingIdx = smokeRingW = smokeRingH = 0;
+        lastTexInvW = lastTexInvH = lastTexLift = -1;
+        lastTexPlainInvW = lastTexPlainInvH = -1;
+        tightActive = false;
+        gfStateValid = false;
         rcFbo = rcTex = 0;
         taTex = 0;
         unitVbo = unitVao = 0;
+        gradeVbo = gradeVao = 0;
+        gradeW = gradeH = 0;
+        gradePad = -1;
+        gradeScale = Float.NaN;
         taMap.clear();
         rcMap.clear();
         for (RockSlot s : rcSlots) s.valid = false;
@@ -626,10 +688,34 @@ final class GlGfx implements Gfx {
             t.cache = gt;
         }
         if (gt.id == 0) {
+            if (gt.isRg) {
+                GLES30.glActiveTexture(GLES30.GL_TEXTURE1);
+                if (smokeRing[0] == 0 || smokeRingW != t.w || smokeRingH != t.h) {
+                    if (smokeRing[0] != 0) GLES30.glDeleteTextures(3, smokeRing, 0);
+                    GLES30.glGenTextures(3, smokeRing, 0);
+                    smokeRingW = t.w;
+                    smokeRingH = t.h;
+                    smokeRingIdx = 0;
+                    smokeBuf.clear();
+                    smokeBuf.put(t.rg, 0, t.w * t.h * 2).flip();
+                    for (int i = 0; i < 3; i++) {
+                        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, smokeRing[i]);
+                        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_CLAMP_TO_EDGE);
+                        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE);
+                        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_LINEAR);
+                        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_LINEAR);
+                        GLES30.glTexImage2D(GLES30.GL_TEXTURE_2D, 0, GLES30.GL_RG8, t.w, t.h, 0, GLES30.GL_RG, GLES30.GL_UNSIGNED_BYTE, i == 0 ? smokeBuf : null);
+                    }
+                }
+                gt.id = smokeRing[smokeRingIdx];
+                curTex1Id = gt.id;
+                gt.version = t.version;
+                allTex.add(gt);
+                return gt;
+            }
             GLES30.glActiveTexture(GLES30.GL_TEXTURE1);
-            int[] ids = new int[1];
-            GLES30.glGenTextures(1, ids, 0);
-            gt.id = ids[0];
+            GLES30.glGenTextures(1, tmp1, 0);
+            gt.id = tmp1[0];
             curTex1Id = gt.id;
             GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, gt.id);
             int wrap = gt.repeat ? GLES30.GL_REPEAT : GLES30.GL_CLAMP_TO_EDGE;
@@ -659,12 +745,6 @@ final class GlGfx implements Gfx {
                 gt.pending.recycle();
                 gt.pending = null;
                 gt.version = t.version;
-            } else if (gt.isRg) {
-                GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_LINEAR);
-                smokeBuf.clear();
-                smokeBuf.put(t.rg, 0, t.w * t.h * 2).flip();
-                GLES30.glTexImage2D(GLES30.GL_TEXTURE_2D, 0, GLES30.GL_RG8, t.w, t.h, 0, GLES30.GL_RG, GLES30.GL_UNSIGNED_BYTE, smokeBuf);
-                gt.version = t.version;
             } else {
                 GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_LINEAR);
                 ByteBuffer rgba = packRgba(t.px, t.w * t.h);
@@ -673,6 +753,10 @@ final class GlGfx implements Gfx {
             }
             allTex.add(gt);
         } else if (t.rg != null && gt.version != t.version) {
+            if (smokeRing[0] != 0 && smokeRingW == t.w && smokeRingH == t.h) {
+                smokeRingIdx = (smokeRingIdx + 1) % 3;
+                gt.id = smokeRing[smokeRingIdx];
+            }
             GLES30.glActiveTexture(GLES30.GL_TEXTURE1);
             GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, gt.id);
             curTex1Id = gt.id;
@@ -741,10 +825,13 @@ final class GlGfx implements Gfx {
         curTex1Id = 0;
         curTex2Id = 0;
         curNoiseId = 0;
+        lastTexInvW = lastTexInvH = lastTexLift = -1;
+        lastTexPlainInvW = lastTexPlainInvH = -1;
         curBlendKey = -1;
         glBlendOn = true;
         layerUsed = 0;
         layerDepth = 0;
+        tightActive = false;
         matTop = 0;
         ma = md = 1;
         mb = mc = me = mf = 0;
@@ -772,6 +859,9 @@ final class GlGfx implements Gfx {
         GLES30.glDisable(GLES30.GL_SCISSOR_TEST);
         GLES30.glDisable(GLES30.GL_DEPTH_TEST);
         GLES30.glColorMask(true, true, true, true);
+        // TBDR 硬件快清主缓冲，彻底跳过旧帧回读并避免边缘分块闪烁
+        GLES30.glClearColor(0f, 0f, 0f, 1f);
+        GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT);
         GLES30.glEnable(GLES30.GL_BLEND);
         blend(false, false);
         // 绑定 noise 到 unit 0 常驻
@@ -809,8 +899,6 @@ final class GlGfx implements Gfx {
     void endFrame() {
         flush();
         bindVao(0);
-        // TBDR 优化：主缓冲 Depth 无需回写 DRAM
-        GLES30.glInvalidateFramebuffer(GLES30.GL_FRAMEBUFFER, 1, invalidateBuf, 0);
         if (frameFence[frameSlot] != 0) GLES30.glDeleteSync(frameFence[frameSlot]);
         frameFence[frameSlot] = GLES30.glFenceSync(GLES30.GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
     }
@@ -932,7 +1020,7 @@ final class GlGfx implements Gfx {
     }
 
     private void trackBounds(float x, float y) {
-        if (layerDepth > 0 && openTight[layerDepth - 1]) {
+        if (tightActive) {
             int d = layerDepth - 1;
             if (x < openMinX[d]) openMinX[d] = x;
             if (x > openMaxX[d]) openMaxX[d] = x;
@@ -944,6 +1032,7 @@ final class GlGfx implements Gfx {
     // ---------------------------------------------------------------- 颜色工具 (ARGB -> 预乘 RGBA little-endian int)
 
     private static int premul(int argb) {
+        if (argb == -1) return -1;
         int a = argb >>> 24;
         if (a == 255) {
             return 0xFF000000 | ((argb & 0xFF) << 16) | (argb & 0xFF00) | ((argb >> 16) & 0xFF);
@@ -1065,14 +1154,20 @@ final class GlGfx implements Gfx {
         int s = acquireSlot();
         int vaoS = vaoStdPool[s], vaoP = vaoPrimPool[s];
         if (passStdVerts > 0) {
+            vStdInt.position(0);
+            vStdInt.put(vStdWords, 0, passStdVerts * 5);
             bindVao(vaoS);
             uploadSlot(GLES30.GL_ARRAY_BUFFER, vboStdPool[s], capStd, s, vStdBuf, passStdVerts * STD_STRIDE, STD_VBO_BYTES);
         }
         if (passPrimVerts > 0) {
+            vPrimInt.position(0);
+            vPrimInt.put(vPrimWords, 0, passPrimVerts * 7);
             bindVao(vaoP);
             uploadSlot(GLES30.GL_ARRAY_BUFFER, vboPrimPool[s], capPrim, s, vPrimBuf, passPrimVerts * PRIM_STRIDE, PRIM_VBO_BYTES);
         }
         if (passIdx > 0) {
+            iShort.position(0);
+            iShort.put(iArr, 0, passIdx);
             bindVao(passPrimVerts > 0 && passStdVerts == 0 ? vaoP : vaoS);
             uploadSlot(GLES30.GL_ELEMENT_ARRAY_BUFFER, iboPool[s], capIdx, s, iBuf, passIdx * 2, IBO_BYTES);
         }
@@ -1101,14 +1196,27 @@ final class GlGfx implements Gfx {
                 syncOrthoZ(pSolid, z);
                 bindVao(vaoS);
             } else if (kind == MODE_TEX) {
-                useProg(pTex.id);
-                syncOrthoZ(pTex, z);
-                GLES30.glUniform2f(pTex.uInvTex, 1.0f / cmdTexW[c], 1.0f / cmdTexH[c]);
-                int lift = cmdLift[c];
+                int tw = cmdTexW[c], th = cmdTexH[c], lift = cmdLift[c];
                 if (lift == 0) {
-                    GLES30.glUniform3f(pTex.uLift, 0, 0, 0);
+                    useProg(pTexPlain.id);
+                    syncOrthoZ(pTexPlain, z);
+                    if (tw != lastTexPlainInvW || th != lastTexPlainInvH) {
+                        lastTexPlainInvW = tw;
+                        lastTexPlainInvH = th;
+                        GLES30.glUniform2f(pTexPlain.uInvTex, 1.0f / tw, 1.0f / th);
+                    }
                 } else {
-                    GLES30.glUniform3f(pTex.uLift, ((lift >> 16) & 255) / 255f, ((lift >> 8) & 255) / 255f, (lift & 255) / 255f);
+                    useProg(pTex.id);
+                    syncOrthoZ(pTex, z);
+                    if (tw != lastTexInvW || th != lastTexInvH) {
+                        lastTexInvW = tw;
+                        lastTexInvH = th;
+                        GLES30.glUniform2f(pTex.uInvTex, 1.0f / tw, 1.0f / th);
+                    }
+                    if (lift != lastTexLift) {
+                        lastTexLift = lift;
+                        GLES30.glUniform3f(pTex.uLift, ((lift >> 16) & 255) / 255f, ((lift >> 8) & 255) / 255f, (lift & 255) / 255f);
+                    }
                 }
                 bindTex1(cmdTex1[c]);
                 bindVao(vaoS);
@@ -1123,11 +1231,21 @@ final class GlGfx implements Gfx {
                 syncOrthoZ(p, z);
                 if (cmdTex1[c] != 0 && p.uTex >= 0) {
                     bindTex1(cmdTex1[c]);
-                    if (p.uInvTex >= 0) GLES30.glUniform2f(p.uInvTex, 1.0f / cmdTexW[c], 1.0f / cmdTexH[c]);
+                    int tw = cmdTexW[c], th = cmdTexH[c];
+                    if (p.uInvTex >= 0 && (tw != p.lastTW || th != p.lastTH)) {
+                        p.lastTW = tw;
+                        p.lastTH = th;
+                        GLES30.glUniform2f(p.uInvTex, 1.0f / tw, 1.0f / th);
+                    }
                 }
                 if (cmdTex2[c] != 0 && p.uVol >= 0) {
                     bindTex2(cmdTex2[c]);
-                    if (p.uInvVol >= 0) GLES30.glUniform2f(p.uInvVol, 1.0f / cmdVolW[c], 1.0f / cmdVolH[c]);
+                    int vw = cmdVolW[c], vh = cmdVolH[c];
+                    if (p.uInvVol >= 0 && (vw != p.lastVW || vh != p.lastVH)) {
+                        p.lastVW = vw;
+                        p.lastVH = vh;
+                        GLES30.glUniform2f(p.uInvVol, 1.0f / vw, 1.0f / vh);
+                    }
                 }
                 uploadFloats(p, cmdFloats, cmdUOff[c]);
                 bindVao(vaoS);
@@ -1138,10 +1256,17 @@ final class GlGfx implements Gfx {
                 syncOrthoZ(p, z);
                 if (cmdTex1[c] != 0) {
                     bindTex1(cmdTex1[c]);
+                    int tw = cmdTexW[c], th = cmdTexH[c];
                     if ((fl & 4) != 0) {
-                        if (p.uInvDens >= 0) GLES30.glUniform2f(p.uInvDens, 1.0f / cmdTexW[c], 1.0f / cmdTexH[c]);
-                    } else if (p.uInvTex >= 0) {
-                        GLES30.glUniform2f(p.uInvTex, 1.0f / cmdTexW[c], 1.0f / cmdTexH[c]);
+                        if (p.uInvDens >= 0 && (tw != p.lastDensW || th != p.lastDensH)) {
+                            p.lastDensW = tw;
+                            p.lastDensH = th;
+                            GLES30.glUniform2f(p.uInvDens, 1.0f / tw, 1.0f / th);
+                        }
+                    } else if (p.uInvTex >= 0 && (tw != p.lastTW || th != p.lastTH)) {
+                        p.lastTW = tw;
+                        p.lastTH = th;
+                        GLES30.glUniform2f(p.uInvTex, 1.0f / tw, 1.0f / th);
                     }
                 }
                 uploadFloats(p, cmdFloats, cmdUOff[c]);
@@ -1172,35 +1297,38 @@ final class GlGfx implements Gfx {
 
     private void putStd(float x, float y, float u, float v, int pmCol) {
         int o = passStdVerts * 5;
-        vStdFloat.put(o, x);
-        vStdFloat.put(o + 1, y);
-        vStdFloat.put(o + 2, u);
-        vStdFloat.put(o + 3, v);
-        vStdInt.put(o + 4, pmCol);
+        vStdWords[o] = Float.floatToRawIntBits(x);
+        vStdWords[o + 1] = Float.floatToRawIntBits(y);
+        vStdWords[o + 2] = Float.floatToRawIntBits(u);
+        vStdWords[o + 3] = Float.floatToRawIntBits(v);
+        vStdWords[o + 4] = pmCol;
         trackBounds(x, y);
         passStdVerts++;
     }
 
     private void putPrim(float x, float y, float u, float v, int pmCol, float p0, float p1) {
         int o = passPrimVerts * 7;
-        vPrimFloat.put(o, x);
-        vPrimFloat.put(o + 1, y);
-        vPrimFloat.put(o + 2, u);
-        vPrimFloat.put(o + 3, v);
-        vPrimInt.put(o + 4, pmCol);
-        vPrimFloat.put(o + 5, p0);
-        vPrimFloat.put(o + 6, p1);
+        vPrimWords[o] = Float.floatToRawIntBits(x);
+        vPrimWords[o + 1] = Float.floatToRawIntBits(y);
+        vPrimWords[o + 2] = Float.floatToRawIntBits(u);
+        vPrimWords[o + 3] = Float.floatToRawIntBits(v);
+        vPrimWords[o + 4] = pmCol;
+        vPrimWords[o + 5] = Float.floatToRawIntBits(p0);
+        vPrimWords[o + 6] = Float.floatToRawIntBits(p1);
         trackBounds(x, y);
         passPrimVerts++;
     }
 
     private void putQuadIdx(int base) {
-        iShort.put(passIdx++, (short) base);
-        iShort.put(passIdx++, (short) (base + 1));
-        iShort.put(passIdx++, (short) (base + 2));
-        iShort.put(passIdx++, (short) (base + 2));
-        iShort.put(passIdx++, (short) (base + 1));
-        iShort.put(passIdx++, (short) (base + 3));
+        short[] ia = iArr;
+        int p = passIdx;
+        ia[p] = (short) base;
+        ia[p + 1] = (short) (base + 1);
+        ia[p + 2] = (short) (base + 2);
+        ia[p + 3] = (short) (base + 2);
+        ia[p + 4] = (short) (base + 1);
+        ia[p + 5] = (short) (base + 3);
+        passIdx = p + 6;
     }
 
     // ---------------------------------------------------------------- 基础图元
@@ -1326,7 +1454,7 @@ final class GlGfx implements Gfx {
             putStd(tmpPolyXy[i * 2], tmpPolyXy[i * 2 + 1], 0, 0, tmpTriCol[i]);
         }
         for (int i = 0; i < triCount; i++) {
-            iShort.put(passIdx++, (short) (base + tmpTriIdx[i]));
+            iArr[passIdx++] = (short) (base + tmpTriIdx[i]);
         }
     }
 
@@ -1382,23 +1510,53 @@ final class GlGfx implements Gfx {
     @Override
     public void tris(Tex t, float[] xy, float[] uv, int[] colors, int verts, short[] idx, int count, int lift, boolean add) {
         if (count <= 0 || verts <= 0) return;
+        boolean fastId = ma == 1f && md == 1f && mb == 0f && mc == 0f && me == 0f && mf == 0f
+                && !tightActive;
         if (t == null) {
             ensureBatch(MODE_SOLID, 0, 0, 0, 0, add, verts, count);
             int base = stdBase();
-            for (int i = 0; i < verts; i++) {
-                float x = xy[i * 2], y = xy[i * 2 + 1];
-                putStd(tx(x, y), ty(x, y), 0, 0, premul(colors[i]));
+            if (fastId) {
+                int[] vw = vStdWords;
+                int o = base * 5;
+                for (int i = 0; i < verts; i++) {
+                    vw[o] = Float.floatToRawIntBits(xy[i * 2]);
+                    vw[o + 1] = Float.floatToRawIntBits(xy[i * 2 + 1]);
+                    vw[o + 2] = 0;
+                    vw[o + 3] = 0;
+                    vw[o + 4] = premul(colors[i]);
+                    o += 5;
+                }
+                passStdVerts = base + verts;
+            } else {
+                for (int i = 0; i < verts; i++) {
+                    float x = xy[i * 2], y = xy[i * 2 + 1];
+                    putStd(tx(x, y), ty(x, y), 0, 0, premul(colors[i]));
+                }
             }
-            for (int i = 0; i < count; i++) iShort.put(passIdx++, (short) (base + idx[i]));
+            for (int i = 0; i < count; i++) iArr[passIdx++] = (short) (base + idx[i]);
         } else {
             GlTex gt = ensureTex(t);
             ensureBatch(MODE_TEX, gt.id, gt.w, gt.h, lift, add, verts, count);
             int base = stdBase();
-            for (int i = 0; i < verts; i++) {
-                float x = xy[i * 2], y = xy[i * 2 + 1];
-                putStd(tx(x, y), ty(x, y), uv[i * 2], uv[i * 2 + 1], unpremulTint(colors[i]));
+            if (fastId) {
+                int[] vw = vStdWords;
+                int o = base * 5;
+                for (int i = 0; i < verts; i++) {
+                    vw[o] = Float.floatToRawIntBits(xy[i * 2]);
+                    vw[o + 1] = Float.floatToRawIntBits(xy[i * 2 + 1]);
+                    vw[o + 2] = Float.floatToRawIntBits(uv[i * 2]);
+                    vw[o + 3] = Float.floatToRawIntBits(uv[i * 2 + 1]);
+                    vw[o + 4] = unpremulTint(colors[i]);
+                    o += 5;
+                }
+                passStdVerts = base + verts;
+            } else {
+                for (int i = 0; i < verts; i++) {
+                    float x = xy[i * 2], y = xy[i * 2 + 1];
+                    putStd(tx(x, y), ty(x, y), uv[i * 2], uv[i * 2 + 1], unpremulTint(colors[i]));
+                }
             }
-            for (int i = 0; i < count; i++) iShort.put(passIdx++, (short) (base + idx[i]));
+            for (int i = 0; i < count; i++) iArr[passIdx++] = (short) (base + idx[i]);
         }
     }
 
@@ -1439,12 +1597,27 @@ final class GlGfx implements Gfx {
             cmdFloatCount += p.uFloats;
         }
         int base = stdBase();
-        for (int i = 0; i < verts; i++) {
-            float x = tx(xy[i * 2], xy[i * 2 + 1]);
-            float y = ty(xy[i * 2], xy[i * 2 + 1]);
-            putStd(x, y, uv[i * 2], uv[i * 2 + 1], unpremulTint(colors[i]));
+        boolean fastId = ma == 1f && md == 1f && mb == 0f && mc == 0f && me == 0f && mf == 0f && !tightActive;
+        if (fastId) {
+            int[] vw = vStdWords;
+            int o = base * 5;
+            for (int i = 0; i < verts; i++) {
+                vw[o] = Float.floatToRawIntBits(xy[i * 2]);
+                vw[o + 1] = Float.floatToRawIntBits(xy[i * 2 + 1]);
+                vw[o + 2] = Float.floatToRawIntBits(uv[i * 2]);
+                vw[o + 3] = Float.floatToRawIntBits(uv[i * 2 + 1]);
+                vw[o + 4] = unpremulTint(colors[i]);
+                o += 5;
+            }
+            passStdVerts = base + verts;
+        } else {
+            for (int i = 0; i < verts; i++) {
+                float x = tx(xy[i * 2], xy[i * 2 + 1]);
+                float y = ty(xy[i * 2], xy[i * 2 + 1]);
+                putStd(x, y, uv[i * 2], uv[i * 2 + 1], unpremulTint(colors[i]));
+            }
         }
-        for (int i = 0; i < count; i++) iShort.put(passIdx++, (short) (base + idx[i]));
+        for (int i = 0; i < count; i++) iArr[passIdx++] = (short) (base + idx[i]);
     }
 
     /** 静态 ROCK LRU 瓦片缓存：先单次切换 FBO 烘焙所有缺失瓦片，再合批采样绘制，杜绝 TBDR 反复切换开销 */
@@ -1734,7 +1907,7 @@ final class GlGfx implements Gfx {
         for (int i = 0; i < 32; i++) {
             putStd(vigRingXy[i * 2], vigRingXy[i * 2 + 1], vigRingUv[i * 2], vigRingUv[i * 2 + 1], 0xFFFFFFFF);
         }
-        for (int i = 0; i < 96; i++) iShort.put(passIdx++, (short) (base + vigRingIdx[i]));
+        for (int i = 0; i < 96; i++) iArr[passIdx++] = (short) (base + vigRingIdx[i]);
     }
 
     private void drawRawQuad(float x0, float y0, float x1, float y1, float u0, float v0, float u1, float v1, int pmCol) {
@@ -1759,31 +1932,65 @@ final class GlGfx implements Gfx {
     }
 
     private void uploadFloats(Prog p, float[] u, int off) {
-        int k = off;
+        int k = off, c = 0;
         int[] locs = p.u;
         byte[] ar = p.uArity;
+        float[] last = p.lastU;
+        boolean valid = p.uValid;
         for (int i = 0; i < locs.length; i++) {
             int loc = locs[i];
             int a = ar[i];
             if (loc < 0) {
                 k += a;
+                c += a;
                 continue;
             }
             switch (a) {
-                case 1:
-                    GLES30.glUniform1f(loc, u[k++]);
+                case 1: {
+                    float v0 = u[k++];
+                    if (!valid || v0 != last[c]) {
+                        last[c] = v0;
+                        GLES30.glUniform1f(loc, v0);
+                    }
+                    c++;
                     break;
-                case 2:
-                    GLES30.glUniform2f(loc, u[k++], u[k++]);
+                }
+                case 2: {
+                    float v0 = u[k++], v1 = u[k++];
+                    if (!valid || v0 != last[c] || v1 != last[c + 1]) {
+                        last[c] = v0;
+                        last[c + 1] = v1;
+                        GLES30.glUniform2f(loc, v0, v1);
+                    }
+                    c += 2;
                     break;
-                case 3:
-                    GLES30.glUniform3f(loc, u[k++], u[k++], u[k++]);
+                }
+                case 3: {
+                    float v0 = u[k++], v1 = u[k++], v2 = u[k++];
+                    if (!valid || v0 != last[c] || v1 != last[c + 1] || v2 != last[c + 2]) {
+                        last[c] = v0;
+                        last[c + 1] = v1;
+                        last[c + 2] = v2;
+                        GLES30.glUniform3f(loc, v0, v1, v2);
+                    }
+                    c += 3;
                     break;
-                default:
-                    GLES30.glUniform4f(loc, u[k++], u[k++], u[k++], u[k++]);
+                }
+                default: {
+                    float v0 = u[k++], v1 = u[k++], v2 = u[k++], v3 = u[k++];
+                    if (!valid || v0 != last[c] || v1 != last[c + 1] || v2 != last[c + 2] || v3 != last[c + 3]) {
+                        last[c] = v0;
+                        last[c + 1] = v1;
+                        last[c + 2] = v2;
+                        last[c + 3] = v3;
+                        GLES30.glUniform4f(loc, v0, v1, v2, v3);
+                    }
+                    c += 4;
                     break;
+                }
             }
         }
+        p.uValid = true;
     }
 
     // ---------------------------------------------------------------- 离屏层 & 半分辨率高斯模糊
@@ -1796,12 +2003,19 @@ final class GlGfx implements Gfx {
         Fbo f = pool[idx];
         if (f != null && f.w == w && f.h == h && (!withDepth || f.depth != 0)) return f;
         if (f != null) {
-            GLES30.glDeleteFramebuffers(1, new int[]{f.id}, 0);
-            GLES30.glDeleteTextures(1, new int[]{f.tex}, 0);
-            if (f.depth != 0) GLES30.glDeleteRenderbuffers(1, new int[]{f.depth}, 0);
+            tmp1[0] = f.id;
+            GLES30.glDeleteFramebuffers(1, tmp1, 0);
+            tmp1[0] = f.tex;
+            GLES30.glDeleteTextures(1, tmp1, 0);
+            if (f.depth != 0) {
+                tmp1[0] = f.depth;
+                GLES30.glDeleteRenderbuffers(1, tmp1, 0);
+            }
             if (f.ms != 0) {
-                GLES30.glDeleteFramebuffers(1, new int[]{f.ms}, 0);
-                GLES30.glDeleteRenderbuffers(1, new int[]{f.msColor}, 0);
+                tmp1[0] = f.ms;
+                GLES30.glDeleteFramebuffers(1, tmp1, 0);
+                tmp1[0] = f.msColor;
+                GLES30.glDeleteRenderbuffers(1, tmp1, 0);
             }
         }
         f = new Fbo();
@@ -1983,6 +2197,7 @@ final class GlGfx implements Gfx {
         openParentScale[d] = curScale;
         openLayerScale[d] = layerScale;
         openTight[d] = tightBounds;
+        tightActive = tightBounds;
         openMinX[d] = 1e9f;
         openMinY[d] = 1e9f;
         openMaxX[d] = -1e9f;
@@ -2029,6 +2244,7 @@ final class GlGfx implements Gfx {
         int pad = openPad[d];
         float fScale = openLayerScale[d];
         boolean tight = openTight[d];
+        tightActive = d > 0 && openTight[d - 1];
         curFbo = openParentFbo[d];
         curW = openParentW[d];
         curH = openParentH[d];
@@ -2074,14 +2290,44 @@ final class GlGfx implements Gfx {
                 useProg(pGradeFast.id);
                 syncOrthoZ(pGradeFast, 0.0f);
                 bindTex1(f.tex);
-                GLES30.glUniform2f(pGradeFast.uInvContent, 1.0f / f.w, 1.0f / f.h);
                 if (glowing) bindTex2(glowPool[0].tex);
-                GLES30.glUniform1f(gfGlowKLoc, glowing ? 0.56f : 0.0f);
-                GLES30.glUniform4f(gfFrameLoc, u[0], u[1], u[2], u[3]);
-                GLES30.glUniform1f(gfDarkLoc, u[25]);
-                GLES30.glUniform1f(gfGreyLoc, u[26]);
-                GLES30.glUniform3f(gfColdLoc, u[27], u[28], u[29]);
-                GLES30.glUniform4f(gfFlashLoc, u[30], u[31], u[32], u[33]);
+                float glowK = glowing ? 0.56f : 0.0f;
+                if (!gfStateValid || f.w != gfLastW || f.h != gfLastH) {
+                    gfLastW = f.w;
+                    gfLastH = f.h;
+                    GLES30.glUniform2f(pGradeFast.uInvContent, 1.0f / f.w, 1.0f / f.h);
+                }
+                if (!gfStateValid || glowK != gfLastGlowK) {
+                    gfLastGlowK = glowK;
+                    GLES30.glUniform1f(gfGlowKLoc, glowK);
+                }
+                if (!gfStateValid || u[0] != gfLastScale || pad != gfLastPad) {
+                    gfLastScale = u[0];
+                    gfLastPad = pad;
+                    GLES30.glUniform4f(gfFrameLoc, u[0], u[1], u[2], u[3]);
+                }
+                if (!gfStateValid || u[25] != gfLastDark) {
+                    gfLastDark = u[25];
+                    GLES30.glUniform1f(gfDarkLoc, u[25]);
+                }
+                if (!gfStateValid || u[26] != gfLastGrey) {
+                    gfLastGrey = u[26];
+                    GLES30.glUniform1f(gfGreyLoc, u[26]);
+                }
+                if (!gfStateValid || u[27] != gfLastCold0 || u[28] != gfLastCold1 || u[29] != gfLastCold2) {
+                    gfLastCold0 = u[27];
+                    gfLastCold1 = u[28];
+                    gfLastCold2 = u[29];
+                    GLES30.glUniform3f(gfColdLoc, u[27], u[28], u[29]);
+                }
+                if (!gfStateValid || u[30] != gfLastFlash0 || u[31] != gfLastFlash1 || u[32] != gfLastFlash2 || u[33] != gfLastFlash3) {
+                    gfLastFlash0 = u[30];
+                    gfLastFlash1 = u[31];
+                    gfLastFlash2 = u[32];
+                    gfLastFlash3 = u[33];
+                    GLES30.glUniform4f(gfFlashLoc, u[30], u[31], u[32], u[33]);
+                }
+                gfStateValid = true;
             } else {
                 bindNoise(noise);
                 Prog p = game(lens);
@@ -2097,11 +2343,37 @@ final class GlGfx implements Gfx {
                     if (glowing) bindTex2(glowPool[0].tex);
                     GLES30.glUniform1f(gradeGlowKLoc, glowing ? 0.56f : 0.0f);
                 }
-                GLES30.glUniform2f(p.uInvContent, 1.0f / f.w, 1.0f / f.h);
+                if (f.w != p.lastTW || f.h != p.lastTH) {
+                    p.lastTW = f.w;
+                    p.lastTH = f.h;
+                    GLES30.glUniform2f(p.uInvContent, 1.0f / f.w, 1.0f / f.h);
+                }
                 uploadFloats(p, u, 0);
             }
 
-            drawRawQuadSkew(x0, y0, x1, y1, x2, y2, x3, y3, 0, 0, f.w, f.h, 0xFFFFFFFF);
+            if (ma == 1f && md == 1f && mb == 0f && mc == 0f && me == 0f && mf == 0f) {
+                if (gradeW != f.w || gradeH != f.h || gradePad != pad || gradeScale != fScale) {
+                    gradeW = f.w;
+                    gradeH = f.h;
+                    gradePad = pad;
+                    gradeScale = fScale;
+                    vStdBuf.clear();
+                    vStdFloat.put(0, lx); vStdFloat.put(1, ly); vStdFloat.put(2, 0f); vStdFloat.put(3, 0f); vStdInt.put(4, 0xFFFFFFFF);
+                    vStdFloat.put(5, rx); vStdFloat.put(6, ly); vStdFloat.put(7, f.w); vStdFloat.put(8, 0f); vStdInt.put(9, 0xFFFFFFFF);
+                    vStdFloat.put(10, lx); vStdFloat.put(11, ry); vStdFloat.put(12, 0f); vStdFloat.put(13, f.h); vStdInt.put(14, 0xFFFFFFFF);
+                    vStdFloat.put(15, rx); vStdFloat.put(16, ry); vStdFloat.put(17, f.w); vStdFloat.put(18, f.h); vStdInt.put(19, 0xFFFFFFFF);
+                    vStdBuf.position(0).limit(4 * STD_STRIDE);
+                    bindVao(gradeVao);
+                    GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, gradeVbo);
+                    GLES30.glBufferData(GLES30.GL_ARRAY_BUFFER, 4 * STD_STRIDE, vStdBuf, GLES30.GL_STATIC_DRAW);
+                    vStdBuf.limit(STD_VBO_BYTES);
+                } else {
+                    bindVao(gradeVao);
+                }
+                GLES30.glDrawArrays(GLES30.GL_TRIANGLE_STRIP, 0, 4);
+            } else {
+                drawRawQuadSkew(x0, y0, x1, y1, x2, y2, x3, y3, 0, 0, f.w, f.h, 0xFFFFFFFF);
+            }
             if (opaque) setBlendEnabled(true);
             statDraws++;
         } else if (blur > 0.05f) {
@@ -2117,16 +2389,27 @@ final class GlGfx implements Gfx {
             Fbo s0 = ensureFbo(blurScratch, 0, hw, hh, false);
             Fbo s1 = ensureFbo(blurScratch, 1, hw, hh, false);
 
+            boolean useScissor = tight && openMaxX[d] >= openMinX[d];
             float minU_f = pxL / f.w, maxU_f = pxR / f.w;
             float minV_f = 1.0f - pxB / f.h, maxV_f = 1.0f - pxT / f.h;
             int sx0 = Math.max(0, (int) (pxL * 0.5f)), sx1 = Math.min(hw, (int) Math.ceil(pxR * 0.5f));
             int sy0 = Math.max(0, (int) ((f.h - pxB) * 0.5f)), sy1 = Math.min(hh, (int) Math.ceil((f.h - pxT) * 0.5f));
+            int ex0 = Math.max(0, sx0 - 2), ex1 = Math.min(hw, sx1 + 2);
+            int ey0 = Math.max(0, sy0 - 2), ey1 = Math.min(hh, sy1 + 2);
 
             GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, s0.id);
             GLES30.glViewport(0, 0, s0.w, s0.h);
             setBlendEnabled(false);
-            GLES30.glEnable(GLES30.GL_SCISSOR_TEST);
-            GLES30.glScissor(sx0, sy0, Math.max(1, sx1 - sx0), Math.max(1, sy1 - sy0));
+            if (useScissor) {
+                GLES30.glEnable(GLES30.GL_SCISSOR_TEST);
+                GLES30.glScissor(ex0, ey0, Math.max(1, ex1 - ex0), Math.max(1, ey1 - ey0));
+                GLES30.glClearColor(0, 0, 0, 0);
+                GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT);
+                GLES30.glScissor(sx0, sy0, Math.max(1, sx1 - sx0), Math.max(1, sy1 - sy0));
+            } else {
+                GLES30.glDisable(GLES30.GL_SCISSOR_TEST);
+                GLES30.glInvalidateFramebuffer(GLES30.GL_FRAMEBUFFER, 1, invalidateFboColor, 0);
+            }
             useProg(pBlurDown.id);
             pBlurDown.orthoGen = -1;
             GLES30.glUniform4f(pBlurDown.uOrtho, 2.0f / s0.w, 2.0f / s0.h, -1.0f, -1.0f);
@@ -2143,6 +2426,14 @@ final class GlGfx implements Gfx {
             float minV_s = (sy0 + 0.5f) / s0.h, maxV_s = Math.max(minV_s, (sy1 - 0.5f) / s0.h);
             GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, s1.id);
             GLES30.glViewport(0, 0, s1.w, s1.h);
+            if (useScissor) {
+                GLES30.glScissor(ex0, ey0, Math.max(1, ex1 - ex0), Math.max(1, ey1 - ey0));
+                GLES30.glClearColor(0, 0, 0, 0);
+                GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT);
+                GLES30.glScissor(sx0, sy0, Math.max(1, sx1 - sx0), Math.max(1, sy1 - sy0));
+            } else {
+                GLES30.glInvalidateFramebuffer(GLES30.GL_FRAMEBUFFER, 1, invalidateFboColor, 0);
+            }
             useProg(pBlurSep.id);
             pBlurSep.orthoGen = -1;
             GLES30.glUniform4f(pBlurSep.uOrtho, 2.0f / s1.w, 2.0f / s1.h, -1.0f, -1.0f);
@@ -2156,6 +2447,14 @@ final class GlGfx implements Gfx {
 
             GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, s0.id);
             GLES30.glViewport(0, 0, s0.w, s0.h);
+            if (useScissor) {
+                GLES30.glScissor(ex0, ey0, Math.max(1, ex1 - ex0), Math.max(1, ey1 - ey0));
+                GLES30.glClearColor(0, 0, 0, 0);
+                GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT);
+                GLES30.glScissor(sx0, sy0, Math.max(1, sx1 - sx0), Math.max(1, sy1 - sy0));
+            } else {
+                GLES30.glInvalidateFramebuffer(GLES30.GL_FRAMEBUFFER, 1, invalidateFboColor, 0);
+            }
             bindTex1(s1.tex);
             GLES30.glUniform2f(blurSepDirLoc, 0.0f, step / s1.h);
             GLES30.glUniform2f(blurSepMinLoc, (sx0 + 0.5f) / s1.w, (sy0 + 0.5f) / s1.h);
@@ -2163,7 +2462,7 @@ final class GlGfx implements Gfx {
             drawRawQuad(sx0, sy0, sx1, sy1, (float) sx0 / s1.w, (float) sy0 / s1.h, (float) sx1 / s1.w, (float) sy1 / s1.h, 0xFFFFFFFF);
             statDraws++;
 
-            GLES30.glDisable(GLES30.GL_SCISSOR_TEST);
+            if (useScissor) GLES30.glDisable(GLES30.GL_SCISSOR_TEST);
             setBlendEnabled(true);
             blend(false, lumen);
             GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, curFbo);
@@ -2171,6 +2470,7 @@ final class GlGfx implements Gfx {
 
             useProg(pTex.id);
             syncOrthoZ(pTex, 0.0f);
+            lastTexInvW = lastTexInvH = lastTexLift = -1;
             GLES30.glUniform2f(pTex.uInvTex, 1.0f, 1.0f);
             GLES30.glUniform3f(pTex.uLift, 0, 0, 0);
             bindTex1(s0.tex);
@@ -2191,6 +2491,7 @@ final class GlGfx implements Gfx {
         } else {
             useProg(pTex.id);
             syncOrthoZ(pTex, 0.0f);
+            lastTexInvW = lastTexInvH = lastTexLift = -1;
             GLES30.glUniform2f(pTex.uInvTex, 1.0f, 1.0f);
             GLES30.glUniform3f(pTex.uLift, 0, 0, 0);
             bindTex1(f.tex);
@@ -2214,21 +2515,80 @@ final class GlGfx implements Gfx {
 
     // ---------------------------------------------------------------- 文字图集
 
+    private static int quantizePx(int raw) {
+        if (raw <= 48) return Math.max(8, ((raw + 1) / 2) * 2);
+        if (raw <= 120) return ((raw + 2) / 4) * 4;
+        return ((raw + 4) / 8) * 8;
+    }
+
+    private static boolean isAsciiDynamic(String s) {
+        int len = s.length();
+        if (len <= 1) return false;
+        for (int i = 0; i < len; i++) {
+            char ch = s.charAt(i);
+            if (!((ch >= '0' && ch <= '9') || ch == ':' || ch == '.' || ch == '-' || ch == '/'
+                    || ch == '%' || ch == ' ' || ch == '+' || ch == 'F' || ch == 'P' || ch == 'S'
+                    || ch == 'H' || ch == 'z')) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private GlyphEntry getGlyph(String str, int cachedPx) {
+        long key = ((long) str.hashCode() << 16) ^ cachedPx;
+        GlyphEntry e = taMap.get(key);
+        if (e == null || !e.str.equals(str) || e.pxSize != cachedPx) {
+            e = renderGlyph(str, cachedPx, key);
+        }
+        e.lastUsed = ++taClock;
+        return e;
+    }
+
     @Override
     public void text(String str, float x, float y, float size, int color, int align) {
         if (str == null || str.isEmpty() || (color >>> 24) == 0) return;
-        int pxSize = Math.max(8, Math.round(size * scale));
-        long key = ((long) str.hashCode() << 16) ^ pxSize;
-        GlyphEntry e = taMap.get(key);
-        if (e == null || !e.str.equals(str) || e.pxSize != pxSize) {
-            e = renderGlyph(str, pxSize, key);
+        float exactPx = Math.max(8f, size * scale);
+        int cachedPx = quantizePx(Math.round(exactPx));
+        float ratio = exactPx / cachedPx;
+        float invScale = ratio / scale;
+        int pm = unpremulTint(color);
+
+        if (isAsciiDynamic(str)) {
+            int len = str.length();
+            float totalAdv = 0f;
+            for (int i = 0; i < len; i++) {
+                char ch = str.charAt(i);
+                GlyphEntry ge = getGlyph(ASCII_CH[ch], cachedPx);
+                totalAdv += ge.advance * invScale;
+            }
+            float curX = align == CENTER ? x - totalAdv * 0.5f : align == RIGHT ? x - totalAdv : x;
+            for (int i = 0; i < len; i++) {
+                char ch = str.charAt(i);
+                GlyphEntry e = getGlyph(ASCII_CH[ch], cachedPx);
+                if (ch != ' ') {
+                    float lw = e.w * invScale, lh = e.h * invScale, baseOff = e.baseline * invScale;
+                    float dx = curX - 2f * invScale;
+                    float dy = y - baseOff;
+                    ensureBatch(MODE_TEX, taTex, TA_SIZE, TA_SIZE, 0, false, 4, 6);
+                    int base = stdBase();
+                    putStd(tx(dx, dy), ty(dx, dy), e.x, e.y, pm);
+                    putStd(tx(dx + lw, dy), ty(dx + lw, dy), e.x + e.w, e.y, pm);
+                    putStd(tx(dx, dy + lh), ty(dx, dy + lh), e.x, e.y + e.h, pm);
+                    putStd(tx(dx + lw, dy + lh), ty(dx + lw, dy + lh), e.x + e.w, e.y + e.h, pm);
+                    putQuadIdx(base);
+                }
+                curX += e.advance * invScale;
+            }
+            return;
         }
-        e.lastUsed = ++taClock;
-        float lw = e.w / scale, lh = e.h / scale, baseOff = e.baseline / scale;
+
+        GlyphEntry e = getGlyph(str, cachedPx);
+        float lw = e.w * invScale, lh = e.h * invScale, baseOff = e.baseline * invScale;
         float dx = align == CENTER ? x - lw * 0.5f : align == RIGHT ? x - lw : x;
         float dy = y - baseOff;
         ensureBatch(MODE_TEX, taTex, TA_SIZE, TA_SIZE, 0, false, 4, 6);
-        int base = stdBase(), pm = unpremulTint(color);
+        int base = stdBase();
         putStd(tx(dx, dy), ty(dx, dy), e.x, e.y, pm);
         putStd(tx(dx + lw, dy), ty(dx + lw, dy), e.x + e.w, e.y, pm);
         putStd(tx(dx, dy + lh), ty(dx, dy + lh), e.x, e.y + e.h, pm);
@@ -2239,7 +2599,8 @@ final class GlGfx implements Gfx {
     private GlyphEntry renderGlyph(String str, int pxSize, long key) {
         textPaint.setTextSize(pxSize);
         textPaint.getFontMetrics(textFm);
-        int w = Math.max(4, (int) Math.ceil(textPaint.measureText(str)) + 4);
+        float adv = textPaint.measureText(str);
+        int w = Math.max(4, (int) Math.ceil(adv) + 4);
         int h = Math.max(4, (int) Math.ceil(textFm.descent - textFm.ascent) + 4);
         if (taPenX + w + 2 > TA_SIZE) {
             taPenX = 2;
@@ -2247,23 +2608,55 @@ final class GlGfx implements Gfx {
             taShelfH = 0;
         }
         if (taPenY + h + 2 > TA_SIZE) {
-            // 图集满需覆盖旧字形：先冲刷队列再清空重来
+            // 先冲刷队列，再 orphan 贴图缓冲，避免在飞帧读取到被覆盖的旧字形引起闪烁
             flush();
+            GLES30.glActiveTexture(GLES30.GL_TEXTURE1);
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, taTex);
+            curTex1Id = taTex;
+            GLES30.glTexImage2D(GLES30.GL_TEXTURE_2D, 0, GLES30.GL_RGBA8, TA_SIZE, TA_SIZE, 0, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, null);
             taPenX = 2;
             taPenY = 2;
             taShelfH = 0;
             taMap.clear();
         }
-        Bitmap bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
-        Canvas c = new Canvas(bmp);
+        if (taScratch == null || taScratch.getWidth() < w || taScratch.getHeight() < h) {
+            int sw = Math.max(taScratch == null ? 128 : taScratch.getWidth(), (w + 63) & ~63);
+            int sh = Math.max(taScratch == null ? 128 : taScratch.getHeight(), (h + 63) & ~63);
+            if (taScratch != null) taScratch.recycle();
+            taScratch = Bitmap.createBitmap(sw, sh, Bitmap.Config.ARGB_8888);
+            taCanvas = new Canvas(taScratch);
+            int bytes = sw * sh * 4;
+            taRowBuf = ByteBuffer.allocateDirect(bytes).order(ByteOrder.nativeOrder());
+            taUploadBuf = ByteBuffer.allocateDirect(bytes).order(ByteOrder.nativeOrder());
+            taTmpBytes = new byte[bytes];
+        }
+        taCanvas.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR);
         float baseline = -textFm.ascent + 2;
-        c.drawText(str, 2, baseline, textPaint);
+        taCanvas.drawText(str, 2, baseline, textPaint);
+
+        int sw = taScratch.getWidth();
+        int rowBytes = w * 4;
+        int strideBytes = sw * 4;
+        taRowBuf.clear();
+        taScratch.copyPixelsToBuffer(taRowBuf);
+        taRowBuf.position(0);
+        taUploadBuf.clear();
+        if (w == sw) {
+            taRowBuf.limit(h * rowBytes);
+            taUploadBuf.put(taRowBuf);
+        } else {
+            for (int row = 0; row < h; row++) {
+                taRowBuf.position(row * strideBytes);
+                taRowBuf.get(taTmpBytes, row * rowBytes, rowBytes);
+            }
+            taUploadBuf.put(taTmpBytes, 0, h * rowBytes);
+        }
+        taUploadBuf.flip();
 
         GLES30.glActiveTexture(GLES30.GL_TEXTURE1);
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, taTex);
         curTex1Id = taTex;
-        GLUtils.texSubImage2D(GLES30.GL_TEXTURE_2D, 0, taPenX, taPenY, bmp);
-        bmp.recycle();
+        GLES30.glTexSubImage2D(GLES30.GL_TEXTURE_2D, 0, taPenX, taPenY, w, h, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, taUploadBuf);
 
         GlyphEntry e = new GlyphEntry();
         e.str = str;
@@ -2273,6 +2666,7 @@ final class GlGfx implements Gfx {
         e.w = w;
         e.h = h;
         e.baseline = baseline;
+        e.advance = adv;
         taPenX += w + 2;
         if (h > taShelfH) taShelfH = h;
         taMap.put(key, e);

@@ -14,6 +14,34 @@ final class Ancestor extends Nemesis {
     private static final String[] MOVES = {"", "连 环 手", "破 空 掌", "震 脚", "擒 龙 手", "登 天", "弃 咏", "双手连环", "血 遁", "血 罡", "推 海", "对 掌", "全 咏", "", "", "", "", "", ""};
     private static final String[] HINTS = {"", "最后一爪看准了弹开", "贴着地滑过去", "跳起来 · 飞石能斩回去", "挡不住，闪开他就空了", "半空里瞬影脱身", "棺盖合上之前冲出去", "", "看血光往哪边收", "收势就停手，骗掉它", "上高处，或者跳过去", "迎上去，按普攻对掌", "趁他念咒，打断他", "", "", "", "", "", ""};
     private static final float[] GATES = {19000, 10200, 0};
+    private final float[] gates = {19000, 10200, 0};
+    float chantLimit = 900;
+    int diff = 1;
+
+    void setDifficulty(int d) {
+        diff = Math.max(0, Math.min(2, d));
+        if (diff == 0) {
+            gates[0] = 13800;
+            gates[1] = 7400;
+            chantLimit = 650;
+        } else if (diff == 2) {
+            gates[0] = 25200;
+            gates[1] = 13600;
+            chantLimit = 1150;
+        } else {
+            gates[0] = GATES[0];
+            gates[1] = GATES[1];
+            chantLimit = 900;
+        }
+    }
+
+    float paceScale() {
+        return diff == 0 ? 0.88f : diff == 2 ? 1.13f : 1.0f;
+    }
+
+    private float resolveScale() {
+        return diff == 0 ? 0.75f : diff == 2 ? 1.25f : 1.0f;
+    }
 
     static final Strike POKE = Strike.of("连环手", 11, Strike.FLINCH), KICKS = Strike.of("连环手", 16, Strike.KNOCK), RIPS = Strike.of("连环手", 26, Strike.LAUNCH), LOWS = Strike.of("连环手", 14, Strike.KNOCK),
             PALM = Strike.of("破空掌", 36, Strike.KNOCK), QUAKE = Strike.of("震脚", 24, Strike.KNOCK), CRAWL = Strike.of("震脚", 16, Strike.KNOCK), STONE = Strike.of("飞石", 16, Strike.KNOCK),
@@ -119,7 +147,7 @@ final class Ancestor extends Nemesis {
 
     @Override
     float[] gates() {
-        return GATES;
+        return gates;
     }
 
     @Override
@@ -222,12 +250,12 @@ final class Ancestor extends Nemesis {
                     guardWear = 0;
                     counter();
                 }
-                hp = Math.max(stage == 0 ? GATES[1] : 1, hp - amount * 0.10f);
+                hp = Math.max(stage == 0 ? gates[1] : 1, hp - amount * 0.10f);
                 return amount * 0.10f;
             }
         }
         float k = huge ? 1 : bare() ? 1.0f : act == KNOCKED ? 0.85f : act == CHANT ? 0.8f : steady() ? 0.50f : 0.72f, took = huge ? 1700 : amount * k * 1.12f;
-        float floor = stage == 0 ? GATES[1] : 0;
+        float floor = stage == 0 ? gates[1] : 0;
         hp = Math.max(floor, hp - took);
         body.flash = Math.max(body.flash, 0.34f);
         body.shake = 1;
@@ -235,9 +263,9 @@ final class Ancestor extends Nemesis {
         grudge += took;
         if (act == CHANT) {
             chantHurt += took;
-            if (chantHurt > 900) backfire();
+            if (chantHurt > chantLimit) backfire();
         }
-        if (stage == 0 && hp <= GATES[1]) {
+        if (stage == 0 && hp <= gates[1]) {
             shift();
             return took;
         }
@@ -257,7 +285,7 @@ final class Ancestor extends Nemesis {
             vx = away * 120;
             if (juggle >= 8 && y > 40) { // 半空里拧身脱出去
                 juggle = 0;
-                resolve = 1.4f;
+                resolve = 1.4f * resolveScale();
                 gale.puff(Gale.WISP, x, y + 90, 1, 0, 0.6f, 0.3f);
                 gale.air(x, y + 90, 30, 900, 30);
                 hop();
@@ -269,7 +297,8 @@ final class Ancestor extends Nemesis {
             return took;
         }
         if (amount < 20 && act != REEL) return took; // 细针扎一下不算
-        if (juggle > (stage == 0 ? 5 : 4) && t > 0.02f) { // 挨够了，不给你接着打
+        int maxJuggle = diff == 0 ? (stage == 0 ? 7 : 6) : diff == 2 ? (stage == 0 ? 4 : 3) : (stage == 0 ? 5 : 4);
+        if (juggle > maxJuggle && t > 0.02f) { // 挨够了，不给你接着打
             escape();
             return took;
         }
@@ -292,7 +321,7 @@ final class Ancestor extends Nemesis {
     private void stagger(float seconds) {
         settleHands();
         begin(STAGGER);
-        rest = seconds;
+        rest = seconds * (diff == 0 ? 1.25f : diff == 2 ? 0.80f : 1.0f);
         vx = -body.dir * 260;
         body.aura = 0;
     }
@@ -309,7 +338,7 @@ final class Ancestor extends Nemesis {
 
     private void escape() {
         juggle = 0;
-        resolve = 1.5f;
+        resolve = 1.5f * resolveScale();
         grudge = 0;
         if (stage == 1 && cold[BURST] <= 0 && rng.next() < 0.6f) begin(BURST);
         else if (rng.next() < 0.55f) hop();
@@ -331,7 +360,8 @@ final class Ancestor extends Nemesis {
 
     @Override
     void unsettle(float amount) {
-        super.unsettle(amount * (act == REEL || act == KNOCKED || act == DOWN ? 0.35f : 0.8f)); // 架势是他出招的时候打乱的，不是趁他挨打攒出来的
+        float ds = diff == 0 ? 1.25f : diff == 2 ? 0.82f : 1.0f;
+        super.unsettle(amount * (act == REEL || act == KNOCKED || act == DOWN ? 0.35f : 0.8f) * ds); // 架势是他出招的时候打乱的，不是趁他挨打攒出来的
     }
 
     @Override
@@ -386,7 +416,7 @@ final class Ancestor extends Nemesis {
     void retry() {
         if (state != FIGHT && state != SHIFT) return;
         state = FIGHT;
-        hp = shown = GATES[stage];
+        hp = shown = gates[stage];
         poise = 0;
         settleAll();
         chants = 0;
@@ -404,7 +434,7 @@ final class Ancestor extends Nemesis {
         state = ENTER;
         age = t = clock = 0;
         stage = 0;
-        hp = shown = GATES[0];
+        hp = shown = gates[0];
         poise = 0;
         shown0 = 0;
         chants = 0;
@@ -468,7 +498,7 @@ final class Ancestor extends Nemesis {
 
     private void done(float wait) {
         begin(IDLE);
-        rest = wait;
+        rest = wait * (diff == 0 ? 1.35f : diff == 2 ? 0.72f : 1.0f);
         body.aura = 0;
     }
 
@@ -482,14 +512,14 @@ final class Ancestor extends Nemesis {
     }
 
     void shiftNow() {
-        hp = GATES[1];
+        hp = gates[1];
         shift();
     }
 
     void risen() {
         state = FIGHT;
         stage = 1;
-        hp = shown = GATES[1];
+        hp = shown = gates[1];
         body.stage = 1;
         begin(IDLE);
         rest = 0.7f;
@@ -636,7 +666,7 @@ final class Ancestor extends Nemesis {
                     feud.shake(0.8f);
                     feud.cue(Cue.SMASH, 0);
                     gale.grit(x, y + 90, 16, 520, vx * 0.4f);
-                    hp = Math.max(stage == 0 ? GATES[1] + 1 : 1, hp - 160);
+                    hp = Math.max(stage == 0 ? gates[1] + 1 : 1, hp - 160);
                     vx *= -0.3f;
                 }
                 if (grounded && t > 0.1f) {
@@ -651,7 +681,7 @@ final class Ancestor extends Nemesis {
                 vx = M.approach(vx, 0, 8, dt);
                 if (t > 0.72f) {
                     juggle = 0;
-                    resolve = 1.3f;
+                    resolve = 1.3f * resolveScale();
                     look(hx);
                     if (Math.abs(hx - x) < 260 && rng.next() < 0.4f) { // 起身那一下别压上来
                         if (stage == 1 && cold[BURST] <= 0) begin(BURST);
@@ -663,7 +693,7 @@ final class Ancestor extends Nemesis {
                 body.pose(t < 0.4f ? AncestorBody.HIT : AncestorBody.KNEEL);
                 vx = M.approach(vx, 0, 5, dt);
                 if (t > rest && grounded) {
-                    resolve = 1.2f;
+                    resolve = 1.2f * resolveScale();
                     done(0.12f);
                 }
                 break;
@@ -1481,7 +1511,8 @@ final class Ancestor extends Nemesis {
             clashT += dt;
             body.pose(AncestorBody.LEFT);
             body.shake = 0.8f;
-            clash -= (0.20f + 0.035f * clashT) * dt;
+            float pushScale = diff == 0 ? 0.80f : diff == 2 ? 1.18f : 1.0f;
+            clash -= (0.20f + 0.035f * clashT) * pushScale * dt;
             vx = 0;
             if (clash >= 1 || clash <= 0 || clashT > 5.5f) {
                 boolean won = clash > 0.5f;
@@ -1772,7 +1803,7 @@ final class Ancestor extends Nemesis {
     /** 不打折扣地伤他一下 */
     void harm(float amount, float away) {
         if (!open() && act != CASKET) return;
-        hp = Math.max(stage == 0 ? GATES[1] : 1, hp - amount);
+        hp = Math.max(stage == 0 ? gates[1] : 1, hp - amount);
         body.flash = 0.4f;
         body.shake = 1;
         if (!steady() && act != STAGGER) knock(away * 260, 480);

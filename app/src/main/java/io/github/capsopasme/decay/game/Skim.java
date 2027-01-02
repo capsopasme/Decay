@@ -13,6 +13,14 @@ public final class Skim implements Runner.Events, Course.Host, Mob.Host {
         int load(String key);
 
         void save(String key, int value);
+
+        /** 确认退出游戏 */
+        default void exit() {
+        }
+
+        /** 帧率设置变更 */
+        default void onFpsChanged(int fps) {
+        }
     }
 
     private static final float STEP = Verlet.H;
@@ -63,6 +71,14 @@ public final class Skim implements Runner.Events, Course.Host, Mob.Host {
     int phase = TITLE;
     float phaseAge;
     boolean paused;
+    boolean settingsOpen, exitConfirm;
+    int volLevel = 2;
+    boolean hapticOn = true;
+    int fpsTarget = 90;
+    boolean hintsOn = true;
+    boolean showFps;
+    int kidDiff = 1, goreDiff = 1;
+    volatile float measuredFps;
     /** 开局几条命、最多攒到几条 */
     static final int START = 3, HEARTS = 5;
     /** 攒这么多光屑换一条命 */
@@ -172,7 +188,17 @@ public final class Skim implements Runner.Events, Course.Host, Mob.Host {
         pilot = new Pilot(this);
         best = platform.load("best");
         learned = platform.load("learned") > 0;
-        tune.mute(platform.load("mute") > 0);
+        int rawVol = platform.load("vol_set");
+        volLevel = rawVol == 0 ? (platform.load("mute") > 0 ? 0 : 2) : Math.max(0, Math.min(2, rawVol - 1));
+        tune.setGain(volLevel == 0 ? 0f : volLevel == 1 ? 0.45f : 1f);
+        hapticOn = platform.load("haptic_off") == 0;
+        int rawFps = platform.load("fps_target");
+        fpsTarget = (rawFps == 60 || rawFps == 90 || rawFps == 120) ? rawFps : 90;
+        hintsOn = platform.load("hints_off") == 0;
+        showFps = platform.load("show_fps") > 0;
+        int rk = platform.load("diff_kid_v"), rg = platform.load("diff_gore_v");
+        kidDiff = rk == 0 ? 1 : Math.max(0, Math.min(2, rk - 1));
+        goreDiff = rg == 0 ? 1 : Math.max(0, Math.min(2, rg - 1));
         biomeDeck.load(platform);
         titanDeck.load(platform);
         eliteDeck.load(platform);
@@ -189,12 +215,69 @@ public final class Skim implements Runner.Events, Course.Host, Mob.Host {
         return paused;
     }
 
-    /** 建议刷新率：暂停时 0（静止休眠），标题/选关/结算 60Hz，实战全高刷 */
+    public int savedFps() {
+        return fpsTarget;
+    }
+
+    public void overrideFps(int fps) {
+        if (fps == 60 || fps == 90 || fps == 120) fpsTarget = fps;
+    }
+
+    public void reportFps(float fps) {
+        measuredFps = fps;
+    }
+
+    void applyVol(int lv) {
+        volLevel = Math.max(0, Math.min(2, lv));
+        platform.save("vol_set", volLevel + 1);
+        platform.save("mute", volLevel == 0 ? 1 : 0);
+        tune.setGain(volLevel == 0 ? 0f : volLevel == 1 ? 0.45f : 1f);
+    }
+
+    void setHaptic(boolean on) {
+        hapticOn = on;
+        platform.save("haptic_off", on ? 0 : 1);
+    }
+
+    void setFpsTarget(int fps) {
+        if (fps != 60 && fps != 90 && fps != 120) return;
+        fpsTarget = fps;
+        platform.save("fps_target", fps);
+        platform.onFpsChanged(fps);
+    }
+
+    void setHints(boolean on) {
+        hintsOn = on;
+        platform.save("hints_off", on ? 0 : 1);
+        hud.setHints(on);
+    }
+
+    void setShowFps(boolean on) {
+        showFps = on;
+        platform.save("show_fps", on ? 1 : 0);
+    }
+
+    void setBossDiff(int which, int diff) {
+        int d = Math.max(0, Math.min(2, diff));
+        if (which == KID) {
+            kidDiff = d;
+            platform.save("diff_kid_v", d + 1);
+        } else if (which == GORE) {
+            goreDiff = d;
+            platform.save("diff_gore_v", d + 1);
+        }
+    }
+
+    int bossDiff(int which) {
+        return which == KID ? kidDiff : goreDiff;
+    }
+
+    /** 建议刷新率：暂停时 0（静止休眠），弹窗/标题/选关/结算 60Hz，实战按设置帧率 */
     public int wantFps(int playFps) {
         if (paused) return 0;
-        if (phase == TITLE || phase == SELECT || phase == OVER || phase == WON) return 60;
+        if (settingsOpen || exitConfirm || phase == TITLE || phase == SELECT || phase == OVER || phase == WON) return 60;
         if (phase == DUEL && duel != null && duel.act == Bout.RESULT) return 60;
-        return playFps;
+        return fpsTarget;
     }
 
     public void resize(float w, float left, float right) {
@@ -315,7 +398,7 @@ public final class Skim implements Runner.Events, Course.Host, Mob.Host {
         hud.begin(learned);
         hud.place(Biome.NAMES[scape.here]);
         tune.play(Cue.START, 0);
-        platform.haptic(2);
+        haptic(2);
     }
 
     private void go(int p) {
@@ -347,7 +430,7 @@ public final class Skim implements Runner.Events, Course.Host, Mob.Host {
         slow(0.22f, 0.9f);
         shake = 1;
         lens.split(10);
-        platform.haptic(3);
+        haptic(3);
         tune.play(Cue.DEATH, 0);
         int s = score();
         record = s > best;
@@ -373,12 +456,41 @@ public final class Skim implements Runner.Events, Course.Host, Mob.Host {
     }
 
     public void down(int id, float x, float y) {
+        if (exitConfirm) {
+            int hit = hud.exitHit(x, y);
+            if (hit == Hud.EXIT_CONFIRM) {
+                platform.exit();
+            } else if (hit == Hud.EXIT_CANCEL) {
+                exitConfirm = false;
+                tune.play(Cue.UI, 0);
+            }
+            return;
+        }
+        if (settingsOpen) {
+            hud.handleSettingsTap(x, y);
+            return;
+        }
         if (paused) {
-            if (hud.muteHit(x, y)) {
-                boolean on = !tune.muted();
-                tune.mute(on);
-                platform.save("mute", on ? 1 : 0);
-            } else paused = false;
+            int hit = hud.pauseHit(x, y);
+            if (hit == Hud.PAUSE_RESUME) {
+                paused = false;
+                tune.play(Cue.UI, 0);
+            } else if (hit == Hud.PAUSE_RESTART) {
+                paused = false;
+                tune.play(Cue.UI, 1);
+                if (phase == DUEL) startBout(duel instanceof Duel ? KID : GORE);
+                else if (bossMode) startBoss(pick);
+                else start();
+            } else if (hit == Hud.PAUSE_SETTINGS) {
+                settingsOpen = true;
+                tune.play(Cue.UI, 0);
+            } else if (hit == Hud.PAUSE_LEAVE) {
+                paused = false;
+                tune.play(Cue.UI, 0);
+                if (phase == DUEL) leaveBout();
+                else if (bossMode) select();
+                else home();
+            }
             return;
         }
         if (phase == DUEL) {
@@ -540,26 +652,40 @@ public final class Skim implements Runner.Events, Course.Host, Mob.Host {
         if (phase == PLAY && !auto || phase == DUEL && duel.act < Bout.END) paused = true;
     }
 
-    /** 返回键；真的该退出时返回 false */
+    /** 返回键；真的该退出时返回 false（标题页会先弹出二次确认） */
     public boolean back() {
+        if (exitConfirm) {
+            exitConfirm = false;
+            tune.play(Cue.UI, 0);
+            return true;
+        }
+        if (settingsOpen) {
+            settingsOpen = false;
+            tune.play(Cue.UI, 0);
+            return true;
+        }
         if (phase == DUEL) {
-            if (paused || duel.act == Bout.RESULT) {
+            if (duel.act == Bout.RESULT) {
                 paused = false;
                 leaveBout();
+            } else if (paused) {
+                paused = false;
+                tune.play(Cue.UI, 0);
             } else {
                 paused = true;
                 duel.cancel();
+                tune.play(Cue.UI, 0);
             }
             return true;
         }
         if (phase == PLAY) {
             if (paused) {
                 paused = false;
-                if (bossMode) select();
-                else home();
+                tune.play(Cue.UI, 0);
             } else {
                 paused = true;
                 cancel();
+                tune.play(Cue.UI, 0);
             }
             return true;
         }
@@ -570,6 +696,12 @@ public final class Skim implements Runner.Events, Course.Host, Mob.Host {
         }
         if (phase == SELECT) {
             go(TITLE);
+            tune.play(Cue.UI, 0);
+            return true;
+        }
+        if (phase == TITLE) {
+            exitConfirm = true;
+            tune.play(Cue.UI, 0);
             return true;
         }
         return false;
@@ -595,9 +727,11 @@ public final class Skim implements Runner.Events, Course.Host, Mob.Host {
         duel.resize(width, safeLeft, safeRight);
         duel.begin();
         paused = false;
+        settingsOpen = false;
+        exitConfirm = false;
         go(DUEL);
         tune.play(Cue.START, 0);
-        platform.haptic(2);
+        haptic(2);
     }
 
     void leaveBout() {
@@ -609,9 +743,13 @@ public final class Skim implements Runner.Events, Course.Host, Mob.Host {
 
     /** 记下这回的用时。@return 是不是新纪录 */
     boolean boutTime(int which, int ticks) {
-        int was = bestTime(which);
+        return boutTime(which, bossDiff(which), ticks);
+    }
+
+    boolean boutTime(int which, int diff, int ticks) {
+        int was = bestTime(which, diff);
         if (was != 0 && ticks >= was) return false;
-        platform.save(saveKey(which), ticks);
+        platform.save(saveKey(which, diff), ticks);
         return true;
     }
 
@@ -627,7 +765,7 @@ public final class Skim implements Runner.Events, Course.Host, Mob.Host {
     }
 
     void haptic(int strength) {
-        platform.haptic(strength);
+        if (hapticOn) platform.haptic(strength);
     }
 
     private void home() {
@@ -663,9 +801,23 @@ public final class Skim implements Runner.Events, Course.Host, Mob.Host {
             } else if (b == Menu.BOSS_MODE) {
                 tune.play(Cue.UI, 1);
                 go(SELECT);
+            } else if (b == Menu.SETTINGS) {
+                tune.play(Cue.UI, 0);
+                settingsOpen = true;
+            } else if (b == Menu.EXIT) {
+                tune.play(Cue.UI, 0);
+                exitConfirm = true;
             }
         } else if (phase == SELECT) {
-            if (b == Menu.BACK) {
+            if (b >= Menu.DIFF_GORE && b < Menu.DIFF_GORE + 3) {
+                setBossDiff(GORE, b - Menu.DIFF_GORE);
+                tune.play(Cue.UI, 0);
+                haptic(1);
+            } else if (b >= Menu.DIFF_KID && b < Menu.DIFF_KID + 3) {
+                setBossDiff(KID, b - Menu.DIFF_KID);
+                tune.play(Cue.UI, 0);
+                haptic(1);
+            } else if (b == Menu.BACK) {
                 tune.play(Cue.UI, 0);
                 go(TITLE);
             } else if (b == Menu.CARD + Menu.CHILD) startBout(KID);
@@ -701,12 +853,19 @@ public final class Skim implements Runner.Events, Course.Host, Mob.Host {
 
     /** 这一位的最好用时（十分之一秒）；0 是还没打过 */
     int bestTime(int which) {
-        return platform.load(saveKey(which));
+        if (which == KID || which == GORE) return bestTime(which, bossDiff(which));
+        return platform.load(saveKey(which, 1));
+    }
+
+    int bestTime(int which, int diff) {
+        return platform.load(saveKey(which, diff));
     }
 
     /** 存用时的键。"boss3" 是以前三连战的成绩，不能让新头目认走 */
-    private static String saveKey(int which) {
-        return which == KID ? "kid" : which == GORE ? "gore" : which == RUSH ? "rush10" : "boss" + (which < 3 ? which : which + 1); // 连战换了位数，成绩另记
+    private static String saveKey(int which, int diff) {
+        if (which == KID) return diff == 1 ? "kid" : "kid_d" + diff;
+        if (which == GORE) return diff == 1 ? "gore" : "gore_d" + diff;
+        return which == RUSH ? "rush10" : "boss" + (which < 3 ? which : which + 1); // 连战换了位数，成绩另记
     }
 
     void startBoss(int which) {
@@ -727,7 +886,7 @@ public final class Skim implements Runner.Events, Course.Host, Mob.Host {
         knack.energy = 0.4f; // 蚀日得边打边攒
         hud.begin(true);
         tune.play(Cue.START, 0);
-        platform.haptic(2);
+        haptic(2);
     }
 
     /** 这一回该打哪一位 */
@@ -773,9 +932,9 @@ public final class Skim implements Runner.Events, Course.Host, Mob.Host {
         go(WON);
         int t = Math.max(1, Math.round(fought * 10)), was = bestTime(pick);
         record = was == 0 || t < was;
-        if (record) platform.save(saveKey(pick), t);
+        if (record) platform.save(saveKey(pick, 1), t);
         tune.play(Cue.WIN, 0);
-        platform.haptic(2);
+        haptic(2);
     }
 
     void pressJump() {
@@ -893,7 +1052,7 @@ public final class Skim implements Runner.Events, Course.Host, Mob.Host {
 
     void jolt(float amount, int haptic) {
         shake = Math.max(shake, amount);
-        if (haptic > 0 && !menu()) platform.haptic(haptic);
+        if (haptic > 0 && !menu()) haptic(haptic);
     }
 
     void punch() {
@@ -921,7 +1080,7 @@ public final class Skim implements Runner.Events, Course.Host, Mob.Host {
             if (galeAt(course.v) > gale && phase == PLAY && !titan.live) { // 过了一道风速的坎，风声一紧
                 gale = galeAt(course.v);
                 tune.play(Cue.WHOOSH, 1);
-                platform.haptic(1);
+                haptic(1);
             }
             if (!bossMode && Ordeal.tier(lived) > tier && !titan.live && !elite()) { // 又上一重：报个名，前头喘口气，再来新花样
                 tier = course.tier = Ordeal.tier(lived);
@@ -929,7 +1088,7 @@ public final class Skim implements Runner.Events, Course.Host, Mob.Host {
                 if (phase == PLAY) {
                     hud.tier(Ordeal.name(tier), Ordeal.hint(tier));
                     tune.play(Cue.TIER, tier);
-                    platform.haptic(2);
+                    haptic(2);
                 }
             }
             if (auto || ride.kind == Loot.GIANT) pilot.think(dt);
@@ -1740,7 +1899,7 @@ public final class Skim implements Runner.Events, Course.Host, Mob.Host {
         if (phase == PLAY && !ward.absorb()) { // 死气还裹着的时候掉下去，这一下它替他受了
             hearts--;
             hud.hurt();
-            platform.haptic(3);
+            haptic(3);
             lens.split(8);
             if (hearts <= 0) {
                 die();
@@ -1963,7 +2122,7 @@ public final class Skim implements Runner.Events, Course.Host, Mob.Host {
         fx.dust(hero.x, hero.y, 1, 0);
         shake = Math.max(shake, 0.5f);
         for (Mob m : mobs) if (m.live && Math.abs(m.x - hero.x - 50) < 190 && Math.abs(m.midY() - hero.y) < 150) strike(m, 10);
-        platform.haptic(2);
+        haptic(2);
         tune.play(Cue.SLAM, 0);
     }
 
@@ -1998,7 +2157,7 @@ public final class Skim implements Runner.Events, Course.Host, Mob.Host {
         motes.burst(Motes.GLOW, x, y, 12, 420, 160, 8, 0.7f, c, 0xFFFFFFFF);
         motes.ring(x, y + 6, 150, 0.4f, 8, 0, c);
         shake = Math.max(shake, 0.25f);
-        if (phase == PLAY) platform.haptic(2);
+        if (phase == PLAY) haptic(2);
         tune.play(Cue.SPRING, 0);
     }
 
@@ -2163,6 +2322,8 @@ public final class Skim implements Runner.Events, Course.Host, Mob.Host {
         if (phase == DUEL) {
             duel.render(g);
             if (paused) hud.pause(g, mesh, w, h);
+            if (settingsOpen) hud.settings(g, mesh, w, h);
+            if (showFps) hud.drawFpsBadge(g, mesh);
             return;
         }
         ox = anchor() + (hero.x - camHX) * zoom;
@@ -2276,6 +2437,7 @@ public final class Skim implements Runner.Events, Course.Host, Mob.Host {
         if (ult >= 0) eclipse.title(g, ult, w, h, safeLeft);
         letterbox(g, w, h, cine.bars());
         hud.draw(g, mesh, w, h);
+        if (showFps) hud.drawFpsBadge(g, mesh);
     }
 
     private final float[] edge = new float[8];
