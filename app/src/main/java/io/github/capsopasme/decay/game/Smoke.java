@@ -21,7 +21,16 @@ final class Smoke {
 
     final Tex tex = new Tex("smoke", W, H, new int[W * H], false);
     private final byte[] rg = new byte[W * H * 2];
-    private final float[] cosI = new float[W];
+    private final float[] cosI = new float[W], sinI1 = new float[W], cosI1 = new float[W], sinI2 = new float[W], cosI2 = new float[W];
+    {
+        for (int i = 0; i < W; i++) {
+            float a1 = i * 0.135f, a2 = i * 0.115f;
+            sinI1[i] = M.sin(a1);
+            cosI1[i] = M.cos(a1);
+            sinI2[i] = M.sin(a2);
+            cosI2[i] = M.cos(a2);
+        }
+    }
     private float[] d = new float[W * H], e = new float[W * H], d2 = new float[W * H], e2 = new float[W * H];
     /** 网格左上角的世界坐标（y 向上） */
     float left, top;
@@ -104,16 +113,19 @@ final class Smoke {
         float swirl = 46f / CELL * dt;
         float keep = (float) Math.exp(-dt * 1.9f), keepE = (float) Math.exp(-dt * 3.0f);
         float[] d = this.d, e = this.e, d2 = this.d2, e2 = this.e2, cosI = this.cosI;
+        float[] s1 = this.sinI1, c1 = this.cosI1, s2 = this.sinI2, c2 = this.cosI2;
         for (int i = 0; i < W; i++) cosI[i] = M.cos(i * 0.17f + time * 1.4f);
         // 网格跟着角色走，但角色的实际位移已经用 hvx 抵消在平流里
         for (int j = 0; j < H; j++) {
             float a = M.sin(j * 0.21f + time * 1.7f);
             float tj1 = j * 0.135f - time * 2.3f;
             float tj2 = -j * 0.115f + time * 2.0f;
+            float sinTj1 = M.sin(tj1), cosTj1 = M.cos(tj1);
+            float sinTj2 = M.sin(tj2), cosTj2 = M.cos(tj2);
             int row = j * W;
             for (int i = 0; i < W; i++) {
-                float vx = bx + swirl * (a + 0.7f * M.sin(i * 0.135f + tj1));
-                float vy = by + swirl * (cosI[i] + 0.7f * M.cos(i * 0.115f + tj2));
+                float vx = bx + swirl * (a + 0.7f * (s1[i] * cosTj1 + c1[i] * sinTj1));
+                float vy = by + swirl * (cosI[i] + 0.7f * (c2[i] * cosTj2 - s2[i] * sinTj2));
                 float sx = i - vx, sy = j - vy;
                 int k = row + i;
                 if (sx < 0 || sy < 0 || sx >= W - 1 || sy >= H - 1) {

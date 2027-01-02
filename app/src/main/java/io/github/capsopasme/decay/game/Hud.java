@@ -6,6 +6,8 @@ final class Hud {
 
     /** 键位：普攻、四个技能格、大招。横坐标从右边往里数 */
     static final int NONE = -1, ATTACK = 0, ULT = 5;
+    static final int PAUSE_NONE = -1, PAUSE_RESUME = 0, PAUSE_RESTART = 1, PAUSE_SETTINGS = 2, PAUSE_LEAVE = 3;
+    static final int EXIT_NONE = -1, EXIT_CANCEL = 0, EXIT_CONFIRM = 1;
     final Menu menu;
     private static final float[] KX = {116, 296, 306, 202, 66, 70}, KY = {588, 634, 498, 408, 394, 262}, KR = {74, 54, 46, 46, 46, 54};
     /** 第几个技能格摆在哪个键位上：先斗笠那一格，往上绕，最后是下头那格 */
@@ -36,6 +38,10 @@ final class Hud {
         menu.clear();
     }
 
+    void setHints(boolean on) {
+        if (!on) teach = false;
+    }
+
     private float keyX(int i) {
         return game.width - game.safeRight - 26 - KX[i];
     }
@@ -62,30 +68,74 @@ final class Hud {
         arts.keysTick(game.time);
         boolean riding = game.hero.state == Runner.RIDE;
         float open = M.smooth(0, 0.12f, arms.window); // 返照的空当：普攻键外头收着一圈光
+        boolean useToss = game.darts.armed() && !arms.near && open <= 0 && !riding;
+        int atkIcon = arms.near || open > 0 ? Arts.EDGE : Arts.KUNAI;
+        float atkWait = riding ? 1 : 0, ultWait = 1 - k.energy;
+        float atkPop = useToss ? 0 : arts.buttonTick(atkIcon, atkWait);
+        float ultPop = arts.buttonTick(Arts.SUN, ultWait);
         if (open > 0) g.glow(keyX(ATTACK), KY[ATTACK], KR[ATTACK] * (1.7f + 0.12f * M.sin(clock * 16)), M.alpha(0xC0E8D8FF, open), true);
-        if (game.darts.armed() && !arms.near && open <= 0 && !riding) toss(g, m, arms.held); // 揣着飞行道具：键上换成它和还剩几发
-        else arts.button(g, keyX(ATTACK), KY[ATTACK], KR[ATTACK], arms.near || open > 0 ? Arts.EDGE : Arts.KUNAI, riding ? 1 : 0, 0, game.time, arms.held && !riding);
-        if (open > 0) {
-            float x = keyX(ATTACK), y = KY[ATTACK], left = M.clamp(arms.window / 1.0f, 0, 1);
-            m.begin(g);
-            m.arc(x, y, KR[ATTACK] + 12, 4.5f, -M.PI / 2, -M.PI / 2 + M.TAU * left, false, M.alpha(0xFFFFF4FF, open));
-            m.end();
-            text(g, "返照", x, y - KR[ATTACK] - 24, 30, M.alpha(0xFFFFFFFF, open), Gfx.CENTER);
+        if (useToss) arts.dishGlow(g, keyX(ATTACK), KY[ATTACK], KR[ATTACK], Gear.HUE[game.darts.kind], 1 - M.smooth(0, 0.4f, game.darts.fresh), arms.held);
+        else {
+            arts.buttonGlow(g, keyX(ATTACK), KY[ATTACK], KR[ATTACK], atkWait, atkPop, game.time, arms.held && !riding);
+            arts.buttonPopGlow(g, keyX(ATTACK), KY[ATTACK], KR[ATTACK], atkPop, arms.held && !riding);
         }
-        arts.button(g, keyX(ULT), KY[ULT], KR[ULT], Arts.SUN, 1 - k.energy, 0, game.time, false);
-        arts.charge(g, keyX(ULT), KY[ULT], KR[ULT], k.energy);
+        arts.buttonGlow(g, keyX(ULT), KY[ULT], KR[ULT], ultWait, ultPop, game.time, false);
+        arts.buttonPopGlow(g, keyX(ULT), KY[ULT], KR[ULT], ultPop, false);
         for (int i = 0; i < Knack.SLOTS; i++) {
             int kind = k.slot[i];
-            if (kind < 0) continue;
+            if (kind < 0 || k.gotAge[i] < 0) continue;
+            int key = SLOT_KEY[i];
+            arts.dishGlow(g, keyX(key), KY[key], KR[key], Gear.HUE[kind], Math.max(1 - M.smooth(0, 0.35f, k.gotAge[i]), 0), k.usedAge[i] < 0.12f);
+        }
+        if (useToss) arts.dishPlate(g, keyX(ATTACK), KY[ATTACK], KR[ATTACK], 1 - M.smooth(0, 0.4f, game.darts.fresh), arms.held);
+        else arts.buttonPlate(g, keyX(ATTACK), KY[ATTACK], KR[ATTACK], atkIcon, atkWait, atkPop, arms.held && !riding);
+        arts.buttonPlate(g, keyX(ULT), KY[ULT], KR[ULT], Arts.SUN, ultWait, ultPop, false);
+        for (int i = 0; i < Knack.SLOTS; i++) {
+            if (k.slot[i] < 0 || k.gotAge[i] < 0) continue;
+            int key = SLOT_KEY[i];
+            arts.dishPlate(g, keyX(key), KY[key], KR[key], Math.max(1 - M.smooth(0, 0.35f, k.gotAge[i]), 0), k.usedAge[i] < 0.12f);
+        }
+        if (!useToss) arts.buttonShade(g, keyX(ATTACK), KY[ATTACK], KR[ATTACK], atkWait, atkPop, arms.held && !riding);
+        arts.buttonShade(g, keyX(ULT), KY[ULT], KR[ULT], ultWait, ultPop, false);
+        if (!useToss) arts.buttonSweep(g, keyX(ATTACK), KY[ATTACK], KR[ATTACK], atkWait, atkPop, arms.held && !riding);
+        else arts.dishPop(g, keyX(ATTACK), KY[ATTACK], KR[ATTACK], 1 - M.smooth(0, 0.4f, game.darts.fresh), arms.held);
+        arts.buttonSweep(g, keyX(ULT), KY[ULT], KR[ULT], ultWait, ultPop, false);
+        if (!useToss) arts.buttonPopLoop(g, keyX(ATTACK), KY[ATTACK], KR[ATTACK], atkPop, arms.held && !riding);
+        arts.buttonPopLoop(g, keyX(ULT), KY[ULT], KR[ULT], ultPop, false);
+        arts.charge(g, keyX(ULT), KY[ULT], KR[ULT], k.energy);
+        for (int i = 0; i < Knack.SLOTS; i++) {
+            if (k.slot[i] < 0 || k.gotAge[i] < 0) continue;
+            int key = SLOT_KEY[i];
+            arts.dishPop(g, keyX(key), KY[key], KR[key], Math.max(1 - M.smooth(0, 0.35f, k.gotAge[i]), 0), k.usedAge[i] < 0.12f);
+        }
+        // 合批所有按钮上层矢量图标、弹数弧、圆点
+        m.begin(g);
+        if (open > 0) {
+            m.arc(keyX(ATTACK), KY[ATTACK], KR[ATTACK] + 12, 4.5f, -M.PI / 2, -M.PI / 2 + M.TAU * M.clamp(arms.window / 1.0f, 0, 1), false, M.alpha(0xFFFFF4FF, open));
+        }
+        if (useToss) {
+            Darts d = game.darts;
+            int hue = Gear.HUE[d.kind];
+            float x = keyX(ATTACK), y = KY[ATTACK], r = KR[ATTACK];
+            Gear.icon(m, d.kind, x + 2, y - r * 0.08f + 3, r * 0.52f, 0x90100820);
+            Gear.icon(m, d.kind, x, y - r * 0.08f, r * 0.52f, M.mix(hue, 0xFFFFFFFF, 0.6f));
+            float left = M.clamp(d.ammo / (float) Darts.LOAD, 0, 1);
+            for (int i = 0; i < Darts.LOAD; i++) {
+                float a = -M.PI / 2 + i * M.TAU / Darts.LOAD, b = a + M.TAU / Darts.LOAD - 0.14f;
+                m.arc(x, y, r + 9, 5, a, b, false, i < left * Darts.LOAD - 0.01f ? M.mix(hue, 0xFFFFFFFF, 0.35f) : 0x50201838);
+            }
+        }
+        for (int i = 0; i < Knack.SLOTS; i++) {
+            int kind = k.slot[i];
+            if (kind < 0 || k.gotAge[i] < 0) continue;
             int key = SLOT_KEY[i], hue = Gear.HUE[kind];
-            float x = keyX(key), y = KY[key], r = KR[key], pop = Math.max(1 - M.smooth(0, 0.35f, k.gotAge[i]), 0);
-            if (k.gotAge[i] < 0) continue; // 珠子还在路上
-            arts.dish(g, x, y, r, hue, pop, k.usedAge[i] < 0.12f);
-            m.begin(g);
+            float x = keyX(key), y = KY[key], r = KR[key];
             Gear.icon(m, kind, x, y, r * 0.52f, M.mix(hue, 0xFFFFFFFF, 0.6f));
             for (int n = 0; n < k.count[i]; n++) m.disc(x + (n - (k.count[i] - 1) / 2f) * 15, y + r * 0.80f, 4.5f, 0xFFFFFFFF);
-            m.end();
         }
+        m.end();
+        if (open > 0) text(g, "返照", keyX(ATTACK), KY[ATTACK] - KR[ATTACK] - 24, 30, M.alpha(0xFFFFFFFF, open), Gfx.CENTER);
+        if (useToss) text(g, COUNTS[Math.min(game.darts.ammo, Darts.FULL)], keyX(ATTACK), KY[ATTACK] + KR[ATTACK] * 0.78f, 30, 0xFFFFFFFF, Gfx.CENTER);
     }
 
     private void toss(Gfx g, Mesh m, boolean down) {
@@ -275,6 +325,8 @@ final class Hud {
     void draw(Gfx g, Mesh m, float w, float h) {
         if (game.phase == Skim.TITLE) {
             menu.title(g, m, w, h);
+            if (game.settingsOpen) settings(g, m, w, h);
+            else if (game.exitConfirm) exitDialog(g, m, w, h);
             return;
         }
         if (game.phase == Skim.SELECT) {
@@ -285,6 +337,7 @@ final class Hud {
         if (game.phase == Skim.WON || game.phase == Skim.OVER && game.bossMode) menu.result(g, m, w, h);
         else if (game.phase == Skim.OVER) over(g, m, w, h);
         if (game.paused) pause(g, m, w, h);
+        if (game.settingsOpen) settings(g, m, w, h);
     }
 
     private void play(Gfx g, Mesh m, float w, float h) {
@@ -353,8 +406,10 @@ final class Hud {
         }
         warnings(g, m);
         menu.introCard(g, m, w, h);
-        if (teach && !game.bossMode) lesson(g, m, w, h, game.lived - 0.6f);
-        else if (!knowsWard && !game.bossMode && game.lived < 7.2f) lesson(g, m, w, h, 16 + game.lived - 2.6f);
+        if (game.hintsOn) {
+            if (teach && !game.bossMode) lesson(g, m, w, h, game.lived - 0.6f);
+            else if (!knowsWard && !game.bossMode && game.lived < 7.2f) lesson(g, m, w, h, 16 + game.lived - 2.6f);
+        }
     }
 
     /** 首领模式不计分，只记打了多久；连战再点八颗晶看打到第几位 */
@@ -550,17 +605,429 @@ final class Hud {
         return menu.buttonAt(x, y);
     }
 
-    void pause(Gfx g, Mesh m, float w, float h) {
-        g.rect(0, 0, w, h, 0xA00C0618);
-        text(g, "停一停", w / 2, 320, 84, 0xFFFFFFFF, Gfx.CENTER);
-        text(g, game.bossMode || game.phase == Skim.DUEL ? "点一下接着打　　返回键回去选对手" : "点一下接着跑　　返回键回到标题", w / 2, 384, 27, 0xC0FFFFFF, Gfx.CENTER);
-        text(g, game.tune.muted() ? "声音 关" : "声音 开", w / 2, 520, 34, 0xFFFFFFFF, Gfx.CENTER);
-        m.begin(g);
-        m.line(w / 2 - 80, 538, w / 2 + 80, 538, 2, 0x90FFFFFF);
-        m.end();
+    /** 切角分段选项胶囊：选中高亮填充，未选暗底细边 */
+    static void pill(Mesh m, float cx, float cy, float hw, float hh, int accent, boolean active, float a) {
+        float c = Math.min(8, hh * 0.45f);
+        int fill = active ? M.alpha(accent, 0.30f * a) : M.alpha(0xFF0E0818, 0.68f * a);
+        int edge = active ? M.alpha(accent, 0.96f * a) : M.alpha(0xFF9A8EB4, 0.36f * a);
+        m.quad(cx - hw + c, cy - hh, cx + hw - c, cy - hh, cx + hw, cy - hh + c, cx - hw, cy - hh + c, fill, fill, fill, fill);
+        m.quad(cx - hw, cy - hh + c, cx + hw, cy - hh + c, cx + hw, cy + hh - c, cx - hw, cy + hh - c, fill, fill, fill, fill);
+        m.quad(cx - hw, cy + hh - c, cx + hw, cy + hh - c, cx + hw - c, cy + hh, cx - hw + c, cy + hh, fill, fill, fill, fill);
+        float w = active ? 2.4f : 1.2f;
+        m.line(cx - hw + c, cy - hh, cx + hw - c, cy - hh, w, edge);
+        m.line(cx + hw - c, cy - hh, cx + hw, cy - hh + c, w, edge);
+        m.line(cx + hw, cy - hh + c, cx + hw, cy + hh - c, w, edge);
+        m.line(cx + hw, cy + hh - c, cx + hw - c, cy + hh, w, edge);
+        m.line(cx + hw - c, cy + hh, cx - hw + c, cy + hh, w, edge);
+        m.line(cx - hw + c, cy + hh, cx - hw, cy + hh - c, w, edge);
+        m.line(cx - hw, cy + hh - c, cx - hw, cy - hh + c, w, edge);
+        m.line(cx - hw, cy - hh + c, cx - hw + c, cy - hh, w, edge);
     }
 
-    boolean muteHit(float x, float y) {
-        return Math.abs(x - game.width / 2) < 130 && Math.abs(y - 508) < 46;
+    private int lastFpsInt = -1;
+    private String fpsLabel = "FPS --";
+
+    void drawFpsBadge(Gfx g, Mesh m) {
+        int f = Math.round(game.measuredFps);
+        if (f != lastFpsInt) {
+            lastFpsInt = f;
+            fpsLabel = f > 0 ? "FPS " + f : "FPS --";
+        }
+        text(g, fpsLabel, game.safeLeft + 24, 704, 20, 0xD0B8F0D8, Gfx.LEFT);
+    }
+
+    // ---------------------------------------------------------------- 暂停、设置、退出确认
+
+    private static void chamferRect(Mesh m, float cx, float cy, float hw, float hh, float c, int topCol, int botCol) {
+        int midTop = M.mix(topCol, botCol, c / Math.max(1f, hh * 2f));
+        int midBot = M.mix(topCol, botCol, 1f - c / Math.max(1f, hh * 2f));
+        m.quad(cx - hw + c, cy - hh, cx + hw - c, cy - hh, cx + hw, cy - hh + c, cx - hw, cy - hh + c, topCol, topCol, midTop, midTop);
+        m.quad(cx - hw, cy - hh + c, cx + hw, cy - hh + c, cx + hw, cy + hh - c, cx - hw, cy + hh - c, midTop, midTop, midBot, midBot);
+        m.quad(cx - hw, cy + hh - c, cx + hw, cy + hh - c, cx + hw - c, cy + hh, cx - hw + c, cy + hh, midBot, midBot, botCol, botCol);
+    }
+
+    private static void chamferStroke(Mesh m, float cx, float cy, float hw, float hh, float c, float w, int edge) {
+        m.line(cx - hw + c, cy - hh, cx + hw - c, cy - hh, w, edge);
+        m.line(cx + hw - c, cy - hh, cx + hw, cy - hh + c, w, edge);
+        m.line(cx + hw, cy - hh + c, cx + hw, cy + hh - c, w, edge);
+        m.line(cx + hw, cy + hh - c, cx + hw - c, cy + hh, w, edge);
+        m.line(cx + hw - c, cy + hh, cx - hw + c, cy + hh, w, edge);
+        m.line(cx - hw + c, cy + hh, cx - hw, cy + hh - c, w, edge);
+        m.line(cx - hw, cy + hh - c, cx - hw, cy - hh + c, w, edge);
+        m.line(cx - hw, cy - hh + c, cx - hw + c, cy - hh, w, edge);
+    }
+
+    private static void miniDiamond(Mesh m, float x, float y, float r, int c) {
+        m.tri(x - r * 0.72f, y, x, y - r, x + r * 0.72f, y, c);
+        m.tri(x - r * 0.72f, y, x, y + r, x + r * 0.72f, y, M.mix(c, 0xFF140C24, 0.35f));
+    }
+
+    /** 东方黑曜玻璃双线切角边框（零透字底色 + 顶部高光 + 四角菱纹） */
+    private static void modalFrame(Mesh m, float cx, float cy, float hw, float hh, int outerEdge, int innerEdge, float a) {
+        float c = Math.min(22f, hh * 0.5f);
+        chamferRect(m, cx, cy, hw, hh, c, M.alpha(0xFF140E24, 0.96f * a), M.alpha(0xFF0A0614, 0.98f * a));
+        float sheenH = Math.min(54f, hh * 0.35f);
+        m.quad(cx - hw + c, cy - hh + 2f, cx + hw - c, cy - hh + 2f, cx + hw - 2f, cy - hh + sheenH, cx - hw + 2f, cy - hh + sheenH,
+                M.alpha(0xFFFFFFFF, 0.08f * a), M.alpha(0xFFFFFFFF, 0.08f * a), 0x00FFFFFF, 0x00FFFFFF);
+        chamferStroke(m, cx, cy, hw, hh, c, 2.3f, M.alpha(outerEdge, 0.74f * a));
+        chamferStroke(m, cx, cy, hw - 8f, hh - 8f, Math.max(8f, c - 5f), 1.15f, M.alpha(innerEdge, 0.40f * a));
+        float sx = hw - 8f, sy = hh - 8f, off = c - 2f;
+        for (int dx = -1; dx <= 1; dx += 2) {
+            for (int dy = -1; dy <= 1; dy += 2) {
+                float px = cx + dx * (sx - off * 0.5f), py = cy + dy * (sy - off * 0.5f);
+                miniDiamond(m, px, py, 4.6f, M.alpha(innerEdge, 0.90f * a));
+                m.line(cx + dx * (hw - c - 4f), cy + dy * (hh - 1.5f), cx + dx * (hw - c - 28f), cy + dy * (hh - 1.5f), 2.4f, M.alpha(innerEdge, 0.65f * a));
+                m.line(cx + dx * (hw - 1.5f), cy + dy * (hh - c - 4f), cx + dx * (hw - 1.5f), cy + dy * (hh - c - 28f), 2.4f, M.alpha(innerEdge, 0.65f * a));
+            }
+        }
+    }
+
+    private static void recessedCard(Mesh m, float xL, float yT, float xR, float yB, int topTint, int botTint, int borderCol, int accentCol) {
+        float cx = (xL + xR) * 0.5f, cy = (yT + yB) * 0.5f, hw = (xR - xL) * 0.5f, hh = (yB - yT) * 0.5f;
+        chamferRect(m, cx, cy, hw, hh, 12f, topTint, botTint);
+        chamferStroke(m, cx, cy, hw, hh, 12f, 1.2f, borderCol);
+        m.line(xL + 22f, yT + 1f, xR - 22f, yT + 1f, 2.0f, M.alpha(accentCol, 0.72f));
+        miniDiamond(m, cx, yT + 1f, 4.2f, M.alpha(accentCol, 0.92f));
+    }
+
+    private static void drawSettingIcon(Mesh m, int row, float ix, float iy, int accent, boolean muted) {
+        int col = M.alpha(accent, 0.90f), dim = M.alpha(accent, 0.42f);
+        switch (row) {
+            case 0: // 声音：喇叭 + 声波弧（静音时画斜线）
+                m.quad(ix - 8.5f, iy - 3.6f, ix - 4.2f, iy - 3.6f, ix - 4.2f, iy + 3.6f, ix - 8.5f, iy + 3.6f, col, col, col, col);
+                m.quad(ix - 4.4f, iy - 3.6f, ix + 1.4f, iy - 8.2f, ix + 1.4f, iy + 8.2f, ix - 4.4f, iy + 3.6f, col, col, dim, dim);
+                if (muted) {
+                    m.line(ix + 4.5f, iy - 4.5f, ix + 10.5f, iy + 4.5f, 2.0f, 0xFFFF8A98);
+                    m.line(ix + 10.5f, iy - 4.5f, ix + 4.5f, iy + 4.5f, 2.0f, 0xFFFF8A98);
+                } else {
+                    m.arc(ix + 1.5f, iy, 5.4f, 1.8f, -0.85f, 0.85f, false, col);
+                    m.arc(ix + 1.5f, iy, 9.2f, 1.6f, -0.95f, 0.95f, false, dim);
+                }
+                break;
+            case 1: // 震动：中心菱形 + 两侧脉冲弧
+                miniDiamond(m, ix, iy, 6.2f, col);
+                m.arc(ix, iy, 9.0f, 1.7f, -0.68f, 0.68f, false, dim);
+                m.arc(ix, iy, 9.0f, 1.7f, M.PI - 0.68f, M.PI + 0.68f, false, dim);
+                break;
+            case 2: // 帧率：表盘弧 + 指针
+                m.arc(ix, iy + 2.5f, 9.4f, 2.0f, M.PI + 0.28f, M.TAU - 0.28f, false, dim);
+                m.arc(ix, iy + 2.5f, 9.4f, 2.2f, M.PI + 0.28f, M.PI + 2.15f, false, col);
+                m.line(ix, iy + 2.5f, ix + 6.4f, iy - 4.2f, 2.0f, 0xFFFFFFFF);
+                m.disc(ix, iy + 2.5f, 2.4f, col);
+                break;
+            case 3: // 跑酷提示：四角灯星
+                m.tri(ix, iy - 9.5f, ix + 2.5f, iy - 2.5f, ix - 2.5f, iy - 2.5f, col);
+                m.tri(ix, iy + 9.5f, ix - 2.5f, iy + 2.5f, ix + 2.5f, iy + 2.5f, col);
+                m.tri(ix + 9.5f, iy, ix + 2.5f, iy + 2.5f, ix + 2.5f, iy - 2.5f, col);
+                m.tri(ix - 9.5f, iy, ix - 2.5f, iy - 2.5f, ix - 2.5f, iy + 2.5f, col);
+                m.disc(ix, iy, 2.4f, 0xFFFFFFFF);
+                break;
+            default: // 帧率显示：方框 + 心跳折线
+                m.line(ix - 9f, iy - 6.5f, ix - 4f, iy - 6.5f, 1.8f, dim);
+                m.line(ix - 9f, iy - 6.5f, ix - 9f, iy - 2.5f, 1.8f, dim);
+                m.line(ix + 9f, iy - 6.5f, ix + 4f, iy - 6.5f, 1.8f, dim);
+                m.line(ix + 9f, iy - 6.5f, ix + 9f, iy - 2.5f, 1.8f, dim);
+                m.line(ix - 9f, iy + 6.5f, ix - 4f, iy + 6.5f, 1.8f, dim);
+                m.line(ix - 9f, iy + 6.5f, ix - 9f, iy + 2.5f, 1.8f, dim);
+                m.line(ix + 9f, iy + 6.5f, ix + 4f, iy + 6.5f, 1.8f, dim);
+                m.line(ix + 9f, iy + 6.5f, ix + 9f, iy + 2.5f, 1.8f, dim);
+                m.line(ix - 8f, iy + 0.5f, ix - 4f, iy + 0.5f, 1.8f, col);
+                m.line(ix - 4f, iy + 0.5f, ix - 1.5f, iy - 5f, 2.0f, 0xFFFFFFFF);
+                m.line(ix - 1.5f, iy - 5f, ix + 1.5f, iy + 4.8f, 2.0f, col);
+                m.line(ix + 1.5f, iy + 4.8f, ix + 4.2f, iy + 0.5f, 1.8f, col);
+                m.line(ix + 4.2f, iy + 0.5f, ix + 8f, iy + 0.5f, 1.8f, col);
+                break;
+        }
+    }
+
+    private static void segTrack(Mesh m, float tL, float tR, float cy, float tHh, int n, int cur, int[] accents) {
+        float tCx = (tL + tR) * 0.5f, tHw = (tR - tL) * 0.5f;
+        chamferRect(m, tCx, cy, tHw, tHh, 8f, 0xE6040208, 0xEC080510);
+        chamferStroke(m, tCx, cy, tHw, tHh, 8f, 1.15f, 0x36C8B8EC);
+        float gap = 4f, sw = (tR - tL - 6f - (n - 1) * gap) / n, shw = sw * 0.5f, shh = tHh - 3.5f;
+        for (int c = 0; c < n; c++) {
+            float scx = tL + 3f + shw + c * (sw + gap);
+            if (c == cur) {
+                int ac = accents[c];
+                chamferRect(m, scx, cy, shw, shh, 6.5f, M.alpha(ac, 0.44f), M.alpha(ac, 0.20f));
+                m.line(scx - shw + 7f, cy - shh + 1.5f, scx + shw - 7f, cy - shh + 1.5f, 1.5f, M.alpha(M.mix(ac, -1, 0.55f), 0.85f));
+                chamferStroke(m, scx, cy, shw, shh, 6.5f, 2.0f, M.alpha(ac, 0.96f));
+                miniDiamond(m, scx, cy + shh - 0.5f, 3.3f, M.alpha(ac, 0.95f));
+            } else if (c > 0 && c - 1 != cur) {
+                float sx = scx - shw - gap * 0.5f;
+                m.line(sx, cy - 8f, sx, cy + 8f, 1.0f, 0x22D8CCF0);
+            }
+        }
+    }
+
+    private String pauseSubtitle() {
+        if (game.phase == Skim.DUEL && game.duel != null) {
+            boolean kid = game.duel instanceof Duel;
+            return (kid ? "芥子 · " : "血魔老祖 · ") + Menu.DIFF_NAME[game.duel.diff];
+        }
+        if (game.bossMode) return game.pick == Skim.RUSH ? "首领十连战" : "首领挑战 · " + Titan.NAME[game.foe()];
+        return "跑 酷";
+    }
+
+    private static final int[] PAUSE_COLORS = {0xFF9AE8D8, 0xFFFFD884, 0xFFE8DCFF, 0xFFFF8A9A};
+
+    void pause(Gfx g, Mesh m, float w, float h) {
+        float cx = w / 2f;
+        g.rect(0, 0, w, h, 0xE005030C);
+        g.glow(cx, 198, 260, 0x26C8B0FF, true);
+        m.begin(g);
+        modalFrame(m, cx, 360, 264, 236, 0xFFDCD0F8, 0xFFFFD884, 1f);
+        Menu.rule(m, cx, 246, 186, 0xFFFFD884, 0.9f);
+        for (int i = 0; i < 4; i++) {
+            float by = 294 + i * 74;
+            int ac = PAUSE_COLORS[i];
+            chamferRect(m, cx, by, 192, 28, 12, M.alpha(ac, i == 0 ? 0.24f : 0.10f), M.alpha(0xFF0A0614, 0.88f));
+            chamferStroke(m, cx, by, 192, 28, 12, i == 0 ? 2.2f : 1.5f, M.alpha(ac, i == 0 ? 0.95f : 0.65f));
+            if (i == 0) {
+                miniDiamond(m, cx - 192, by, 5.2f, ac);
+                miniDiamond(m, cx + 192, by, 5.2f, ac);
+            }
+        }
+        m.end();
+        text(g, "暂 停", cx, 192, 50, 0xFFFFFFFF, Gfx.CENTER);
+        text(g, pauseSubtitle(), cx, 228, 19, 0xD0DDD2F0, Gfx.CENTER);
+        String leave = game.bossMode || game.phase == Skim.DUEL ? "返回择敌" : "返回标题";
+        String[] labels = {"继 续", "重 来", "设 置", leave};
+        for (int i = 0; i < 4; i++) {
+            text(g, labels[i], cx, 304 + i * 74, 28, 0xFFFFFFFF, Gfx.CENTER);
+        }
+    }
+
+    int pauseHit(float x, float y) {
+        float cx = game.width / 2f;
+        if (Math.abs(x - cx) > 200) return PAUSE_NONE;
+        for (int i = 0; i < 4; i++) {
+            if (Math.abs(y - (294 + i * 74)) <= 32) return i;
+        }
+        return PAUSE_NONE;
+    }
+
+    private static final float SET_ROW_Y0 = 232, SET_ROW_STEP = 60;
+    private static final float SET_HW = 520, SET_HH = 294;
+    private static final String[] SET_LABELS = {"声 音", "震 动", "帧 率", "跑酷提示", "帧率显示"};
+    private static final String[][] SET_OPTS = {
+            {"关", "轻", "开"},
+            {"开", "关"},
+            {"60Hz", "90Hz", "120Hz"},
+            {"开", "关"},
+            {"关", "开"},
+    };
+    private static final int[][] SET_ACCENTS = {
+            {0xFFFF8A98, 0xFFFFD884, 0xFF9AE8D8},
+            {0xFF9AE8D8, 0xFFB8ACC8},
+            {0xFF9AE8D8, 0xFFFFD884, 0xFF9CB8FF},
+            {0xFF9AE8D8, 0xFFB8ACC8},
+            {0xFFB8ACC8, 0xFF9AE8D8},
+    };
+    private static final String[] DIFF_TAG = {"魂火 × 7 · 招缓易破", "魂火 × 5 · 原版手感", "魂火 × 4 · 疾影极境"};
+
+    private int activeOpt(int row) {
+        switch (row) {
+            case 0: return game.volLevel;
+            case 1: return game.hapticOn ? 0 : 1;
+            case 2: return game.fpsTarget == 60 ? 0 : game.fpsTarget == 120 ? 2 : 1;
+            case 3: return game.hintsOn ? 0 : 1;
+            default: return game.showFps ? 1 : 0;
+        }
+    }
+
+    void settings(Gfx g, Mesh m, float w, float h) {
+        float cx = w / 2f;
+        float lL = cx - 480f, lR = cx + 28f, tL = lL + 194f, tR = lR - 22f;
+        float rL = cx + 48f, rR = cx + 480f, rCx = (rL + rR) * 0.5f;
+        float bL = rL + 20f, bR = rR - 20f, dL = bL + 16f, dR = bR - 16f;
+        float closeX = cx + 472f, closeY = 106f, footY = 594f;
+        float kidY0 = 208f, kidY1 = 352f, goreY0 = 366f, goreY1 = 510f;
+
+        // 1. 深墨遮罩 + 环境柔光（完全隔绝标题与背景透字）
+        g.rect(0, 0, w, h, 0xE605030C);
+        g.glow(cx - 320f, 180f, 420f, 0x2A7848E8, true);
+        g.glow(cx + 340f, 520f, 400f, 0x24E89A58, true);
+        g.glow(cx, 112f, 220f, 0x24D8C0FF, true);
+        g.glow(bL + 46f, kidY0 + 44f, 68f, 0x4878C0FF, true);
+        g.glow(bL + 46f, goreY0 + 44f, 68f, 0x48FF4058, true);
+        g.glow(cx, footY, 175f, 0x289AE8D8, true);
+
+        // 2. 全面板几何/双线描边/图标/分段轨道/Boss徽章单批提交
+        m.begin(g);
+        modalFrame(m, cx, 360f, SET_HW, SET_HH, 0xFFC8B4F0, 0xFFF4D89A, 1f);
+        Menu.rule(m, cx, 138f, 390f, 0xFFFFD884, 0.90f);
+
+        // 右上角切角关闭键 + 矢量叉
+        chamferRect(m, closeX, closeY, 22f, 20f, 7f, 0xD822101A, 0xE6140810);
+        chamferStroke(m, closeX, closeY, 22f, 20f, 7f, 1.4f, 0xB8FF8A9A);
+        m.line(closeX - 6.5f, closeY - 6.5f, closeX + 6.5f, closeY + 6.5f, 2.2f, 0xFFFFD2D8);
+        m.line(closeX + 6.5f, closeY - 6.5f, closeX - 6.5f, closeY + 6.5f, 2.2f, 0xFFFFD2D8);
+
+        // 左卡：视听与性能
+        recessedCard(m, lL, 158f, lR, 542f, 0xCC0C0918, 0xDA06040D, 0x36C8B8F0, 0xFF9AE8D8);
+        m.line(lL + 24f, 196f, lR - 24f, 196f, 1.0f, 0x2C9AE8D8);
+        for (int r = 0; r < SET_OPTS.length; r++) {
+            float ry = SET_ROW_Y0 + r * SET_ROW_STEP;
+            if (r > 0) m.line(lL + 24f, ry - SET_ROW_STEP * 0.5f, lR - 24f, ry - SET_ROW_STEP * 0.5f, 1.0f, 0x1CE8DCFF);
+            int cur = activeOpt(r);
+            int iconCol = SET_ACCENTS[r][cur];
+            drawSettingIcon(m, r, lL + 38f, ry, iconCol, r == 0 && cur == 0);
+            segTrack(m, tL, tR, ry, 21f, SET_OPTS[r].length, cur, SET_ACCENTS[r]);
+        }
+
+        // 右卡：终极试炼（两张 Boss 难度独立子卡）
+        recessedCard(m, rL, 158f, rR, 542f, 0xCC120916, 0xDA07040C, 0x38F4C890, 0xFFFFB07A);
+        m.line(rL + 24f, 196f, rR - 24f, 196f, 1.0f, 0x2CFFB07A);
+
+        int kidCol = Menu.DIFF_COLOR[game.kidDiff];
+        recessedCard(m, bL, kidY0, bR, kidY1, 0xDE13162B, 0xE6080914, M.alpha(kidCol, 0.36f), kidCol);
+        m.line(bL + 2f, kidY0 + 18f, bL + 2f, kidY1 - 18f, 3.0f, M.alpha(kidCol, 0.72f));
+        // 芥子星珠徽章
+        float kx = bL + 46f, ky = kidY0 + 44f;
+        m.disc(kx, ky, 22f, 0xFF1D2A54);
+        m.arc(kx, ky, 22f, 2.0f, 0f, M.TAU, false, 0xC08CC8FF);
+        m.arc(kx, ky, 16f, 3.4f, 3.4f, 4.7f, true, 0xE0E6F6FF);
+        m.disc(kx - 6f, ky - 10f, 3.0f, 0xFFFFFFFF);
+        m.disc(kx + 8f, ky + 7f, 2.2f, 0xFF7AE8D4);
+        miniDiamond(m, kx + 14f, ky - 14f, 5.2f, 0xFFEAF6FF);
+        segTrack(m, dL, dR, kidY0 + 110f, 21f, 3, game.kidDiff, Menu.DIFF_COLOR);
+
+        int goreCol = Menu.DIFF_COLOR[game.goreDiff];
+        recessedCard(m, bL, goreY0, bR, goreY1, 0xDE220E18, 0xE60B0509, M.alpha(goreCol, 0.36f), goreCol);
+        m.line(bL + 2f, goreY0 + 18f, bL + 2f, goreY1 - 18f, 3.0f, M.alpha(goreCol, 0.72f));
+        // 血魔绯月刃徽章
+        float gx = bL + 46f, gy = goreY0 + 44f;
+        m.disc(gx, gy, 22f, 0xFF280B14);
+        m.arc(gx, gy, 19.5f, 4.2f, -0.55f, 2.65f, true, 0xFFFF4A60);
+        m.arc(gx, gy, 17f, 1.8f, -0.25f, 2.35f, true, 0xFFFFD8DC);
+        m.disc(gx - 2f, gy - 2f, 9.5f, 0xFF14050A);
+        m.line(gx - 12f, gy + 12f, gx + 14f, gy - 14f, 2.4f, 0.8f, 0xFFFF5A6E, 0xFFFFF0F2);
+        segTrack(m, dL, dR, goreY0 + 110f, 21f, 3, game.goreDiff, Menu.DIFF_COLOR);
+
+        // 底部完成按钮
+        chamferRect(m, cx, footY, 154f, 29f, 13f, 0xE81C3036, 0xF2101A22);
+        chamferStroke(m, cx, footY, 154f, 29f, 13f, 2.2f, 0xFF9AE8D8);
+        m.line(cx - 134f, footY - 27f, cx + 134f, footY - 27f, 1.2f, 0x68E4FFF8);
+        miniDiamond(m, cx - 154f, footY, 6.4f, 0xFF9AE8D8);
+        miniDiamond(m, cx + 154f, footY, 6.4f, 0xFF9AE8D8);
+        m.end();
+
+        // 3. 文字同图集合批绘制
+        text(g, "设  置", cx, 118f, 42f, 0xFFFFFFFF, Gfx.CENTER);
+        text(g, "视 听 与 性 能", lL + 28f, 186f, 17f, 0xD0B8E8E4, Gfx.LEFT);
+        text(g, "终 极 试 炼", rL + 26f, 186f, 17f, 0xD8FFE0B8, Gfx.LEFT);
+
+        for (int r = 0; r < SET_OPTS.length; r++) {
+            float ry = SET_ROW_Y0 + r * SET_ROW_STEP;
+            text(g, SET_LABELS[r], lL + 64f, ry + 8f, 23f, 0xF2F4ECFF, Gfx.LEFT);
+            String[] opts = SET_OPTS[r];
+            int cur = activeOpt(r), n = opts.length;
+            float gap = 4f, sw = (tR - tL - 6f - (n - 1) * gap) / n, shw = sw * 0.5f;
+            for (int c = 0; c < n; c++) {
+                float scx = tL + 3f + shw + c * (sw + gap);
+                text(g, opts[c], scx, ry + 7f, 20f, c == cur ? 0xFFFFFFFF : 0xA0D8CEE8, Gfx.CENTER);
+            }
+        }
+
+        // Boss 卡文字与难度轨标签
+        text(g, "芥 子", bL + 84f, kidY0 + 42f, 27f, 0xFFFFFFFF, Gfx.LEFT);
+        text(g, DIFF_TAG[game.kidDiff], bL + 84f, kidY0 + 68f, 16f, kidCol, Gfx.LEFT);
+        text(g, "血 魔 老 祖", bL + 84f, goreY0 + 42f, 27f, 0xFFFFFFFF, Gfx.LEFT);
+        text(g, DIFF_TAG[game.goreDiff], bL + 84f, goreY0 + 68f, 16f, goreCol, Gfx.LEFT);
+        float dsw = (dR - dL - 6f - 8f) / 3f, dhw = dsw * 0.5f;
+        for (int c = 0; c < 3; c++) {
+            float scx = dL + 3f + dhw + c * (dsw + 4f);
+            text(g, Menu.DIFF_NAME[c], scx, kidY0 + 117f, 20f, c == game.kidDiff ? 0xFFFFFFFF : 0xA0D8CEE8, Gfx.CENTER);
+            text(g, Menu.DIFF_NAME[c], scx, goreY0 + 117f, 20f, c == game.goreDiff ? 0xFFFFFFFF : 0xA0D8CEE8, Gfx.CENTER);
+        }
+
+        if (game.phase == Skim.DUEL && game.duel != null) {
+            int which = game.duel instanceof Duel ? Skim.KID : Skim.GORE;
+            if (game.bossDiff(which) != game.duel.diff) {
+                text(g, "新难度将于重来或下次进入生效", rCx, 532f, 16f, 0xFFFFD884, Gfx.CENTER);
+            }
+        }
+        text(g, "完  成", cx, footY + 9f, 27f, 0xFFFFFFFF, Gfx.CENTER);
+    }
+
+    boolean handleSettingsTap(float x, float y) {
+        float cx = game.width / 2f;
+        float lL = cx - 480f, lR = cx + 28f, tL = lL + 194f, tR = lR - 22f;
+        float rL = cx + 48f, rR = cx + 480f, dL = rL + 36f, dR = rR - 36f;
+        // 点击卡片外、右上角关闭按钮、或底部完成按钮 -> 关闭设置
+        if (Math.abs(x - cx) > SET_HW || Math.abs(y - 360f) > SET_HH
+                || (Math.abs(x - (cx + 472f)) <= 36f && Math.abs(y - 106f) <= 32f)
+                || (Math.abs(x - cx) <= 164f && Math.abs(y - 594f) <= 35f)) {
+            game.settingsOpen = false;
+            game.tune.play(Cue.UI, 0);
+            return true;
+        }
+        // 左卡 5 行分段开关
+        if (x >= tL - 6f && x <= tR + 6f) {
+            for (int r = 0; r < SET_OPTS.length; r++) {
+                float ry = SET_ROW_Y0 + r * SET_ROW_STEP;
+                if (Math.abs(y - ry) > 26f) continue;
+                int n = SET_OPTS[r].length;
+                float u = M.clamp((x - tL) / (tR - tL), 0f, 0.9999f);
+                int c = (int) (u * n);
+                switch (r) {
+                    case 0: game.applyVol(c); break;
+                    case 1: game.setHaptic(c == 0); break;
+                    case 2: game.setFpsTarget(c == 0 ? 60 : c == 1 ? 90 : 120); break;
+                    case 3: game.setHints(c == 0); break;
+                    default: game.setShowFps(c == 1); break;
+                }
+                game.tune.play(Cue.UI, 0);
+                game.haptic(1);
+                return true;
+            }
+        }
+        // 右卡两个终极 BOSS 难度选择轨
+        if (x >= dL - 6f && x <= dR + 6f) {
+            float u = M.clamp((x - dL) / (dR - dL), 0f, 0.9999f);
+            int c = (int) (u * 3);
+            if (Math.abs(y - 318f) <= 28f) {
+                game.setBossDiff(Skim.KID, c);
+                game.tune.play(Cue.UI, 0);
+                game.haptic(1);
+                return true;
+            }
+            if (Math.abs(y - 476f) <= 28f) {
+                game.setBossDiff(Skim.GORE, c);
+                game.tune.play(Cue.UI, 0);
+                game.haptic(1);
+                return true;
+            }
+        }
+        return true;
+    }
+
+    void exitDialog(Gfx g, Mesh m, float w, float h) {
+        float cx = w / 2f;
+        g.rect(0, 0, w, h, 0xE205030C);
+        g.glow(cx, 286, 240, 0x26FF5A6E, true);
+        m.begin(g);
+        modalFrame(m, cx, 360, 284, 146, 0xFFFF8A9A, 0xFFFFD884, 1f);
+        Menu.rule(m, cx, 308, 196, 0xFFFF8A9A, 0.9f);
+        chamferRect(m, cx - 122, 438, 102, 30, 12, 0xDA221B36, 0xE8100C1E);
+        chamferStroke(m, cx - 122, 438, 102, 30, 12, 1.5f, 0xC0DCD0F8);
+        chamferRect(m, cx + 122, 438, 102, 30, 12, 0xD8481420, 0xE81E0810);
+        chamferStroke(m, cx + 122, 438, 102, 30, 12, 2.2f, 0xFFFF6874);
+        m.end();
+        text(g, "退 出 游 戏", cx, 284, 42, 0xFFFFFFFF, Gfx.CENTER);
+        text(g, "确定要离开《掠影》吗？", cx, 362, 25, 0xE8F4ECFF, Gfx.CENTER);
+        text(g, "取 消", cx - 122, 448, 27, 0xFFFFFFFF, Gfx.CENTER);
+        text(g, "确认退出", cx + 122, 448, 27, 0xFFFFFFFF, Gfx.CENTER);
+    }
+
+    int exitHit(float x, float y) {
+        float cx = game.width / 2f;
+        if (Math.abs(x - cx) > 280 || Math.abs(y - 360) > 142) return EXIT_CANCEL;
+        if (Math.abs(y - 438) <= 36) {
+            if (Math.abs(x - (cx - 122)) <= 112) return EXIT_CANCEL;
+            if (Math.abs(x - (cx + 122)) <= 112) return EXIT_CONFIRM;
+        }
+        return EXIT_NONE;
     }
 }

@@ -24,6 +24,8 @@ import android.view.SurfaceHolder;
 import android.view.SurfaceView;
 import android.view.WindowInsets;
 
+import java.util.function.IntConsumer;
+
 import io.github.capsopasme.decay.game.Assets;
 import io.github.capsopasme.decay.game.Paints;
 import io.github.capsopasme.decay.game.Shaders;
@@ -60,7 +62,11 @@ final class SkimView extends SurfaceView implements SurfaceHolder.Callback, Chor
     private int playFps = 90, curFps = -1;
     private volatile float scale = 1;
     private float safeLeft, safeRight;
-    private long lastNanos, lastRenderNanos;
+    private long lastNanos, lastRenderNanos, prevCallbackNanos, vsyncIntervalNs = 11_111_111L;
+    private long fpsWindowStart;
+    private int fpsWindowFrames;
+    private Runnable onExit;
+    private IntConsumer onFpsChanged;
 
     // 性能统计 (--ez perf true)
     private long statStartNanos, statUpdateNs, statRenderNs, statSwapNs;
@@ -99,6 +105,18 @@ final class SkimView extends SurfaceView implements SurfaceHolder.Callback, Chor
             public void save(String key, int value) {
                 saved.edit().putInt(key, value).apply();
             }
+
+            @Override
+            public void exit() {
+                if (onExit != null) post(onExit);
+            }
+
+            @Override
+            public void onFpsChanged(int fps) {
+                playFps = fps;
+                if (onFpsChanged != null) post(() -> onFpsChanged.accept(fps));
+                applyFrameRate(fps);
+            }
         }, seed, new Assets(n -> GlGfx.loadCpu(c.getAssets(), n), true), new Assets.Loader() {
             @Override
             public Tex load(String name) {
@@ -111,15 +129,26 @@ final class SkimView extends SurfaceView implements SurfaceHolder.Callback, Chor
             }
         });
         sound = new Sound(game.tune);
+        playFps = game.savedFps();
         getHolder().addCallback(this);
         setFocusable(true);
         setFocusableInTouchMode(true);
     }
 
+    void setCallbacks(Runnable exit, IntConsumer fpsChanged) {
+        onExit = exit;
+        onFpsChanged = fpsChanged;
+    }
+
     /** 测试用：从第几秒的难度开始、待在哪处、只排哪种路、叫什么出来；机器人跑；可选目标帧率 (60/90/120) */
     void begin(int at, int place, int only, String event, boolean perf, int fps) {
         perfLog = perf;
-        if (fps == 60 || fps == 90 || fps == 120) playFps = fps;
+        if (fps == 60 || fps == 90 || fps == 120) {
+            playFps = fps;
+            game.overrideFps(fps); // 仅本次启动覆盖，不污染用户已存设置
+        } else {
+            playFps = game.savedFps();
+        }
         if (at < 0) return;
         game.begin(at, place, only, true);
         game.summon(event);
@@ -187,6 +216,7 @@ final class SkimView extends SurfaceView implements SurfaceHolder.Callback, Chor
                     frameScheduled = false;
                 }
                 lastNanos = 0;
+                prevCallbackNanos = 0;
                 synchronized (qLock) {
                     qHead = qTail = 0;
                 }
@@ -356,6 +386,14 @@ final class SkimView extends SurfaceView implements SurfaceHolder.Callback, Chor
 
         drainTouch();
 
+        if (prevCallbackNanos != 0) {
+            long iv = nanos - prevCallbackNanos;
+            if (iv > 4_000_000L && iv < 35_000_000L) {
+                vsyncIntervalNs = (vsyncIntervalNs * 3 + iv) >> 2;
+            }
+        }
+        prevCallbackNanos = nanos;
+
         int wantFps = game.wantFps(playFps);
         boolean isPaused = wantFps == 0;
         if (isPaused && pauseDrawn) {
@@ -365,14 +403,14 @@ final class SkimView extends SurfaceView implements SurfaceHolder.Callback, Chor
         if (!isPaused) {
             pauseDrawn = false;
             applyFrameRate(wantFps);
-            // 120Hz 锁定面板上（如 HyperOS 忽略 preferredRefreshRate），菜单/标题/结算或 60fps 模式下精确 2:1 跳帧至 60.0fps，立省 50% CPU/GPU 功耗
-            if (wantFps <= 60 && lastRenderNanos != 0 && (nanos - lastRenderNanos) < 13_500_000L) {
+            // 仅在真实 VSync > 100Hz 时对 60fps 目标做 2:1 跳帧，修复 90Hz 面板被误跳成 45fps 的问题
+            if (wantFps <= 60 && vsyncIntervalNs < 10_000_000L && lastRenderNanos != 0 && (nanos - lastRenderNanos) < 13_500_000L) {
                 scheduleFrame();
                 return;
             }
             lastRenderNanos = nanos;
         } else {
-            applyFrameRate(60);
+            // 暂停时不切换屏幕刷新率模式（避免 OLED Gamma 闪屏），绘制 1 帧后停止调度，CPU/GPU 功耗直降归零
             lastRenderNanos = 0;
         }
 
@@ -392,6 +430,15 @@ final class SkimView extends SurfaceView implements SurfaceHolder.Callback, Chor
         if (isPaused) {
             pauseDrawn = true;
             return; // 暂停画面绘制完 1 帧后彻底停止重绘，CPU/GPU 功耗直降归零，触摸时立即唤醒
+        }
+
+        if (fpsWindowStart == 0) fpsWindowStart = t3;
+        fpsWindowFrames++;
+        long fpsElapsed = t3 - fpsWindowStart;
+        if (fpsElapsed >= 500_000_000L) {
+            game.reportFps(fpsWindowFrames * 1e9f / fpsElapsed);
+            fpsWindowStart = t3;
+            fpsWindowFrames = 0;
         }
 
         if (!drawn) {

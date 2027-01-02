@@ -19,6 +19,7 @@ public final class Tune {
     private volatile int tail;
     private int headAt;
     private volatile boolean mute, low;
+    private volatile float masterGain = 1.0f;
     private volatile int wantPlay, wantPlace, wantFight;
     private volatile float wantHeat;
     private volatile boolean wantRide, wantStill;
@@ -31,8 +32,14 @@ public final class Tune {
         }
     }
 
+    public void setGain(float g) {
+        masterGain = M.clamp(g, 0f, 1f);
+        mute = masterGain <= 0.001f;
+    }
+
     void mute(boolean on) {
         mute = on;
+        if (!on && masterGain <= 0.001f) masterGain = 1.0f;
     }
 
     public boolean muted() {
@@ -1259,7 +1266,8 @@ public final class Tune {
     private final float[] damp = new float[4];
     private final float[] padRate = {0.5f, 0.75f, 1}, padWant = {0.5f, 0.75f, 1};
     private final double[] padPos = new double[3];
-    private float loud = 1, press = 1, lpL, lpR;
+    private float loud = 1, press = 1, lpL, lpR, revQuiet;
+    private boolean revCleared = true;
 
     private static final int MIX_BLOCK = 256;
     private final float[] mixML = new float[MIX_BLOCK], mixMR = new float[MIX_BLOCK];
@@ -1287,7 +1295,7 @@ public final class Tune {
         }
         boolean still = wantStill;
         double pace = RATE * 60.0 / (fighting ? pace() : PACE[place] * (1 + 0.12f * Math.min(1.2f, wantHeat))) / 4 * (still ? 2.2 : 1);
-        float aim = wantPlay < 0 ? 0 : wantPlay == 0 ? 0.8f : 1, volume = mute ? 0 : low ? 0.25f : 1;
+        float aim = wantPlay < 0 ? 0 : wantPlay == 0 ? 0.8f : 1, volume = mute ? 0 : masterGain * (low ? 0.25f : 1);
         float kCalm = 0.00003f * RATE_SCALE, kDull = 0.0004f * RATE_SCALE, kPad = 0.00004f * RATE_SCALE;
         float kPadR = 0.0006f * RATE_SCALE, kLoud = 0.0005f * RATE_SCALE, kPress = 0.00006f * RATE_SCALE;
         float holdAtk = 0.012f * RATE_SCALE, holdRel = (float) Math.pow(0.9990, RATE_SCALE);
@@ -1420,7 +1428,35 @@ public final class Tune {
                 }
             }
 
-            // 3. 块级低通 + 混响 + 限幅输出
+            // 3. 块级低通 + 混响（静音尾音衰减完毕自动跳过）+ 限幅输出
+            boolean hasSend = padVol > 0.0005f;
+            if (!hasSend) {
+                for (int i = 0; i < n; i++) {
+                    if (snd[i] > 0.0001f || snd[i] < -0.0001f) {
+                        hasSend = true;
+                        break;
+                    }
+                }
+            }
+            if (hasSend) {
+                revQuiet = 3.5f;
+                revCleared = false;
+            } else if (revQuiet > 0) {
+                revQuiet -= n / (float) RATE;
+            }
+            boolean runRev = revQuiet > 0;
+            if (!runRev && !revCleared) {
+                revCleared = true;
+                for (int c = 0; c < 4; c++) {
+                    java.util.Arrays.fill(comb[c], 0f);
+                    damp[c] = 0f;
+                    combAt[c] = 0;
+                }
+                for (int p = 0; p < 2; p++) {
+                    java.util.Arrays.fill(pass[p], 0f);
+                    passAt[p] = 0;
+                }
+            }
             float[] c0 = comb[0], c1 = comb[1], c2 = comb[2], c3 = comb[3];
             float[] p0 = pass[0], p1 = pass[1];
             int ci0 = combAt[0], ci1 = combAt[1], ci2 = combAt[2], ci3 = combAt[3];
@@ -1436,14 +1472,17 @@ public final class Tune {
                 cDull += (dullAim - cDull) * kDull;
                 cLpL += (mL[i] - cLpL) * cDull;
                 cLpR += (mR[i] - cLpR) * cDull;
-                float sIn = snd[i];
-                float y0 = c0[ci0]; dm0 += (y0 - dm0) * 0.50f; c0[ci0] = sIn + dm0 * 0.82f; if (++ci0 == cl0) ci0 = 0;
-                float y1 = c1[ci1]; dm1 += (y1 - dm1) * 0.50f; c1[ci1] = sIn + dm1 * 0.82f; if (++ci1 == cl1) ci1 = 0;
-                float y2 = c2[ci2]; dm2 += (y2 - dm2) * 0.50f; c2[ci2] = sIn + dm2 * 0.82f; if (++ci2 == cl2) ci2 = 0;
-                float y3 = c3[ci3]; dm3 += (y3 - dm3) * 0.50f; c3[ci3] = sIn + dm3 * 0.82f; if (++ci3 == cl3) ci3 = 0;
-                float tail = (y0 + y1 + y2 + y3) * 0.25f;
-                float py0 = p0[pi0], pin0 = tail + py0 * 0.5f; p0[pi0] = pin0; tail = py0 - pin0 * 0.5f; if (++pi0 == pl0) pi0 = 0;
-                float py1 = p1[pi1], pin1 = tail + py1 * 0.5f; p1[pi1] = pin1; tail = py1 - pin1 * 0.5f; if (++pi1 == pl1) pi1 = 0;
+                float tail = 0f;
+                if (runRev) {
+                    float sIn = snd[i];
+                    float y0 = c0[ci0]; dm0 += (y0 - dm0) * 0.50f; c0[ci0] = sIn + dm0 * 0.82f; if (++ci0 == cl0) ci0 = 0;
+                    float y1 = c1[ci1]; dm1 += (y1 - dm1) * 0.50f; c1[ci1] = sIn + dm1 * 0.82f; if (++ci1 == cl1) ci1 = 0;
+                    float y2 = c2[ci2]; dm2 += (y2 - dm2) * 0.50f; c2[ci2] = sIn + dm2 * 0.82f; if (++ci2 == cl2) ci2 = 0;
+                    float y3 = c3[ci3]; dm3 += (y3 - dm3) * 0.50f; c3[ci3] = sIn + dm3 * 0.82f; if (++ci3 == cl3) ci3 = 0;
+                    tail = (y0 + y1 + y2 + y3) * 0.25f;
+                    float py0 = p0[pi0], pin0 = tail + py0 * 0.5f; p0[pi0] = pin0; tail = py0 - pin0 * 0.5f; if (++pi0 == pl0) pi0 = 0;
+                    float py1 = p1[pi1], pin1 = tail + py1 * 0.5f; p1[pi1] = pin1; tail = py1 - pin1 * 0.5f; if (++pi1 == pl1) pi1 = 0;
+                }
                 cLoud += (volume - cLoud) * kLoud;
                 float g = cLoud * 0.95f;
                 float l = (dL[i] + cLpL + tail) * g;
@@ -1453,9 +1492,11 @@ public final class Tune {
                 out[outOff++] = l * cPress;
                 out[outOff++] = r * cPress;
             }
-            combAt[0] = ci0; combAt[1] = ci1; combAt[2] = ci2; combAt[3] = ci3;
-            passAt[0] = pi0; passAt[1] = pi1;
-            damp[0] = dm0; damp[1] = dm1; damp[2] = dm2; damp[3] = dm3;
+            if (runRev) {
+                combAt[0] = ci0; combAt[1] = ci1; combAt[2] = ci2; combAt[3] = ci3;
+                passAt[0] = pi0; passAt[1] = pi1;
+                damp[0] = dm0; damp[1] = dm1; damp[2] = dm2; damp[3] = dm3;
+            }
             calm = cCalm; dull = cDull; lpL = cLpL; lpR = cLpR; loud = cLoud; press = cPress;
             done += n;
         }

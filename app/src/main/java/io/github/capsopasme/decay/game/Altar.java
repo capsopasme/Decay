@@ -52,6 +52,16 @@ final class Altar {
             hand.top[i] = M.lerp(y[k], y[k + 1], u - k);
         }
         world.restack();
+        int q = 0;
+        for (int j = 0; j < ROWS; j++) for (int i = 0; i < COLS; i++) {
+            int o = j * (COLS + 1) + i;
+            gi[q++] = (short) o;
+            gi[q++] = (short) (o + 1);
+            gi[q++] = (short) (o + COLS + 1);
+            gi[q++] = (short) (o + COLS + 1);
+            gi[q++] = (short) (o + 1);
+            gi[q++] = (short) (o + COLS + 2);
+        }
         clear();
     }
 
@@ -183,17 +193,7 @@ final class Altar {
                 gu[n * 2 + 1] = Math.min(v, still.h - 0.5f);
                 gc[n++] = c;
             }
-            int q = 0;
-            for (int j = 0; j < ROWS; j++) for (int i = 0; i < COLS; i++) {
-                int o = j * (COLS + 1) + i;
-                gi[q++] = (short) o;
-                gi[q++] = (short) (o + 1);
-                gi[q++] = (short) (o + COLS + 1);
-                gi[q++] = (short) (o + COLS + 1);
-                gi[q++] = (short) (o + 1);
-                gi[q++] = (short) (o + COLS + 2);
-            }
-            g.tris(pass == 0 ? still : surge, gx, gu, gc, n, gi, q, 0, false);
+            g.tris(pass == 0 ? still : surge, gx, gu, gc, n, gi, gi.length, 0, false);
         }
         if (t + ph < h) g.rect(0, t + ph - 1, w, h, M.mix(0xFF57545A, 0xFF1C0F14, alive));
         if (alive > 0.02f) { // 浪窝里的红光一涌一涌，浪尖上飞沫
@@ -275,38 +275,57 @@ final class Altar {
 
     private int tone = -1;
 
-    /** 站得上去的、立着的：都在人身后 */
+    /** 站得上去的、立着的：都在人身后（先合批全部地面阴影，再单次合批全部图集摆件） */
     void props(Gfx g, Mesh m, View v, float left, float right, float alive) {
         tone = M.mix(0xFFFFFFFF, 0xFFB0808A, alive);
-        for (int i = STANDS - 1; i >= 0; i--) { // 立在石坪后沿
+        m.begin(g);
+        for (int i = STANDS - 1; i >= 0; i--) {
             float[] s = STAND[i];
             if (s[0] < left - 420 || s[0] > right + 420) continue;
-            float y = 52, t = broke[i];
-            m.begin(g).haze(v.sx(s[0], 0), v.sy(y, 0) + 2, s[1] * 1.5f, 13, 0x80100A10);
-            m.end();
-            if (i < POLES) {
-                if (t < 0) one(g, v, GoreArt.A_PILLAR, s[0], y, 0, s[3], s[3], 1);
-                else { // 断成三截：底座还站着，上头两截歪着砸下来
-                    one(g, v, GoreArt.A_DRUM2, s[0], y + 58, 0, s[3], s[3], 1);
-                    drum(g, v, GoreArt.A_DRUM1, s[0], y + 190, i, t, 210, 0.9f);
-                    drum(g, v, GoreArt.A_DRUM0, s[0], y + 330, i, t, 330, 1.5f);
-                }
-            } else one(g, v, t < 0 ? GoreArt.A_SCREEN : GoreArt.A_BROKEN, s[0], y - 6, t >= 0 && t < 0.3f ? 0.02f * M.sin(t * 60) : 0, i == POLES ? s[3] : -s[3], s[3], 1);
+            m.haze(v.sx(s[0], 0), v.sy(52, 0) + 2, s[1] * 1.5f, 13, 0x80100A10);
         }
-        one(g, v, GoreArt.A_CENSER, 1750, 46, 0, 0.62f, 0.62f, 1);
-        m.begin(g);
         m.haze(v.sx(DAIS_L, 0), v.sy(0, 0) + 4, 300, 16, 0x90100A10);
         m.haze(v.sx(DAIS_R, 0), v.sy(0, 0) + 4, 300, 16, 0x90100A10);
         m.haze(v.sx(HAND - 20, 0), v.sy(0, 0) + 4, 300, 18, 0x90100A10);
         m.end();
-        one(g, v, GoreArt.A_DAIS, DAIS_L, 0, 0, DAIS_K, DAIS_K, 1);
-        one(g, v, GoreArt.A_DAIS, DAIS_R, 0, 0, -DAIS_K, DAIS_K, 1);
-        one(g, v, GoreArt.A_PALM, HAND, 0, 0, HAND_K, HAND_K, 1);
+        p.begin(g, SHEET, 0, 0, 1);
+        p.rimGain = 0;
+        p.wash = tone;
+        p.alpha = 1;
+        for (int i = STANDS - 1; i >= 0; i--) {
+            float[] s = STAND[i];
+            if (s[0] < left - 420 || s[0] > right + 420) continue;
+            float y = 52, t = broke[i];
+            if (i < POLES) {
+                if (t < 0) putProp(v, GoreArt.A_PILLAR, s[0], y, 0, s[3], s[3]);
+                else {
+                    putProp(v, GoreArt.A_DRUM2, s[0], y + 58, 0, s[3], s[3]);
+                    putDrum(v, GoreArt.A_DRUM1, s[0], y + 190, i, t, 210, 0.9f);
+                    putDrum(v, GoreArt.A_DRUM0, s[0], y + 330, i, t, 330, 1.5f);
+                }
+            } else {
+                putProp(v, t < 0 ? GoreArt.A_SCREEN : GoreArt.A_BROKEN, s[0], y - 6, t >= 0 && t < 0.3f ? 0.02f * M.sin(t * 60) : 0, i == POLES ? s[3] : -s[3], s[3]);
+            }
+        }
+        putProp(v, GoreArt.A_CENSER, 1750, 46, 0, 0.62f, 0.62f);
+        putProp(v, GoreArt.A_DAIS, DAIS_L, 0, 0, DAIS_K, DAIS_K);
+        putProp(v, GoreArt.A_DAIS, DAIS_R, 0, 0, -DAIS_K, DAIS_K);
+        putProp(v, GoreArt.A_PALM, HAND, 0, 0, HAND_K, HAND_K);
+        p.end();
+        p.wash = -1;
+        p.rimGain = 1;
     }
 
-    private void drum(Gfx g, View v, int part, float x, float y, int i, float t, float far, float late) {
+    private void putProp(View v, int part, float x, float y, float rot, float kx, float ky) {
+        p.push();
+        p.at(v.sx(x, 0), -v.sy(y, 0), rot, kx, ky);
+        p.put(part);
+        p.pop();
+    }
+
+    private void putDrum(View v, int part, float x, float y, int i, float t, float far, float late) {
         float u = M.clamp(t / (0.5f + 0.1f * late), 0, 1), dx = fell[i] * far * (1 - (1 - u) * (1 - u)), dy = M.lerp(y, 60, u * u) + 60 * M.sin(u * M.PI) * 0.6f, rot = -fell[i] * u * (1.25f + 0.5f * late);
-        one(g, v, part, x + dx, dy, rot, 0.80f, 0.80f, 1);
+        putProp(v, part, x + dx, dy, rot, 0.80f, 0.80f);
     }
 
     /** 散在地上、飞在半空的碎石 */
